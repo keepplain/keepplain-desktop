@@ -11,15 +11,18 @@
     "main": "main.mjs",
     "keepplainCli": "0.18.12",
     "scripts": {
-        "start": "electron .",
+        "start": "node scripts/build-renderer.mjs && electron .",
+        "build": "node scripts/build-renderer.mjs",
+        "watch": "node scripts/build-renderer.mjs --watch",
         "stage-cli": "node scripts/stage-cli.mjs",
-        "dist": "node scripts/stage-cli.mjs && electron-builder --publish never",
+        "dist": "node scripts/build-renderer.mjs && node scripts/stage-cli.mjs && electron-builder --publish never",
         "test": "node --test \"test/*.test.mjs\"",
         "dist:store": "node scripts/dist-store.mjs"
     },
     "devDependencies": {
         "electron": "44.5.1",
-        "electron-builder": "26.15.3"
+        "electron-builder": "26.15.3",
+        "esbuild": "0.28.2"
     },
     "build": {
         "appId": "com.keepplain.desktop",
@@ -31,7 +34,9 @@
         "files": [
             "main.mjs",
             "preload.cjs",
-            "src/**",
+            "src/main/**",
+            "dist/renderer/**",
+            "!dist/renderer/**/*.map",
             "package.json",
             "build/icon.png"
         ],

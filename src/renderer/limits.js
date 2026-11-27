@@ -2,6 +2,8 @@
 // as numbers and bars. Pure functions of their arguments; everything shown is escaped. Bars carry their length in
 // data-grow (the window's CSP forbids inline styles; render() sets them).
 
+import { LOCALE } from './lib/html.js';
+
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
@@ -81,7 +83,7 @@ export function windowHtml(title, w, agent = 'claude') {
 /** The sharing card: the switch, when it last went, and the two pages on the site. */
 export function shareHtml(status, { site, signedIn, busy }) {
     const s = status.share ?? {};
-    const when = s.sentAt ? `Last sent ${new Date(s.sentAt).toLocaleString()}.` : 'Nothing sent yet.';
+    const when = s.sentAt ? `Last sent ${new Date(s.sentAt).toLocaleString(LOCALE)}.` : 'Nothing sent yet.';
     const mine = s.url ?? `${site}/limits/mine`;
 
     return `<div class="card">

@@ -1,0 +1,174 @@
+// The welcome: sign in with the browser, add KeepPlain to the agents (which also turns on the index of their sessions on
+// this computer and starts reading them, in the background), and whether the sessions also go to the cloud (no, unless
+// the person says so). Three steps, one at a time, drawn without the sidebar. Indexing has no step of its own: nothing
+// waits on it, and the sidebar shows how far it is once the person is in the app. A person who signed in and connected
+// their agents before never sees the welcome (app.js, firstScreen). Its state is state.wizard (core.js; Home's sign-in
+// uses it too); the index's is state.local (parts/local-index.js), the cloud answer's state.cloud (parts/cloud.js).
+import { alertHtml, brand, esc, icon, mark } from '../lib/html.js';
+import { call, connectedAgents, friendly, loadStatus, render, siteHost, state } from '../core.js';
+import { agentSteps, onAgentEvent, todo } from '../parts/agent-steps.js';
+import { answerCloud, cloudOptionsHtml, resetCloudChoice } from '../parts/cloud.js';
+import { indexBrief, startLocal } from '../parts/local-index.js';
+import { comparisonHtml } from '../setup.js';
+import { go, registerScreen } from '../shell.js';
+
+const STEPS = ['Sign in', 'Connect your agents', 'Cloud sync'];
+
+async function getStarted() {
+    const w = state.wizard;
+    if (w.phase === 'login' || w.phase === 'connect') return;
+    Object.assign(w, { phase: 'login', login: null, loginError: null, agents: [], error: null, done: null });
+    render();
+
+    const signed = await call('login', {}, (e) => {
+        if (e.event === 'opened') {
+            w.login = e;
+            render();
+        }
+    });
+    if (!signed.ok) {
+        w.phase = 'idle';
+        w.loginError = signed.cancelled ? null : friendly(signed.error);
+        return render();
+    }
+    w.username = signed.events.find((e) => e.event === 'connected')?.username;
+
+    const agents = (state.status?.agents ?? []).filter((a) => a.present).map((a) => a.id);
+    if (!agents.length) {
+        w.phase = 'idle';
+        w.error = 'No coding agent was found on this computer. Install Claude Code, Codex, Cursor, Pi or Antigravity, then try again.';
+        return render();
+    }
+    w.phase = 'connect';
+    render();
+    // Nothing of the past is sent from here: whether sessions go to the cloud is the last step's question.
+    const r = await call('connect', { agents, importPast: false }, (e) => onAgentEvent(e, w.agents));
+    if (!r.ok) w.error = friendly(r.error);
+    else w.done = r.events.at(-1) ?? null;
+    await loadStatus({ quiet: true });
+    // With an agent connected: its sessions are indexed here from now on (the button said so), and the last question.
+    if (!w.error && connectedAgents().length) {
+        w.phase = 'cloud';
+        resetCloudChoice();
+        render();
+        document.querySelector('.welcome')?.scrollTo(0, 0);
+        startLocal({ connecting: true });
+        return;
+    }
+    // With none, the welcome says why and offers to try again.
+    w.phase = 'done';
+    render();
+}
+
+/** The answer, kept; then the app. */
+async function finish() {
+    if (!(await answerCloud())) return;
+    state.wizard = { ...state.wizard, phase: 'idle', back: false };
+    go('home');
+}
+
+/** Each step: done, current, failed or pending. */
+function stepStates(w) {
+    const at = { idle: 0, login: 0, connect: 1, done: 1, cloud: 2 }[w.phase] ?? 0;
+    const failed = w.phase === 'done' || (w.phase === 'idle' && (w.loginError || w.error)) ? at : -1;
+
+    return STEPS.map((_, i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
+}
+
+function stepperHtml(w) {
+    const s = stepStates(w);
+    const at = s.findIndex((x) => x === 'current' || x === 'failed');
+
+    return `<div class="stepper-wrap"><p class="eyebrow">Step ${at + 1} of ${STEPS.length}</p>
+        <ol class="stepper">${STEPS.map((label, i) => `<li class="${s[i]}" ${s[i] === 'current' ? 'aria-current="step"' : ''}><span class="dot">${s[i] === 'done' ? icon('check', 'sm') : i + 1}</span><span>${label}</span></li>`).join('')}</ol></div>`;
+}
+
+function introHtml(w) {
+    const agents = state.status?.agents ?? [];
+    const found = agents.filter((a) => a.present);
+    const busy = w.phase === 'login';
+    const names = found.map((a) => esc(a.name)).join(', ');
+
+    return `<h1>Welcome to KeepPlain</h1>
+        <p class="lead">Your agents’ past work and what they learned, searchable on this computer.</p>
+        <div class="field-label">Agents on this computer</div>
+        ${
+            state.loading && !agents.length
+                ? '<p class="muted small"><span class="spinner"></span> Looking on this computer…</p>'
+                : `<div class="chips">${agents.map((a) => `<span class="chip ${a.present ? '' : 'off'}">${mark(a.id, `sm ${a.present ? '' : 'off'}`)}${esc(a.name)}${a.present ? '' : ' · not installed'}</span>`).join('')}</div>`
+        }
+        ${alertHtml('bad', state.statusError)}${alertHtml('bad', w.loginError)}${alertHtml('bad', w.error)}
+        <div class="step-actions">
+            <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.loginError || w.error ? 'Try again' : 'Get started'}${icon('arrow', 'sm')}</button>
+        </div>
+        ${state.statusError && !found.length ? '' : `<p class="promise">${icon('lock', 'sm')}<span>${found.length ? `Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. Nothing is sent.` : 'Install a coding agent first: Claude Code, Codex, Cursor, Pi or Antigravity.'}</span></p>`}`;
+}
+
+function loginHtml(w) {
+    if (!w.login) return `<h1>Sign in with your browser</h1><p class="lead"><span class="spinner"></span> Opening your browser…</p>`;
+
+    return `<h1>Sign in with your browser</h1>
+        <p class="lead">Your browser opened ${esc(siteHost())}. Check that it shows this code, then press <strong>Connect</strong> there.</p>
+        <div class="code-box"><span class="code">${esc(w.login.user_code)}</span><span class="small muted"><span class="spinner"></span> Waiting for you to press Connect…</span></div>
+        <div class="step-actions"><button class="btn" data-action="open" data-url="${esc(w.login.url)}">Open the page again${icon('out', 'sm')}</button><button class="btn ghost" data-action="cancel-login">Cancel</button></div>
+        <p class="promise">${icon('shield', 'sm')}<span>No password is typed here.</span></p>`;
+}
+
+function connectHtml(w) {
+    const failed = w.phase === 'done';
+
+    return `<h1>${failed ? 'Your agents are not connected yet' : 'Connecting your agents'}</h1>
+        <p class="lead">${failed ? 'KeepPlain could not be added to any of them. What each one said is below.' : `Signed in as <strong>@${esc(w.username ?? '')}</strong>. KeepPlain is added to each agent as a small plugin.`}</p>
+        ${w.agents.length ? agentSteps(w.agents) : '<p class="muted small"><span class="spinner"></span> Starting…</p>'}
+        ${alertHtml('bad', w.error)}
+        ${failed ? '<div class="step-actions"><button class="btn primary lg" data-action="get-started">Try again</button></div>' : `<p class="promise">${icon('disk', 'sm')}<span>Next, their sessions are indexed on this computer. Nothing is sent.</span></p>`}`;
+}
+
+function cloudHtml(w) {
+    const c = state.cloud;
+    const steps = todo(w.done);
+
+    return `<h1>Send your sessions to the cloud too?</h1>
+        <p class="lead">Everything works on this computer without it. You can change this any time in Settings.</p>
+        <p class="ix-brief">${/indexed on this computer\.$/.test(indexBrief()) ? icon('check', 'sm') : '<span class="spinner"></span>'}<span>${esc(indexBrief())}</span></p>
+        ${cloudOptionsHtml()}
+        ${comparisonHtml()}
+        ${alertHtml('bad', c.error)}
+        <div class="step-actions"><button class="btn primary lg" data-action="cloud-answer" ${c.busy || !c.choice ? 'disabled' : ''}>${c.busy ? '<span class="spinner"></span> Saving…' : 'Continue'}${c.busy ? '' : icon('arrow', 'sm')}</button>
+            <span class="small muted">Not sure? <button class="link" data-action="cloud-try" ${c.busy ? 'disabled' : ''}>Send one session you pick</button> and look at it on the site first.</span></div>
+        ${steps.length ? `<div class="alert warn todo">${icon('alert', 'sm')}<div class="grow"><strong>${steps.length === 1 ? 'One thing to do in your agents' : `${steps.length} things to do in your agents`}</strong><ul>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}`;
+}
+
+function viewWelcome() {
+    const w = state.wizard;
+    if (state.init?.cliError) {
+        return `<div class="welcome"><div class="welcome-card"><div class="welcome-top">${brand(24)}</div><div class="card step-card">
+            <h1>KeepPlain could not start</h1>${alertHtml('bad', state.init.cliError)}<p class="muted small">Reinstalling the app usually fixes this.</p></div></div></div>`;
+    }
+    const body = { idle: introHtml, login: loginHtml, connect: connectHtml, done: connectHtml, cloud: cloudHtml }[w.phase] ?? introHtml;
+
+    return `<div class="welcome"><div class="welcome-card ${w.phase === 'cloud' ? 'wide' : ''}">
+        <div class="welcome-top">${brand(24)}</div>
+        ${stepperHtml(w)}
+        <div class="card step-card">${body(w)}</div>
+        ${state.update.state === 'ready' ? `<div class="alert ok">${icon('download', 'sm')}<div class="grow">KeepPlain ${esc(state.update.version)} is ready. <button class="link" data-action="install-update">Restart to update</button></div></div>` : ''}
+        <p class="foot">${icon('shield', 'sm')}<span>Nothing is sent while setting up. <button class="link" data-action="open" data-url="${esc(state.status?.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">What leaves your computer</button></span></p>
+    </div></div>`;
+}
+
+registerScreen({
+    id: 'welcome',
+    frame: false,
+    view: viewWelcome,
+    actions: {
+        click: {
+            'get-started': getStarted,
+            'cloud-answer': finish,
+            // Sessions first, the question later: it stays unanswered, and Home asks it once more.
+            'cloud-try': () => {
+                state.wizard = { ...state.wizard, phase: 'idle', back: false };
+                go('sessions');
+            },
+        },
+    },
+});

@@ -3,12 +3,14 @@
 A window over the `keepplain` CLI ([keepplain/keepplain-plugin](https://github.com/keepplain/keepplain-plugin)) for macOS and Windows: connect the agents, see what is connected and what was sent,
 send a session after a confirmation screen, change the settings. Every screen reads a command's `--json` output, and
 every change is one command, so the app does nothing the CLI cannot do and keeps nothing of its own but its window's
-size.
+size and whether the person answered its question about the cloud (`settings.json`, src/main/prefs.mjs).
 
 | Screen | Commands |
 | --- | --- |
-| Welcome (three steps) | `status --json` (the agents found), `login --json --client=desktop` (opens the browser, waits for Connect), `enable --yes --agent=<found> --json` |
-| Home | `status --json` (account, agents, last session sent), `whoami --json` (does the sign-in still work), `enable` / `disable --yes --agent=<id> --json` per switch |
+| Welcome (three steps) | `status --json` (the agents found), `login --json --client=desktop` (opens the browser, waits for Connect), `enable --yes --agent=<found> --json`; connecting also turns on the index of this computer's sessions and starts reading them in the background (`serve --stdio`'s `index.enable`, `index.run`: the button says so, nothing waits on it); last, whether sessions also go to the cloud, no by default, as `auto off\|on --agent=<id>` for the connected agents. Someone signed in and connected before never sees it |
+| The index, in the sidebar | `index.status`, `index.run` and its notifications, `index.count`: how far a run is (it outlives the app: after a restart the real state shows), the details a click away, a short summary that goes by itself; a run that stopped or failed, an old program and a window that takes no decisions are explained with their button. For someone set up before, the index starts by itself when the app starts |
+| Home | `status --json` (account, agents, last session sent), `whoami --json` (does the sign-in still work), `enable` / `disable --yes --agent=<id> --json` per switch; this computer's index (`index.status`); what waits in Memory; once, for someone set up before the local version, the cloud question |
+| Memory | `serve --stdio`, the `memory.*` methods: what the agents proposed to remember in every project (accept, reject, skip; a replacement beside the record it switches off, with Undo), the site's rules as one group, records marked "check" and agents' archive requests; the records in force by project and status, one record with its history (a decision not taken in the app is marked), a record of one's own, the counters (the number on the sidebar) and confirming in the agent's chat. Each decision names the version shown: one that changed meanwhile is shown again, never decided unseen |
 | Sessions | `sessions --all --json`: every project's sessions of the last 30 days, grouped by day, with search and an agent filter; or `sessions --json` in a folder picked by hand |
 | Confirmation | `preview <id> --whole --agent=<id> [--private \| --team=<slug>] --json` (who can see it, the secrets found and hidden, what is included), then `send <id> --json` or `discard <id> --json`; Esc cancels, Ctrl/Cmd+Enter sends |
 | Settings | `auto off\|on\|team --agent=<id>` for each connected agent, `rules on\|off`, `nudge on\|off`, `privacy set` (the words as chips, saved as each is added or removed), `disable --yes` then `logout` |
@@ -59,6 +61,24 @@ all pass through. `KEEPPLAIN_APP_CLI=<path>` runs that keepplain instead of inst
 
 `npm test` runs the main process's tests under Node (no Electron needed). `npm run dist` builds the installer for this
 computer into `out/`.
+
+The window's page is built from `src/renderer` into `dist/renderer` by `scripts/build-renderer.mjs` (esbuild: one
+`app.js`, one `app.css`, the fonts and `index.html`); `npm start` and `npm run dist` build it first, `npm run build` builds
+it alone, and `npm run watch` builds it again on every change (reload the window with Ctrl+R). The code stays plain
+JavaScript. The installer carries `dist/renderer` and `src/main`, not the renderer's sources or source maps.
+
+The page: `app.js` starts it; `core.js` holds the state the screens share, the bridge to the app (`call`, and `serve`
+for `keepplain serve`) and the loaders; `shell.js` draws the frame and hands the page's events to the screen that owns
+them; each screen is one file in `screens/`. A new screen: a file in `screens/` that calls `registerScreen({id, view,
+nav, enter, actions…})` (the fields are described at the top of `shell.js`), and one line in `screens/index.js`, where
+the order is the sidebar's. Its own state, styles (`import './memory.css'`) and icons (`addIcons`) stay in its file. A
+long list goes through `lib/vlist.js`: `virtualList(id, {count, key, estimate, html})` in the screen's HTML draws only
+the items in view.
+
+`keepplain serve --stdio` (the plugin's `scripts/local/serve.mjs`) is the one long-lived process the screens of this
+computer's data read through: `src/main/serve.mjs` starts it on the first request, speaks JSON-RPC to it a line at a
+time and starts it again when it stopped (not in a loop). The page calls `window.ct.call('serve', {method, params})`,
+and only the methods `SERVE_METHODS` in `src/main/api.mjs` lists get through: a screen adds the ones it needs there.
 
 ## Windows
 

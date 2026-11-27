@@ -11,17 +11,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './src/main/api.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
+import { cloudAnswer } from './src/main/prefs.mjs';
+import { createServeClient } from './src/main/serve.mjs';
 import { createUpdater } from './src/main/updater.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PAGE = join(HERE, 'src', 'renderer', 'index.html');
+// The page as scripts/build-renderer.mjs builds it from src/renderer (npm start and npm run dist build it first).
+const PAGE = join(HERE, 'dist', 'renderer', 'index.html');
 const PAGE_URL = pathToFileURL(PAGE).href;
 
 // A separate settings folder, for trying the app beside the installed one (and for its UI checks).
 if (process.env.KEEPPLAIN_APP_DATA) app.setPath('userData', process.env.KEEPPLAIN_APP_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
 
-/** The app's own settings: the window's size. Nothing else. */
+/** The app's own settings: the window's size, and the person's answer to the cloud question (src/main/prefs.mjs). */
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 function readSettings() {
     try {
@@ -52,6 +55,8 @@ function bundledCli() {
 let cli = null;
 let cliError = null;
 let api = null;
+/** The one `keepplain serve --stdio` (src/main/serve.mjs), started by the first request of a screen that needs it. */
+let serve = null;
 /** The site keepplain talks to, from its last status: the only one whose pages the app opens. */
 let site = null;
 /** The app's own updates (src/main/updater.mjs); the window hears of each change of state. */
@@ -59,7 +64,7 @@ const updater = createUpdater({
     app,
     net,
     autoUpdater: electronUpdater.autoUpdater,
-    broadcast: (state) => BrowserWindow.getAllWindows().forEach((w) => !w.webContents.isDestroyed() && w.webContents.send('ct:update', state)),
+    broadcast: (state) => broadcast('ct:update', state),
 });
 
 function start() {
@@ -69,16 +74,28 @@ function start() {
     } catch (e) {
         cliError = e.message;
     }
+    // The system's proxy, asked again for each command: a VPN client may have been switched on or off meanwhile.
+    const proxied = () => withSystemProxy(env, process.env.KEEPPLAIN_URL || site || 'https://keepplain.com', (url) => session.defaultSession.resolveProxy(url));
+    serve = createServeClient({
+        start: async () => {
+            if (!cli) throw new Error(cliError);
+            return { program: cli.path, args: ['serve', '--stdio'], env: await proxied(), cwd: app.getPath('home') };
+        },
+        onNotification: (message) => broadcast('ct:serve', message),
+    });
     api = createApi({
         run: async (args, options = {}) => {
             if (!cli) return { ok: false, result: null, events: [], error: cliError, details: null };
-            // The system's proxy, asked again for each command: a VPN client may have been switched on or off meanwhile.
-            const target = process.env.KEEPPLAIN_URL || site || 'https://keepplain.com';
-            const withProxy = await withSystemProxy(env, target, (url) => session.defaultSession.resolveProxy(url));
             // A session's folder may be gone (a removed worktree): keepplain finds the session by its id from anywhere.
-            return runCli(cli.path, args, { env: withProxy, ...options, cwd: options.cwd && existsSync(options.cwd) ? options.cwd : app.getPath('home') });
+            return runCli(cli.path, args, { env: await proxied(), ...options, cwd: options.cwd && existsSync(options.cwd) ? options.cwd : app.getPath('home') });
         },
+        serve: (method, params, options) => serve.request(method, params, options),
     });
+}
+
+/** A message to every window of the app. */
+function broadcast(channel, data) {
+    BrowserWindow.getAllWindows().forEach((w) => !w.webContents.isDestroyed() && w.webContents.send(channel, data));
 }
 
 function createWindow() {
@@ -137,6 +154,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
         if (r.canceled || !r.filePaths[0]) return null;
         return { file: r.filePaths[0] };
     }
+    if (method === 'cloudAnswer' || method === 'setCloudAnswer') return cloudAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'open') return openLink(params?.url);
     if (method === 'updateState') return updater.state();
     if (method === 'checkUpdates') return updater.check();
@@ -189,3 +207,11 @@ app.whenReady().then(() => {
     });
 });
 app.on('window-all-closed', () => app.quit());
+// keepplain serve ends with the app: its stdin closes so it can finish what it writes, and it is killed if it lingers.
+let serveStopped = false;
+app.on('will-quit', (event) => {
+    if (serveStopped || !serve?.running()) return;
+    event.preventDefault();
+    serveStopped = true;
+    serve.stop().finally(() => app.quit());
+});

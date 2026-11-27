@@ -1,0 +1,415 @@
+// The Memory screen's words and HTML (screens/memory.js), from what `keepplain serve`'s memory.* methods answer (the
+// plugin's scripts/local/serve.mjs describes them). Pure functions of their arguments, so the tests run them under Node.
+// Every text of a record was written by an agent, the site or the person: all of it goes through esc, none is HTML.
+import { addIcons, agentName, ago, esc, icon, mark, plural, LOCALE } from './lib/html.js';
+
+addIcons({
+    memory: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/>',
+    archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+});
+
+export const KINDS = { fact: 'Fact', decision: 'Decision', procedure: 'Procedure', preference: 'Preference' };
+
+/** The state of the person's words a record came from: checked against the session by the indexer, or not yet. */
+export const QUOTE_STATES = {
+    verified: { label: 'Found in the session', cls: 'ok' },
+    not_found: { label: 'Not found in the session', cls: 'warn' },
+    agent_said: { label: 'As the agent quoted it', cls: '' },
+    person_said: { label: 'Your words', cls: '' },
+};
+
+/** How a step of a record's history was taken (history[].way, confirmed_by). */
+export const WAYS = {
+    app: 'in this app',
+    cli: 'in the terminal',
+    chat: "in an agent's chat",
+    mcp: "through the agent's tools",
+    'rules-fetch': 'from keepplain.com',
+    disk: 'from the files on disk',
+    queue: 'by the inbox limit',
+    turn: 'in a session',
+};
+/** Ways a person's decision was taken outside this app: the screen marks them, so a decision not taken here is seen. */
+export const ELSEWHERE = ['cli', 'chat'];
+
+const EVENTS = {
+    proposed: 'Proposed',
+    revised: 'Text changed',
+    confirmed: 'Confirmed',
+    added: 'Added',
+    rejected: 'Rejected',
+    deferred: 'Skipped for now',
+    archived: 'Archived',
+    archive_proposed: 'Archive asked for',
+    archive_declined: 'Kept: the archive request was declined',
+    check_flagged: 'Marked “check”',
+    check_cleared: '“Check” mark cleared',
+    superseded: 'Replaced',
+    restored: 'In force again',
+    unconfirmed: 'Confirmation taken back',
+    crowded_out: 'Left the inbox: too many were waiting',
+    expired: 'Expired without a decision',
+    corrected: 'An agent was corrected on it',
+    pinned: 'Pinned',
+    unpinned: 'Unpinned',
+};
+const ARCHIVE_REASONS = {
+    rejected: 'rejected',
+    removed: 'removed',
+    expired: 'expired without a decision',
+    crowded_out: 'crowded out of the inbox',
+    superseded: 'replaced',
+    revised: 'withdrawn by the agent',
+};
+
+/** The agent a record's client names (claude_plugin, codex_plugin, pi_plugin…): an id of lib/html.js AGENTS, or null. */
+export function agentOf(client) {
+    if (!client) return null;
+    const id = String(client).replace(/_plugin$/, '').replace(/_/g, '-');
+
+    return id === 'claude' ? 'claude-code' : id;
+}
+
+/** A project as the person knows it: its name (the folder's, as last seen), never the key or the lower-cased path. */
+export function projectLabel(project) {
+    if (!project) return null;
+    if (project.name) return project.name;
+    const tail = String(project.root ?? '').split(/[\\/]/).filter(Boolean).at(-1);
+
+    return tail || 'A project without a name';
+}
+
+/** Where a record holds: {key, label} of its project, its stack, or every project. */
+export function areaOf(record) {
+    if (record.scope === 'stack') return { key: `stack:${record.stack}`, label: `${record.stack} projects` };
+    if (record.scope === 'everywhere') return { key: 'everywhere', label: 'Every project' };
+
+    return { key: `project:${record.project?.key ?? ''}`, label: projectLabel(record.project) ?? 'A project' };
+}
+
+/** Where a record holds, inside a sentence: "ShopApi", "php projects", "every project". */
+export const areaWords = (record) => (record.scope === 'everywhere' ? 'every project' : areaOf(record).label);
+
+/** All that waits for the person: the sidebar's number. */
+export const waitingTotal = (counts) => (counts ? (counts.waiting ?? 0) + (counts.site_waiting ?? 0) + (counts.flagged ?? 0) + (counts.archive_requests ?? 0) : 0);
+
+/** Nothing recorded yet: no project, nothing waiting, nothing in force. */
+export const memoryEmpty = (counts, projects) => !projects?.length && !waitingTotal(counts) && !counts?.active;
+
+/**
+ * The inbox (memory.inbox) as the items the screen lists, in the order it answered: the agents' proposals (a replacement
+ * with the record it would switch off), the records flagged "check", the agents' requests to archive. Each {key, type:
+ * candidate|replacement|flagged|request, record, area}. The site's rules are a group of their own (site.records).
+ */
+export function inboxItems(inbox) {
+    const items = [];
+    for (const r of inbox?.candidates ?? []) items.push({ key: `c${r.id}`, type: r.replaces_record ? 'replacement' : 'candidate', record: r });
+    for (const r of inbox?.flagged ?? []) items.push({ key: `f${r.id}`, type: 'flagged', record: r });
+    for (const r of inbox?.archive_requests ?? []) items.push({ key: `a${r.id}`, type: 'request', record: r });
+
+    return items.map((item) => ({ ...item, area: areaOf(item.record) }));
+}
+
+/**
+ * The inbox as the screen keeps it while it stays open, from $prev (what it showed: {order: [key], items: Map key →
+ * item}, or null) and a new answer. What was shown keeps its place, and what came meanwhile goes after it, so a reload
+ * (after a decision, or when the window comes back) moves nothing the person is reading. An item that left the inbox
+ * without a decision here stays where it was, marked gone (decided elsewhere, perhaps in an agent's chat), until the
+ * person dismisses it. An item whose text changed since it was shown is marked changed with the text shown before
+ * ({was}): a new text is never decided on unseen. The screen removes what the person decided here before it reloads.
+ */
+export function mergeInbox(prev, inbox) {
+    const fresh = inboxItems(inbox);
+    const byKey = new Map(fresh.map((item) => [item.key, item]));
+    if (!prev) return { order: fresh.map((item) => item.key), items: byKey };
+    const order = [];
+    const items = new Map();
+    for (const key of prev.order) {
+        const was = prev.items.get(key);
+        if (!was) continue;
+        const now = byKey.get(key);
+        order.push(key);
+        if (!now) {
+            items.set(key, { ...was, gone: true });
+            continue;
+        }
+        const changed = now.record.version !== was.record.version || now.record.text !== was.record.text ? { was: was.record.text } : (was.changed ?? null);
+        items.set(key, { ...now, changed, skipped: was.skipped ?? false });
+    }
+    for (const item of fresh) {
+        if (items.has(item.key)) continue;
+        order.push(item.key);
+        items.set(item.key, item);
+    }
+
+    return { order, items };
+}
+
+/** The kept inbox by area (project, stack, every project), each area where its first item is: [{key, label, items}]. */
+export function groupInbox(kept) {
+    const groups = [];
+    const byArea = new Map();
+    for (const key of kept?.order ?? []) {
+        const item = kept.items.get(key);
+        if (!item) continue;
+        let group = byArea.get(item.area.key);
+        if (!group) {
+            group = { key: item.area.key, label: item.area.label, items: [] };
+            byArea.set(item.area.key, group);
+            groups.push(group);
+        }
+        group.items.push(item);
+    }
+
+    return groups;
+}
+
+/**
+ * What a failed decision means for the screen, from serve()'s answer ({ok: false, error, code, details}):
+ *   stale    the record changed since it was shown (-32003): show details.record as it is now and ask again
+ *   gone     no such record, or not in a state this decision applies to (-32002, -32004): it was decided elsewhere;
+ *            read the inbox again and say so
+ *   refused  this KeepPlain takes no decisions: started from an agent's environment (-32001)
+ *   old      the program has no `serve`
+ *   failed   anything else, said as it is (a take-back of a record the person added: archive it instead)
+ */
+export function decisionOutcome(r) {
+    const text = r?.error || 'KeepPlain could not do that.';
+    switch (r?.code) {
+        case -32003: return { kind: 'stale', record: r.details?.record ?? null, text };
+        case -32002: return { kind: 'gone', why: 'missing', record: null, text };
+        case -32004:
+            if (['not_confirmed', 'not_site'].includes(r.details?.why)) return { kind: 'failed', text };
+            return { kind: 'gone', why: r.details?.why ?? null, record: r.details?.record ?? null, text };
+        case -32001: return { kind: 'refused', text, variables: r.details?.variables ?? [] };
+        case 'old_program': return { kind: 'old', text };
+        default: return { kind: 'failed', text };
+    }
+}
+
+/** What the screen says when a record was decided somewhere else meanwhile. */
+export const goneText = (outcome) => `${outcome.text.replace(/\.?$/, '.')} It was decided somewhere else meanwhile, perhaps by you in an agent's chat or the terminal. The inbox now shows what still waits.`;
+
+/**
+ * Which field of the Add form a refusal of memory.add is about ({field: kind|text|reason|area|null, message}): the
+ * program's sentence is shown as it is, beside that field.
+ */
+export function addProblem(message) {
+    const m = String(message ?? '');
+    let field = null;
+    if (/^(The reason|reason is|A decision needs its reason)/i.test(m)) field = 'reason';
+    else if (/^(The text|text is)/i.test(m)) field = 'text';
+    else if (/^kind is/i.test(m)) field = 'kind';
+    else if (/project|scope|stack/i.test(m)) field = 'area';
+
+    return { field, message: m };
+}
+
+/* ---------- HTML ---------- */
+
+const short = (session) => (String(session).length > 12 ? `${String(session).slice(0, 8)}…` : String(session));
+export const kindBadge = (kind) => `<span class="badge mm-kind">${esc(KINDS[kind] ?? kind)}</span>`;
+
+/** Who proposed a record: the agent and the session, or the site, or the person. */
+export function originHtml(record) {
+    const when = record.created_at ? `<span class="sep"></span><span>${esc(ago(record.created_at))}</span>` : '';
+    if (record.source === 'site') return `<span class="mm-origin">${icon('users', 'sm')}<span>Rule from keepplain.com</span>${when}</span>`;
+    if (record.source === 'person') return `<span class="mm-origin">${icon('check', 'sm')}<span>Added by you</span>${when}</span>`;
+    const agent = agentOf(record.agent);
+    const session = record.session_id ? `<span class="sep"></span><span>session <code title="${esc(record.session_id)}">${esc(short(record.session_id))}</code></span>` : '';
+
+    return `<span class="mm-origin">${agent ? mark(agent, 'xs') : ''}<span>${esc(agent ? agentName(agent) : 'An agent')}</span>${session}${when}</span>`;
+}
+
+/**
+ * How a record in force was confirmed, as a badge: one not decided in this app (the terminal, an agent's chat) stands
+ * out, so the person sees a decision they may not have taken themself.
+ */
+export function confirmedBadge(record) {
+    const way = record.confirmed_by;
+    if (!way) return '';
+    const what = record.source === 'person' ? 'Added' : 'Confirmed';
+    if (ELSEWHERE.includes(way)) {
+        return `<span class="badge warn mm-elsewhere" title="Not decided in this app. If it wasn't you, take it back or archive it.">${icon('alert', 'sm')}${what} ${esc(WAYS[way])}</span>`;
+    }
+
+    return `<span class="badge mm-way">${what} ${esc(WAYS[way] ?? way)}</span>`;
+}
+
+/** The person's words a record came from, with whether the session holds them. */
+export function quoteHtml(record) {
+    if (!record.quote) return '';
+    const state = QUOTE_STATES[record.quote_state] ?? null;
+
+    return `<figure class="mm-quote"><blockquote>“${esc(record.quote)}”</blockquote>${state ? `<figcaption><span class="badge ${state.cls}">${esc(state.label)}</span></figcaption>` : ''}</figure>`;
+}
+
+const reasonHtml = (record) => (record.reason ? `<p class="mm-why"><span class="mm-label">Why</span>${esc(record.reason)}</p>` : '');
+
+/** The buttons of an inbox item, by its type; while a decision is out, all of them wait. */
+function actionsHtml(item, { busy }) {
+    const id = item.record.id;
+    const dis = busy ? 'disabled' : '';
+    const spin = (action) => (busy?.key === item.key && busy.action === action ? '<span class="spinner"></span>' : '');
+    const btn = (action, label, cls = '', ico = null) => `<button class="btn ${cls}" data-action="${action}" data-key="${esc(item.key)}" data-id="${id}" ${dis}>${spin(action) || (ico ? icon(ico, 'sm') : '')}${label}</button>`;
+    if (item.type === 'flagged') return btn('mm-clear-check', 'Clear the mark', 'primary', 'check') + btn('mm-archive', 'Archive', '', 'archive');
+    if (item.type === 'request') return btn('mm-archive', 'Archive', 'primary', 'archive') + btn('mm-keep', 'Keep it');
+
+    return btn('mm-accept', item.type === 'replacement' ? 'Accept the change' : 'Accept', 'primary', 'check') + btn('mm-reject', 'Reject', '', 'x') + btn('mm-skip', 'Skip', 'ghost');
+}
+
+/**
+ * One item of the inbox. $allowed false: this KeepPlain takes no decisions, and the buttons give way to a word on why
+ * (the page says the rest above). $busy: the decision out now ({key, action}), or null.
+ */
+export function itemHtml(item, { allowed = true, busy = null } = {}) {
+    const r = item.record;
+    const tags = [];
+    if (item.type === 'replacement') tags.push('<span class="badge accent">Replaces a record</span>');
+    if (item.type === 'flagged') tags.push(`<span class="badge warn">${icon('alert', 'sm')}Check</span>`);
+    if (item.type === 'request') tags.push(`<span class="badge warn">${icon('archive', 'sm')}Archive?</span>`);
+    if (item.type === 'flagged' || item.type === 'request') tags.push(confirmedBadge(r));
+
+    let body = '';
+    if (item.changed) {
+        body += `<div class="alert warn mm-changed">${icon('alert', 'sm')}<div class="grow"><strong>Changed while you were reading.</strong> It said: <s>${esc(item.changed.was)}</s> Read what it says now and decide again.</div></div>`;
+    }
+    if (item.type === 'replacement') {
+        const old = r.replaces_record;
+        body += `<div class="mm-replaced"><div class="mm-label">Now in force · <button class="link" data-action="mm-open" data-id="${old.id}">#${old.id}</button> ${confirmedBadge(old)}</div>
+            <p class="mm-old">${esc(old.text)}</p><p class="small faint m0">Switches off if you accept the change.</p></div>
+            <div class="mm-label mm-new">Proposed instead</div>`;
+    }
+    body += `<p class="mm-text">${esc(r.text)}</p>${reasonHtml(r)}`;
+    if (item.type === 'flagged') body += `<p class="mm-note">${icon('alert', 'sm')}<span>Not given to your agents until you decide: ${esc(r.check?.reason ?? 'something it depends on changed')}.</span></p>`;
+    if (item.type === 'request') {
+        const q = r.request ?? {};
+        body += `<p class="mm-note">${icon('archive', 'sm')}<span>An agent asks to archive it${q.reason ? `: ${esc(q.reason)}` : '.'}${q.session_id ? ` <span class="faint">Session <code title="${esc(q.session_id)}">${esc(short(q.session_id))}</code>${q.at ? `, ${esc(ago(q.at))}` : ''}.</span>` : ''} It is still given to your agents until you decide.</span></p>`;
+    }
+    if (item.type === 'candidate' || item.type === 'replacement') body += quoteHtml(r);
+
+    let foot;
+    if (item.gone) foot = `<p class="mm-gone">${icon('check', 'sm')}<span>Decided somewhere else meanwhile, perhaps in an agent's chat or the terminal.</span><button class="link" data-action="mm-dismiss" data-key="${esc(item.key)}">Dismiss</button></p>`;
+    else if (!allowed) foot = `<p class="mm-noact">${icon('lock', 'sm')}<span>Decisions are off in this window (see above).</span></p>`;
+    else foot = `<div class="mm-acts">${actionsHtml(item, { busy })}${item.skipped ? '<span class="small faint">Skipped: it waits at the end of the inbox next time.</span>' : ''}</div>`;
+    const skipped = r.deferred_at && !item.skipped ? `<span class="small faint">Skipped ${esc(ago(r.deferred_at))}</span>` : '';
+
+    return `<article class="mm-item${item.gone ? ' gone' : ''}" data-key="${esc(item.key)}">
+        <div class="mm-top">${kindBadge(r.kind)}${tags.join('')}${originHtml(r)}<span class="grow"></span>${skipped}<button class="link mm-id" data-action="mm-open" data-id="${r.id}" title="Open #${r.id}">#${r.id}</button></div>
+        ${body}${foot}
+    </article>`;
+}
+
+/** Where a site rule holds, for its row. */
+const siteArea = (r) => (r.scope === 'project' ? `${projectLabel(r.project)} (team rule)` : areaOf(r).label);
+
+/**
+ * The site's rules as one group: each ticked unless the person left it to wait ($left: ids), and "accept" for the ticked
+ * ones at the versions shown. $changed: ids refused as changed on the last accept (shown again as they are now).
+ */
+export function siteHtml(site, { left = new Set(), changed = new Set(), allowed = true, busy = null } = {}) {
+    const records = site?.records ?? [];
+    if (!records.length) return '';
+    const picked = records.filter((r) => !left.has(r.id)).length;
+    const label = picked === records.length ? (records.length === 1 ? 'Accept' : `Accept all ${records.length}`) : picked ? `Accept ${picked}` : 'Accept';
+    const spin = busy?.key === 'site' ? '<span class="spinner"></span>' : icon('check', 'sm');
+    const action = allowed
+        ? `<button class="btn primary" data-action="mm-accept-site" ${busy || !picked ? 'disabled' : ''}>${spin}${label}</button>`
+        : `<span class="mm-noact">${icon('lock', 'sm')}<span>Decisions are off in this window.</span></span>`;
+    const rows = records.map((r) => `<li class="mm-rule${left.has(r.id) ? ' left' : ''}">
+        <label class="mm-pick"><input type="checkbox" data-action="mm-site-pick" data-id="${r.id}" ${left.has(r.id) ? '' : 'checked'} ${allowed && !busy ? '' : 'disabled'} aria-label="Accept #${r.id}"></label>
+        <div class="grow"><p class="mm-text">${esc(r.text)}</p>
+            ${r.replaces_record ? `<p class="small muted m0">Replaces the version in force: <s>${esc(r.replaces_record.text)}</s></p>` : ''}
+            <div class="mm-meta"><span>${esc(siteArea(r))}</span>${r.triggers?.keywords?.length ? `<span class="sep"></span><span>when a prompt mentions ${esc(r.triggers.keywords.join(', '))}</span>` : ''}
+            ${changed.has(r.id) ? `<span class="badge warn">${icon('alert', 'sm')}Changed on the site: read it again</span>` : ''}</div></div>
+        <button class="link mm-id" data-action="mm-open" data-id="${r.id}" title="Open #${r.id}">#${r.id}</button>
+    </li>`);
+
+    return `<section class="mm-site">
+        <div class="mm-site-head"><div class="grow"><h2>Rules from keepplain.com <span class="badge">${records.length}</span></h2>
+            <p class="small muted m0">The rules you keep on the site wait here before your agents get them. Untick one to leave it waiting.</p></div>${action}</div>
+        <ul class="mm-rules">${rows.join('')}</ul>
+    </section>`;
+}
+
+/** One record of "What agents know": a row that opens it. */
+export function rowHtml(r) {
+    const tags = [];
+    if (r.status === 'candidate') tags.push('<span class="badge accent">Waiting</span>');
+    if (r.status === 'superseded') tags.push(`<span class="badge">Replaced${r.superseded_by ? ` by #${r.superseded_by}` : ''}</span>`);
+    if (r.status === 'archived') tags.push(`<span class="badge">Archived${r.archive_reason ? `: ${esc(ARCHIVE_REASONS[r.archive_reason] ?? r.archive_reason)}` : ''}</span>`);
+    if (r.check) tags.push(`<span class="badge warn">${icon('alert', 'sm')}Check</span>`);
+    if (r.pinned) tags.push(`<span class="badge">${icon('pin', 'sm')}Pinned</span>`);
+    if (r.status === 'active') tags.push(confirmedBadge(r));
+
+    return `<button class="mm-row" data-action="mm-open" data-id="${r.id}">
+        ${kindBadge(r.kind)}
+        <span class="grow"><span class="mm-row-text">${esc(r.text)}</span>
+            <span class="mm-meta"><span>${esc(areaOf(r).label)}</span>${tags.length ? `<span class="sep"></span>${tags.join('')}` : ''}</span></span>
+        <span class="mm-id faint">#${r.id}</span>
+    </button>`;
+}
+
+/** The counters: what waits, what is in force, what needs a look, and what did not fit a session's budget. */
+export function countsHtml(counts) {
+    const c = counts ?? {};
+    const waiting = (c.waiting ?? 0) + (c.site_waiting ?? 0);
+    const look = (c.flagged ?? 0) + (c.archive_requests ?? 0);
+    const parts = [c.waiting ? `${c.waiting} from agents` : '', c.site_waiting ? plural(c.site_waiting, 'site rule') : ''].filter(Boolean).join(' · ');
+    const tile = (n, label, note = '', cls = '') => `<div class="mm-count ${cls}"><strong>${n}</strong><span>${label}</span>${note ? `<small>${note}</small>` : ''}</div>`;
+
+    return `<div class="mm-counts">
+        ${tile(waiting, 'waiting for you', esc(parts), waiting ? 'on' : '')}
+        ${tile(c.active ?? 0, 'in force', 'given to your agents')}
+        ${tile(look, 'to look at', [c.flagged ? `${c.flagged} marked “check”` : '', c.archive_requests ? plural(c.archive_requests, 'archive request') : ''].filter(Boolean).join(' · '), look ? 'on' : '')}
+        ${tile(c.skipped ?? 0, "didn't fit", c.skipped ? "Records in force a session had no room for: a sign to archive what's no longer needed." : 'Every record in force fit.', c.skipped ? 'warn' : '')}
+    </div>`;
+}
+
+/** Who took a step of the history. */
+function byWhom(step, record) {
+    if (step.by === 'person') return 'You';
+    if (step.by === 'agent') {
+        const agent = step.event === 'proposed' || step.event === 'revised' ? agentOf(record.agent) : null;
+        return agent ? agentName(agent) : 'An agent';
+    }
+    if (step.by === 'site') return 'keepplain.com';
+
+    return 'KeepPlain';
+}
+
+/**
+ * A record's history, step by step: what happened, who did it and how. A confirmation not taken in this app (the
+ * terminal, an agent's chat) stands out.
+ */
+export function historyHtml(record) {
+    const steps = record.history ?? [];
+    if (!steps.length) return '<p class="small muted">No history.</p>';
+    let shownText = null;
+
+    return `<ol class="mm-history">${steps.map((s) => {
+        const elsewhere = s.by === 'person' && ELSEWHERE.includes(s.way) && ['confirmed', 'added'].includes(s.event);
+        const text = s.text && s.text !== shownText ? `<p class="mm-step-text">${esc(s.text)}</p>` : '';
+        if (s.text) shownText = s.text;
+        const when = s.at ? new Date(s.at).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+        return `<li class="${elsewhere ? 'elsewhere' : ''}">
+            <span class="mm-dot"></span>
+            <div class="grow"><div class="mm-step"><strong>${esc(EVENTS[s.event] ?? s.event)}</strong><span class="muted">${esc(byWhom(s, record))} ${esc(WAYS[s.way] ?? s.way ?? '')}</span>
+                ${elsewhere ? `<span class="badge warn">${icon('alert', 'sm')}Not in this app</span>` : ''}<span class="grow"></span><span class="mm-when">${esc(when)}${s.version ? ` · v${s.version}` : ''}</span></div>
+                ${s.note ? `<p class="small muted m0">${esc(s.note)}</p>` : ''}${s.session_id ? `<p class="small faint m0">Session <code>${esc(s.session_id)}</code></p>` : ''}${text}</div>
+        </li>`;
+    }).join('')}</ol>`;
+}
+
+/** The words for a record's status, as a badge. */
+export function statusBadge(r) {
+    if (r.status === 'active') return '<span class="badge ok">In force</span>';
+    if (r.status === 'candidate') return '<span class="badge accent">Waiting for you</span>';
+    if (r.status === 'superseded') return `<span class="badge">Replaced${r.superseded_by ? ` by #${r.superseded_by}` : ''}</span>`;
+
+    return `<span class="badge">Archived${r.archive_reason ? `: ${esc(ARCHIVE_REASONS[r.archive_reason] ?? r.archive_reason)}` : ''}</span>`;
+}

@@ -60,6 +60,7 @@ jobs:
         run: |
           # No certificate: no signing identity is looked for (macOS then signs ad hoc).
           [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
+          node scripts/build-renderer.mjs
           node scripts/stage-cli.mjs
           npx electron-builder --publish never
       - uses: actions/upload-artifact@v4

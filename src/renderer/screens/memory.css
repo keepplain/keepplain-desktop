@@ -1,0 +1,594 @@
+/* Memory (screens/memory.js): the inbox, what agents know, one record. Only what is the screen's own: its buttons,
+   fields, badges, cards and messages are the app's (style.css), on the same variables. */
+
+.mm-tools {
+    margin: var(--s1) 0 var(--s4);
+}
+.mm-pill-n {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: 600 10.5px/17px var(--sans);
+    text-align: center;
+}
+.mm-label {
+    display: block;
+    font: 500 11px/1.6 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+
+/* ---------- counters ---------- */
+
+.mm-counts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--s3);
+    margin-bottom: var(--s6);
+}
+.mm-count {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 14px var(--s4);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    box-shadow: var(--shadow-1);
+}
+.mm-count strong {
+    font-size: var(--fs-2xl);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+}
+.mm-count span {
+    margin-top: 2px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.mm-count small {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--muted);
+}
+.mm-count.on strong {
+    color: var(--accent-text);
+}
+.mm-count.warn {
+    border-color: var(--warn-line);
+    background: var(--warn-soft);
+}
+.mm-count.warn strong {
+    color: var(--warn);
+}
+
+/* ---------- notices and states ---------- */
+
+/* What was just decided, with Undo: it stays in view while the person decides further down. */
+.mm-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 6px 6px 14px;
+    margin-bottom: var(--s4);
+    border-radius: var(--r-md);
+    border: 1px solid var(--ok-line);
+    background: var(--raised);
+    font-size: 13.5px;
+    position: sticky;
+    top: var(--s3);
+    z-index: 2;
+    box-shadow: var(--shadow-2);
+}
+.mm-notice > .i {
+    color: var(--ok);
+}
+.mm-notice.warn {
+    border-color: var(--warn-line);
+    background: var(--warn-soft);
+}
+.mm-notice.warn > .i {
+    color: var(--warn);
+}
+.mm-notice.bad {
+    border-color: var(--danger-line);
+    background: var(--danger-soft);
+}
+.mm-notice.bad > .i {
+    color: var(--danger);
+}
+.mm-notice .btn {
+    height: 30px;
+    box-shadow: none;
+}
+.mm-notice .btn.icon {
+    width: 30px;
+}
+.mm-state p {
+    margin-left: auto;
+    margin-right: auto;
+}
+/* Nothing waits: said quietly, where the inbox would be. */
+.mm-clear {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: var(--s4) var(--s5);
+    margin: 0 0 var(--s4);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--r-lg);
+    color: var(--muted);
+}
+.mm-clear .i {
+    color: var(--ok);
+}
+
+/* ---------- inbox ---------- */
+
+.mm-group {
+    display: flex;
+    gap: 2px;
+    margin: var(--s6) 0 var(--s2);
+}
+.mm-group:first-of-type {
+    margin-top: var(--s2);
+}
+.mm-list {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-1);
+}
+.mm-item {
+    padding: var(--s4) var(--s5);
+}
+.mm-item + .mm-item {
+    border-top: 1px solid var(--line);
+}
+.mm-item.gone {
+    background: var(--bg);
+}
+.mm-item.gone .mm-text,
+.mm-item.gone .mm-why,
+.mm-item.gone .mm-replaced,
+.mm-item.gone .mm-quote {
+    opacity: 0.6;
+}
+/* Every item has its Accept: the accent, quieter than the screen's one button. */
+.mm-item .mm-acts .btn.primary {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent-text);
+    box-shadow: none;
+}
+.mm-item .mm-acts .btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-soft) 70%, var(--accent-line));
+    border-color: var(--accent);
+}
+.mm-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px var(--s2);
+    margin-bottom: var(--s2);
+}
+.mm-origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    min-width: 0;
+}
+.mm-origin code {
+    font-size: 11px;
+}
+.mm-origin > .i {
+    color: var(--faint);
+}
+.mm-id {
+    font: 12px var(--mono);
+    text-decoration: none;
+}
+button.mm-id {
+    color: var(--faint);
+    border-radius: var(--r-sm);
+    padding: 1px 3px;
+}
+button.mm-id:hover {
+    color: var(--accent-text);
+    background: var(--sunken);
+}
+.mm-text {
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+}
+.mm-why {
+    margin: 0 0 var(--s2);
+    color: var(--muted);
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+}
+.mm-why .mm-label {
+    display: inline;
+    margin-right: var(--s2);
+}
+.mm-quote {
+    margin: var(--s2) 0 var(--s1);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+.mm-quote blockquote,
+.mm-evidence blockquote {
+    margin: 0;
+    padding: 2px 0 2px 12px;
+    border-left: 2px solid var(--accent-line);
+    color: var(--muted);
+    font-size: 13.5px;
+    font-style: italic;
+    overflow-wrap: anywhere;
+}
+.mm-replaced {
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--bg);
+    padding: 10px 14px;
+    margin-bottom: var(--s3);
+}
+.mm-replaced .mm-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.mm-replaced .mm-label .link {
+    font: inherit;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.mm-replaced .badge {
+    text-transform: none;
+    letter-spacing: 0;
+}
+.mm-old {
+    margin: var(--s1) 0 2px;
+    color: var(--muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--line-strong);
+    overflow-wrap: anywhere;
+}
+.mm-new {
+    margin-bottom: 2px;
+    color: var(--accent-text);
+}
+.mm-note {
+    display: flex;
+    gap: var(--s2);
+    align-items: flex-start;
+    margin: var(--s1) 0 6px;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+.mm-note .i {
+    margin-top: 3px;
+    color: var(--warn);
+}
+.mm-changed {
+    margin: 0 0 10px;
+}
+.mm-changed s {
+    color: var(--muted);
+}
+.mm-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    margin-top: var(--s3);
+}
+.mm-acts .btn {
+    height: 32px;
+}
+.mm-noact,
+.mm-gone {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: var(--s3) 0 0;
+    font-size: 13px;
+    color: var(--muted);
+}
+.mm-noact .i {
+    color: var(--faint);
+}
+.mm-gone .i {
+    color: var(--ok);
+}
+.mm-gone .link {
+    margin-left: auto;
+    font-size: var(--fs-sm);
+}
+
+/* the site's rules */
+.mm-site {
+    margin-top: var(--s6);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-1);
+}
+.mm-site-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s3) var(--s4);
+    padding: 14px var(--s5);
+    border-bottom: 1px solid var(--line);
+}
+.mm-site-head h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+}
+.mm-site-head .mm-noact {
+    margin: 0;
+}
+.mm-rules {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.mm-rule {
+    display: flex;
+    gap: var(--s3);
+    align-items: flex-start;
+    padding: var(--s3) var(--s5);
+}
+.mm-rule + .mm-rule {
+    border-top: 1px solid var(--line);
+}
+.mm-rule .mm-text {
+    font-size: var(--fs-base);
+    margin-bottom: 2px;
+}
+.mm-rule.left .mm-text {
+    color: var(--muted);
+}
+.mm-pick input {
+    margin: 4px 0 0;
+    accent-color: var(--accent);
+}
+
+/* ---------- what agents know ---------- */
+
+.mm-select,
+.mm-textarea {
+    font-size: 13.5px;
+    color: var(--fg);
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    transition: border-color 0.12s, box-shadow 0.12s;
+}
+.mm-select {
+    height: 36px;
+    padding: 0 10px;
+    min-width: 180px;
+    max-width: 100%;
+}
+.mm-select:focus,
+.mm-textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mm-project-line {
+    margin: calc(-1 * var(--s1)) 0 var(--s3);
+}
+.mm-row {
+    display: flex;
+    gap: var(--s3);
+    align-items: flex-start;
+    width: 100%;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: var(--s3) 14px;
+    margin-bottom: 6px;
+}
+.mm-row:hover {
+    background: var(--raised);
+    border-color: var(--line-strong);
+}
+.mm-row .mm-kind {
+    margin-top: 1px;
+    min-width: 82px;
+    justify-content: center;
+}
+.mm-row-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+}
+.mm-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) 6px;
+    align-items: center;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.mm-row .mm-id {
+    margin-top: 2px;
+}
+
+/* ---------- a record of one's own ---------- */
+
+.mm-add {
+    border-color: var(--accent-line);
+}
+.mm-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s3) 14px;
+    margin-top: 14px;
+}
+.mm-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    min-width: 0;
+}
+.mm-field.wide {
+    grid-column: 1 / -1;
+}
+.mm-field .mm-label .faint {
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: var(--sans);
+}
+.mm-textarea {
+    padding: var(--s2) 10px;
+    resize: vertical;
+    min-height: 58px;
+    font-size: var(--fs-base);
+}
+.mm-textarea.bad {
+    border-color: var(--danger);
+}
+.mm-err {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+    margin: 2px 0 0;
+    color: var(--danger);
+    font-size: var(--fs-sm);
+}
+.mm-err .i {
+    margin-top: 2px;
+}
+.mm-settings {
+    margin-top: var(--s7);
+}
+
+/* ---------- one record ---------- */
+
+.mm-rec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px var(--s2);
+    margin-bottom: 10px;
+}
+.mm-rec-text {
+    font-size: var(--fs-xl);
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    margin: 0 0 var(--s2);
+    overflow-wrap: anywhere;
+}
+.mm-facts {
+    margin: 0;
+}
+.mm-hint {
+    margin: var(--s2) 0 0;
+}
+.mm-anchor {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    margin-right: var(--s3);
+}
+.mm-evidence {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+}
+.mm-evidence li {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s1);
+}
+.mm-step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s2);
+    font-size: 13.5px;
+}
+.mm-when {
+    font: 11.5px var(--mono);
+    color: var(--faint);
+}
+.mm-history {
+    list-style: none;
+    margin: var(--s3) 0 0;
+    padding: 0;
+}
+.mm-history li {
+    display: flex;
+    gap: var(--s3);
+    position: relative;
+    padding-bottom: 14px;
+}
+.mm-history li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 14px;
+    bottom: 0;
+    width: 1px;
+    background: var(--line-strong);
+}
+.mm-dot {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin-top: 6px;
+    border-radius: 50%;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+}
+.mm-history li.elsewhere .mm-dot {
+    border-color: var(--warn);
+    background: var(--warn);
+}
+.mm-step-text {
+    margin: var(--s1) 0 0;
+    padding: 6px 10px;
+    border-radius: var(--r);
+    background: var(--sunken);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+    .mm-counts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .mm-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -2,6 +2,8 @@
 // gives it (the plugin's lib/blame.mjs), the panel of one commit, and a small highlighter. The code is the person's own
 // file and the names are the sessions', so everything is escaped.
 
+import { LOCALE } from './lib/html.js';
+
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor', pi: 'Pi', antigravity: 'Antigravity' };
@@ -34,7 +36,7 @@ export function highlight(line) {
     return out + esc(String(line).slice(last));
 }
 
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 
 /** What the gutter says of a commit: in KeepPlain's mode the session (the CLI's words), in git's the author and day. */
 function gutterOf(sha, commit, mode) {

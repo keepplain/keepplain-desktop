@@ -1,0 +1,175 @@
+// The frame of the window: the screens and how one is shown, the sidebar, render, and the page's events handed to the
+// screen whose data-action they carry.
+//
+// A screen is one file in screens/ that calls registerScreen() and one line in screens/index.js (its place in the
+// sidebar). What a screen gives (all but id and view optional):
+//   id           its name in state.view
+//   view()       its HTML (everything from the person or a session escaped with esc)
+//   nav          {label, icon, badge?}: a button in the sidebar, in the order of screens/index.js; none: reached from
+//                another screen. badge(): a number to show on the button (what waits there), or 0 / null for none
+//   navAs        the sidebar button lit while it shows (the confirmation lights Sessions)
+//   frame        false: drawn without the sidebar (the welcome)
+//   enter()      it was opened (go): load what it shows
+//   leave(next)  another screen is asked for while it shows: return true when it took care of going there
+//   focus()      the window came back after a while: read again what may have changed
+//   keydown(e)   a key while it shows
+//   dragover(e), drop(e)  a file dragged over the window, dropped (the page's default is always prevented on a drop)
+//   actions      {click: {name: (el, event) => …}, change: {…}, input: {…}, keydown: {…}}: the handlers of the
+//                data-action names in its HTML. Names are the page's, shared by all screens: one already taken is refused.
+import { brand, esc, icon } from './lib/html.js';
+import { mountLists, refreshLists } from './lib/vlist.js';
+import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
+
+const REFRESH_ON_FOCUS_MS = 30_000;
+
+const screens = new Map();
+const actions = { click: new Map(), change: new Map(), input: new Map(), keydown: new Map() };
+
+export function registerScreen(screen) {
+    if (!screen?.id || typeof screen.view !== 'function') throw new Error('A screen needs an id and a view.');
+    if (screens.has(screen.id)) throw new Error(`The screen ${screen.id} is there already.`);
+    registerActions(screen.actions ?? {});
+    screens.set(screen.id, screen);
+}
+
+/** data-action handlers that belong to no screen (the frame's, or shared by several). */
+export function registerActions(byEvent) {
+    for (const [kind, handlers] of Object.entries(byEvent)) {
+        if (!actions[kind]) throw new Error(`Unknown event ${kind}.`);
+        for (const [name, fn] of Object.entries(handlers)) {
+            if (actions[kind].has(name)) throw new Error(`The ${kind} action ${name} is there already.`);
+            actions[kind].set(name, fn);
+        }
+    }
+}
+
+const current = () => screens.get(state.view);
+
+/* ---------- frame ---------- */
+
+/** The sidebar's word about an update: while it downloads, and the button to restart once it is ready. */
+function updateBadge() {
+    const u = state.update;
+    if (u.state === 'downloading') return `<div class="update" title="Downloading update ${esc(u.version ?? '')}">${icon('download', 'sm')}<span>Downloading update… ${u.percent ?? 0}%</span></div>`;
+    if (u.state !== 'ready') return '';
+
+    return `<button class="update ready" data-action="install-update" title="Restart to update to ${esc(u.version)}">${icon('refresh', 'sm')}<span><strong>Update ready</strong>Restart to get ${esc(u.version)}</span></button>`;
+}
+
+/** The sidebar's index line (parts/local-index.js puts it here: it imports this file, not the other way round). */
+let sideStatus = () => '';
+export const setSideStatus = (fn) => (sideStatus = fn);
+
+function sidebar() {
+    const tabs = [...screens.values()].filter((s) => s.nav);
+    const active = current()?.navAs ?? state.view;
+    const user = state.status?.account?.username;
+    const expired = state.account && !state.account.ok;
+
+    return `<aside class="side">
+        <div class="side-brand">${brand(20)}</div>
+        <nav class="nav" aria-label="Screens">${tabs.map(({ id, nav }) => {
+            const badge = nav.badge?.();
+            const on = active === id;
+            return `<button class="${on ? 'on' : ''}" data-action="go" data-view="${id}" title="${nav.label}${badge ? `: ${esc(badge)} waiting` : ''}" ${on ? 'aria-current="page"' : ''}>${icon(nav.icon)}<span class="nav-label">${nav.label}</span>${badge ? `<span class="nav-badge">${esc(badge)}</span>` : ''}</button>`;
+        }).join('')}</nav>
+        <div class="side-bottom">
+            ${sideStatus()}
+            ${updateBadge()}
+            <button class="side-foot" data-action="go" data-view="settings" title="${user ? `@${esc(user)}: account and settings` : 'Not signed in: settings'}"><span class="avatar">${esc((user ?? '?').charAt(0).toUpperCase())}</span><span class="who"><span class="who-name">${user ? `@${esc(user)}` : 'Not signed in'}</span>
+                <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : esc(siteHost())}</span></span>
+                ${state.loading ? '<span class="spinner"></span>' : ''}</button>
+        </div>
+    </aside>`;
+}
+
+function render() {
+    const root = document.getElementById('app');
+    if (state.view === 'boot') return;
+    const screen = current();
+    // Keep the focus and the caret where the person was typing.
+    const active = document.activeElement?.id;
+    const caret = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const scroll = root.querySelector('.main')?.scrollTop ?? 0;
+    const listScroll = root.querySelector('.share-list')?.scrollTop ?? 0;
+    const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
+    root.innerHTML = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
+    // A part's share of a bar: the page may set no style of its own (the CSP), the script may.
+    for (const el of root.querySelectorAll('[data-grow]')) el.style.flexGrow = el.dataset.grow;
+    // Long lists get their items before the scroll goes back, so the page is as tall as before.
+    mountLists(root);
+    const main = root.querySelector('.main');
+    if (main) {
+        main.scrollTop = scroll;
+        refreshLists(main);
+    }
+    const list = root.querySelector('.share-list');
+    if (list) list.scrollTop = listScroll;
+    if (active) {
+        const el = document.getElementById(active);
+        if (el && !el.disabled) {
+            el.focus();
+            if (caret && el.setSelectionRange && caret[0] !== null) el.setSelectionRange(...caret);
+        }
+    }
+}
+setRenderer(render);
+
+/* ---------- going between screens ---------- */
+
+export function go(view) {
+    if (current()?.leave?.(view)) return;
+    state.view = view;
+    render();
+    document.querySelector('.main')?.scrollTo(0, 0);
+    screens.get(view)?.enter?.();
+}
+
+registerActions({
+    click: {
+        go: (el) => go(el.dataset.view),
+        open: (el) => call('open', { url: el.dataset.url }),
+        'install-update': () => call('installUpdate'),
+        'cancel-login': () => call('cancelLogin'),
+    },
+});
+
+/* ---------- events ---------- */
+
+document.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-action]');
+    if (!el || el.tagName === 'INPUT') return;
+    actions.click.get(el.dataset.action)?.(el, event);
+});
+
+document.addEventListener('change', (event) => {
+    const el = event.target;
+    actions.change.get(el.dataset?.action)?.(el, event);
+});
+
+document.addEventListener('input', (event) => {
+    const el = event.target;
+    actions.input.get(el.dataset?.action)?.(el, event);
+});
+
+document.addEventListener('keydown', (event) => {
+    const el = event.target;
+    const own = actions.keydown.get(el.dataset?.action);
+    if (own) return own(el, event);
+    current()?.keydown?.(event);
+});
+
+// A file dropped on a screen that takes one (Blame): elsewhere a drop does nothing (the window never navigates).
+document.addEventListener('dragover', (event) => current()?.dragover?.(event));
+document.addEventListener('drop', (event) => {
+    event.preventDefault();
+    current()?.drop?.(event);
+});
+
+// Back to the window after a while: what changed meanwhile (an agent's session, a send by auto mode) shows up.
+window.addEventListener('focus', () => {
+    const screen = current();
+    if (!screen || screen.frame === false || Date.now() - state.loadedAt < REFRESH_ON_FOCUS_MS) return;
+    loadStatus({ quiet: true });
+    screen.focus?.();
+});

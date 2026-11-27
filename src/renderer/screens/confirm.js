@@ -1,0 +1,179 @@
+// The confirmation before a send: who can see the session, the secrets found and hidden, what is included, then Send.
+// Opened from Sessions; leaving it without sending discards what preview prepared. Its state is state.confirm.
+import { agentName, alertHtml, capital, esc, icon, mark, plural } from '../lib/html.js';
+import { call, friendly, loadSessions, loadStatus, render, state } from '../core.js';
+import { go, registerScreen } from '../shell.js';
+
+state.confirm = null;
+
+export async function openConfirm(id, agent) {
+    const session = state.sessions.list?.find((s) => s.id === id && s.agent === agent);
+    if (!session) return;
+    state.confirm = { session, folder: session.folder ?? state.sessions.folder, preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
+    state.view = 'confirm';
+    render();
+    await runPreview(null);
+}
+
+async function runPreview(space) {
+    const c = state.confirm;
+    c.loading = true;
+    c.error = null;
+    render();
+    const r = await call('preview', { id: c.session.id, agent: c.session.agent, folder: c.folder, space });
+    if (state.confirm !== c) return;
+    c.loading = false;
+    c.preview = r.ok ? r.result : null;
+    c.error = r.ok ? null : friendly(r.error);
+    render();
+}
+
+/**
+ * Leaving the confirmation without sending: what preview prepared goes now. Only what is the confirmation's own: the
+ * screen asked for is opened by go() (shell.js), which also lets it load what it shows (its enter).
+ */
+function dropConfirm() {
+    const c = state.confirm;
+    state.confirm = null;
+    if (c && !c.done && !c.sending) call('discard', { id: c.session.id, agent: c.session.agent });
+    if (c?.done) loadSessions({ quiet: true });
+}
+
+async function sendConfirmed() {
+    const c = state.confirm;
+    if (!c?.preview || c.sending || c.done || !c.preview.connected) return;
+    Object.assign(c, { sending: true, sendError: null, stage: 'Sending the checked session…', progress: 15 });
+    render();
+    const r = await call('send', { id: c.session.id }, (e) => {
+        if (e.event === 'created') Object.assign(c, { stage: 'Sent. KeepPlain is preparing your draft…', progress: 45, editUrl: e.edit_url, space: e.space });
+        else if (e.event === 'stage') Object.assign(c, { stage: e.minutes ? `${e.label}… a long session takes about ${e.minutes} minutes` : `${e.label}…`, progress: Math.min(90, c.progress + 15) });
+        else if (e.event === 'pending' || e.event === 'done') Object.assign(c, { progress: 100, result: e });
+        render();
+    });
+    c.sending = false;
+    if (r.ok) {
+        c.done = { editUrl: c.editUrl, team: c.space?.type === 'team' ? c.space.name : null, pending: c.result?.event === 'pending' };
+        loadStatus({ quiet: true });
+    } else {
+        c.sendError = friendly(r.error);
+        // A send that never reached the site needs a fresh check before trying again.
+        if (!c.editUrl) c.preview = null;
+    }
+    render();
+}
+
+function viewConfirm() {
+    const c = state.confirm;
+    const s = c.session;
+    const p = c.preview;
+    const what = s.title || s.first_prompt || 'Untitled session';
+    const head = `<button class="back" data-action="cancel-confirm">${icon('back', 'sm')}Sessions</button>
+        <h1 class="clamp-2" title="${esc(what)}">${esc(what)}</h1>
+        <div class="metas">${mark(s.agent, 'sm')}<span>${esc(agentName(s.agent))}</span>${s.project ? `<span class="sep"></span><span>${esc(s.project)}</span>` : ''}${p ? `<span class="sep"></span><span>${plural(p.prompts, 'prompt')}</span><span class="sep"></span><span>${esc(p.duration)}</span>` : ''}</div>`;
+
+    if (c.done) {
+        return `<div class="page">${head}<div class="card success mt">
+            <div class="big-check">${icon('check')}</div>
+            <h1>Your draft is ready</h1>
+            <p class="muted">${c.done.team ? `It is in the ${esc(c.done.team)} team’s drafts: only the team can see it.` : 'It is in your private drafts: only you can see it.'} Nothing is published until you do it on the site.</p>
+            <div class="welcome-actions">${c.done.editUrl ? `<button class="btn primary big" data-action="open" data-url="${esc(c.done.editUrl)}">Review and publish ${icon('out', 'sm')}</button>` : ''}<button class="btn big" data-action="cancel-confirm">Back to sessions</button></div>
+        </div></div>`;
+    }
+    if (c.loading && !p) {
+        return `<div class="page">${head}<div class="card mt"><div class="check-head"><span class="spinner"></span><div><strong>Checking the session for secrets…</strong><div class="small muted">On this computer. Nothing has left yet.</div></div></div></div></div>`;
+    }
+    if (!p) {
+        return `<div class="page">${head}<div class="mt">${alertHtml('bad', c.error ?? c.sendError)}</div>
+            <div class="row"><button class="btn" data-action="cancel-confirm">Back</button><button class="btn primary" data-action="retry-preview">Check again</button></div></div>`;
+    }
+
+    const findings = p.privacy.findings;
+    const teams = p.goes_to.teams;
+    const current = p.goes_to.space === 'team' ? p.goes_to.team?.slug : 'personal';
+    const team = p.goes_to.space === 'team' ? p.goes_to.team?.name : null;
+    const locked = c.loading || c.sending;
+
+    const audience = teams
+        ? `<div class="choices">
+            <button class="choice ${current === 'personal' ? 'on' : ''}" data-action="space" data-space="personal" ${locked ? 'disabled' : ''}>${icon('lock', 'sm')}<span><strong>Only me</strong><div class="small muted">Private draft</div></span></button>
+            ${teams.map((t) => `<button class="choice ${current === t.slug ? 'on' : ''}" data-action="space" data-space="${esc(t.slug)}" ${locked ? 'disabled' : ''}>${icon('users', 'sm')}<span><strong>${esc(t.name)}</strong><div class="small muted">Team draft</div></span></button>`).join('')}
+        </div>`
+        : `<p>${esc(capital(p.goes_to.text))}.</p>`;
+
+    return `<div class="page">
+        ${head}
+        <div class="gap"></div>
+        <div class="card">
+            <h2>Who can see it</h2>
+            <p class="small muted">${team ? `Members of ${esc(team)} can see the draft. Nobody else.` : 'Only you can see the draft.'} It is not published until you publish it on the site.${p.draft_url ? ' You sent this session before: your draft is updated, not duplicated.' : ''}</p>
+            ${audience}
+            ${c.loading ? '<p class="small muted mt-s"><span class="spinner"></span> Updating…</p>' : ''}
+        </div>
+
+        <div class="card">
+            <div class="check-head">
+                <span class="check-icon ${findings.length ? 'warn' : 'ok'}">${icon(findings.length ? 'shield' : 'shieldCheck')}</span>
+                <div class="grow"><h2>${findings.length ? `${plural(findings.length, 'possible secret')} found and hidden` : 'No secrets found'}</h2>
+                <div class="small muted">${findings.length ? 'They are replaced on this computer. The real values never leave it.' : 'The check found no keys, tokens or email addresses.'}</div></div>
+            </div>
+            ${
+                findings.length
+                    ? `<ul class="findings">${findings.map((f) => `<li><span class="grow">${esc(capital(f.label))}${f.count > 1 ? ` <span class="faint small">· ${f.count} places</span>` : ''}</span><span class="badge ${f.kept ? 'warn' : 'ok'}">${f.kept ? 'Sent as is (your choice)' : `${icon('check', 'sm')} Hidden`}</span></li>`).join('')}</ul>`
+                    : ''
+            }
+            <p class="small faint mt-s m0">The check catches common patterns, not everything. You read the draft before anyone else can. Names to always hide go in <button class="link" data-action="go" data-view="settings">Settings</button>.</p>
+        </div>
+
+        <div class="card">
+            <details class="more"><summary>What’s included</summary>
+                <dl class="facts">
+                    <dt>Project</dt><dd>${esc(p.project ?? 'unknown')} <span class="faint">(name only, never the path)</span></dd>
+                    ${p.folders.length ? `<dt>Added folders</dt><dd>${p.folders.map(esc).join(', ')}</dd>` : ''}
+                    <dt>Conversation</dt><dd>${plural(p.prompts, 'prompt')}, ${plural(p.tool_calls, 'tool call')}, over ${esc(p.duration)}</dd>
+                    <dt>Size</dt><dd>${esc(p.size.compressed)} (screenshots and long outputs left out)</dd>
+                    ${p.git.map((g) => `<dt>Git</dt><dd>${esc(g)}</dd>`).join('')}
+                    ${p.code ? `<dt>Code changes</dt><dd>${esc(p.code)}</dd>` : ''}
+                    ${p.tokens ? `<dt>Tokens</dt><dd>${esc(p.tokens)}</dd>` : ''}
+                    ${p.library ? `<dt>Library</dt><dd>${esc(p.library)}</dd>` : ''}
+                    ${p.includes.length ? `<dt>Includes</dt><dd>${plural(p.includes.length, 'earlier session')} it continued</dd>` : ''}
+                </dl>
+            </details>
+        </div>
+
+        ${alertHtml('bad', c.sendError)}
+        ${!p.connected ? alertHtml('warn', 'You are not signed in. Sign in from Home, then come back.') : ''}
+
+        <div class="bar">
+            ${
+                c.sending
+                    ? `<div class="grow"><div class="small"><span class="spinner"></span> ${esc(c.stage)}</div><progress class="progress" max="100" value="${c.progress}"></progress></div>`
+                    : `<div class="grow small faint note">${icon('shield', 'sm')} Nothing has left your computer yet.</div>
+                       <button class="btn" data-action="cancel-confirm">Cancel <span class="kbd">Esc</span></button>
+                       <button class="btn primary big" data-action="confirm-send" ${c.loading || !p.connected ? 'disabled' : ''}>${icon('send', 'sm')} ${team ? `Send to ${esc(team)}` : 'Send to my drafts'}</button>`
+            }
+        </div>
+    </div>`;
+}
+
+registerScreen({
+    id: 'confirm',
+    navAs: 'sessions',
+    view: viewConfirm,
+    // go() goes on to the next screen and its enter() (Plan limits loads what it shows there).
+    leave(next) {
+        if (next !== 'confirm') dropConfirm();
+        return false;
+    },
+    keydown(event) {
+        if (event.key === 'Escape' && !state.confirm?.sending) go('sessions');
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendConfirmed();
+    },
+    actions: {
+        click: {
+            'cancel-confirm': () => go('sessions'),
+            'retry-preview': () => runPreview(null),
+            space: (el) => runPreview(el.dataset.space),
+            'confirm-send': () => sendConfirmed(),
+        },
+    },
+});

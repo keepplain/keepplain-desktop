@@ -160,3 +160,37 @@ test('blame takes a file of this computer by its whole path, and lines only as n
     }
     assert.equal(calls.length, 2);
 });
+
+test('serve: only the methods the app lists reach keepplain serve, with plain JSON params and their own time', async () => {
+    const asked = [];
+    const serve = async (method, params, options) => {
+        asked.push({ method, params, timeoutMs: options.timeoutMs });
+        if (method === 'memory.list') return { records: [] };
+        throw Object.assign(new Error('No such record.'), { code: -32602, details: { id: 7 } });
+    };
+    const api = createApi({ run: async () => ({ ok: true }), serve, serveMethods: { 'memory.list': {}, 'memory.show': { timeoutMs: 5_000 } } });
+
+    assert.deepEqual(await api.serve({ method: 'memory.list', params: { project: 'shop' } }), { ok: true, result: { records: [] }, events: [], error: null, details: null });
+    const failed = await api.serve({ method: 'memory.show', params: { id: 7 } });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.error, 'No such record.');
+    assert.equal(failed.code, -32602);
+    assert.deepEqual(failed.details, { id: 7 });
+    assert.deepEqual(asked.map((a) => [a.method, a.timeoutMs]), [['memory.list', 30_000], ['memory.show', 5_000]]);
+
+    for (const bad of [
+        { method: 'index.rebuild' },
+        { method: 'toString' },
+        { method: '__proto__' },
+        { method: 42 },
+        {},
+        { method: 'memory.list', params: 'rm -rf' },
+        { method: 'memory.list', params: 42 },
+        { method: 'memory.list', params: { text: 'x'.repeat(1_000_001) } },
+    ]) {
+        const r = await api.serve(bad);
+        assert.equal(r.ok, false, JSON.stringify(bad).slice(0, 80));
+        assert.equal(r.code, 'refused');
+    }
+    assert.equal(asked.length, 2);
+});

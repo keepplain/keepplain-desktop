@@ -21,10 +21,60 @@ export const PREVIEW_TTL_MS = 30 * 60_000;
 const refuse = (error) => ({ ok: false, result: null, events: [], error, details: null });
 
 /**
- * @param {{run: (args: string[], options?: object) => Promise<object>, now?: () => number}} deps
- *        run: runCli bound to the program and its environment
+ * The methods of `keepplain serve` (src/main/serve.mjs) the window may call, each with its time to answer: one line per
+ * method, added with the screen that needs it. Anything else is refused here, before the program hears of it. The
+ * program checks the params of each method itself; here they only have to be plain JSON of a sane size. The methods
+ * and what they answer are listed at the top of the plugin's scripts/local/serve.mjs.
  */
-export function createApi({ run, now = Date.now }) {
+export const SERVE_METHODS = {
+    /** The program's version, protocol, methods, and whether it takes the person's decisions (call it first). */
+    'serve.hello': { timeoutMs: 15_000 },
+
+    // Memory (screens/memory.js). Reads:
+    /** What waits for the person in every project: agents' proposals, the site's rules, "check" marks, archive requests. */
+    'memory.inbox': {},
+    /** The records of the memory, or of one project, by status. */
+    'memory.list': {},
+    /** One record with its anchors, evidence and history. */
+    'memory.get': {},
+    /** How many wait, are in force, are flagged, did not fit a session's budget: the sidebar's number. */
+    'memory.counts': { timeoutMs: 15_000 },
+    /** The projects the memory knows, each with its counts. */
+    'memory.projects': {},
+    /** Whether a `keep N` typed in an agent's chat decides; with {chat}, turns it on or off (a decision). */
+    'memory.settings': {},
+    // The person's decisions, each named with the version of the record the screen showed:
+    'memory.accept': {},
+    'memory.reject': {},
+    'memory.defer': {},
+    'memory.acceptSite': {},
+    'memory.takeBack': {},
+    'memory.archive': {},
+    'memory.declineArchive': {},
+    'memory.clearCheck': {},
+    'memory.pin': {},
+    'memory.add': {},
+
+    // The index of this computer's sessions, the welcome's step (parts/local-index.js). Each answers at once: a count
+    // and a run go on in processes of their own and are told by notifications (index.counted, index.progress,
+    // index.finished; index.refreshed after index.enable).
+    /** Whether it is on and built, its sessions and tasks, and the last or running run. */
+    'index.status': { timeoutMs: 15_000 },
+    /** Counts what a run would read, by agent. */
+    'index.count': { timeoutMs: 15_000 },
+    /** Starts a run of every session (it outlives the app). */
+    'index.run': { timeoutMs: 15_000 },
+    /** The person's decision: the agents keep the index up to date (and their KeepPlain tools search it). */
+    'index.enable': { timeoutMs: 15_000 },
+};
+const SERVE_TIMEOUT_MS = 30_000;
+const SERVE_PARAMS_MAX = 1_000_000;
+
+/**
+ * @param {{run: (args: string[], options?: object) => Promise<object>, serve?: (method: string, params: object, options: object) => Promise<any>, serveMethods?: object, now?: () => number}} deps
+ *        run: runCli bound to the program and its environment; serve: a request to `keepplain serve` (createServeClient)
+ */
+export function createApi({ run, serve = null, serveMethods = SERVE_METHODS, now = Date.now }) {
     /** Sessions the confirmation screen shows: id → {agent, folder, at}. */
     const previewed = new Map();
     let login = null;
@@ -33,6 +83,28 @@ export function createApi({ run, now = Date.now }) {
     const checkSession = ({ id, agent }) => (typeof id === 'string' && SESSION_ID.test(id) && AGENTS.includes(agent) ? null : 'That is not a session of this computer.');
 
     return {
+        /**
+         * One method of `keepplain serve`: {ok, result} or {ok: false, error, code, details}. code says what kind of
+         * failure (old_program, timeout, stopped, unavailable, refused, or the program's JSON-RPC error code).
+         */
+        async serve({ method, params = {} } = {}) {
+            if (typeof method !== 'string' || !Object.hasOwn(serveMethods, method)) return { ...refuse(`Unknown request ${String(method)}.`), code: 'refused' };
+            let json;
+            try {
+                json = JSON.stringify(params ?? {});
+            } catch {
+                json = null;
+            }
+            if (!json || json.length > SERVE_PARAMS_MAX || !/^[[{]/.test(json)) return { ...refuse('That request is not one the app makes.'), code: 'refused' };
+            if (!serve) return { ...refuse('KeepPlain is not started yet.'), code: 'unavailable' };
+            try {
+                const result = await serve(method, JSON.parse(json), { timeoutMs: serveMethods[method]?.timeoutMs ?? SERVE_TIMEOUT_MS });
+                return { ok: true, result, events: [], error: null, details: null };
+            } catch (e) {
+                return { ok: false, result: null, events: [], error: e.message, details: e.details ?? null, code: e.code ?? 'error' };
+            }
+        },
+
         status: () => run(['status'], { timeoutMs: 120_000 }),
         whoami: () => run(['whoami'], { timeoutMs: 20_000 }),
 
