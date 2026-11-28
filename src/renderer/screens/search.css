@@ -1,0 +1,167 @@
+/* Search (screens/search.js): the field and where to search, then the tasks found, each a heading over a list of the
+   sessions the words are in, every one a button with its excerpt. On the design system's variables only. */
+
+.sr-bar .search {
+    position: relative;
+}
+.sr-bar .sr-input {
+    padding-right: var(--s8);
+}
+.sr-spin {
+    position: absolute;
+    right: var(--s3);
+    top: 0;
+    bottom: 0;
+    margin: auto 0;
+}
+.sr-spin[hidden] {
+    display: none;
+}
+.sr-status {
+    min-height: var(--s5);
+    margin: 0 0 var(--s3);
+}
+.sr-what {
+    font: 500 var(--fs-xs) / 1.4 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+.sr-partial {
+    margin: 0 0 var(--s4);
+}
+
+.sr-task {
+    margin-bottom: var(--s5);
+}
+.sr-task-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    margin: 0 0 var(--s2);
+    padding: 0 var(--s1);
+}
+.sr-task-head .meta,
+.sr-hit-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.sr-task-head .meta {
+    flex-wrap: wrap;
+}
+.sr-proj {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.sr-proj .i {
+    color: var(--faint);
+}
+.sr-task .when {
+    font: var(--fs-xs) var(--mono);
+    white-space: nowrap;
+}
+
+.sr-hit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    width: 100%;
+    padding: var(--s3) var(--s4);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+.sr-hit + .sr-hit {
+    border-top: 1px solid var(--line);
+}
+.sr-hit:hover {
+    background: var(--raised);
+}
+.sr-hit:focus-visible {
+    outline-offset: -2px;
+    background: var(--raised);
+}
+.sr-hit-head .what {
+    font-weight: 600;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.sr-hit-head .badge {
+    flex: none;
+}
+.sr-from {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sr-change {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.sr-excerpt {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    line-height: var(--lh);
+    color: var(--fg);
+}
+.sr-excerpt.tool {
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.sr-role {
+    font: 500 var(--fs-xs) var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-right: var(--s2);
+}
+.sr-excerpt mark {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px var(--accent-line);
+}
+.sr-task-open .i {
+    color: var(--faint);
+}
+.sr-more {
+    min-height: var(--s8);
+    padding: var(--s3) 0;
+    text-align: center;
+}
+.sr-keys {
+    margin-top: var(--s3);
+}
+
+@media (max-width: 700px) {
+    .sr-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .sr-bar .search {
+        min-width: 0;
+    }
+    .sr-hit-head {
+        flex-wrap: wrap;
+    }
+    .sr-hit {
+        padding: var(--s3);
+    }
+}

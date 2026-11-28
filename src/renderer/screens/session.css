@@ -246,6 +246,23 @@
         box-shadow: 0 0 0 4px transparent;
     }
 }
+/* A call found by Search inside a run of calls, marked the same way (inside its box: the run's frame clips outside),
+   and the words searched in it. */
+.sv-found {
+    animation: sv-found 1.6s ease-out;
+}
+@keyframes sv-found {
+    from {
+        box-shadow: inset 0 0 0 4px var(--accent-line);
+    }
+    to {
+        box-shadow: inset 0 0 0 4px transparent;
+    }
+}
+::highlight(sv-found) {
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+}
 /* Turns not read yet: their room, guessed; they are read as they come into view. */
 .sv-gap {
     position: relative;

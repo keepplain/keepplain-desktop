@@ -8,6 +8,7 @@
 // blocks of each range (transcriptBlocks of the site: a run of tool turns is one block, any other turn a block of its
 // own) and one gap for each stretch not read yet.
 import { transcriptBlocks } from './lib/site/transcript-html.js';
+import { markTerms } from './search-view.js';
 
 /** How many turns one part asks for (serve's default; a part goes on to the end of a run of tool turns). */
 export const PART = 100;
@@ -238,4 +239,39 @@ export function anchorTop(items, offsets, anchor) {
     if (anchor.gap && i >= 0 && items[i].kind === 'block') return top;
 
     return top + anchor.delta;
+}
+
+/* ---------- a search hit, found again in the turn drawn ---------- */
+
+/** The shortest piece of an excerpt worth looking for, and the longest (a window around the words). */
+const NEEDLE_MIN = 8;
+const NEEDLE_MAX = 80;
+
+/**
+ * What to look for in a turn as the site draws it to find where an excerpt of search.query is (its text: about 320
+ * characters of the turn's own text, "…" where cut). The site draws a tool's output as it is, but a reply's markdown as
+ * HTML: the pieces of the excerpt's lines between markdown's own characters are what both keep. Those with the words
+ * searched first (a window around the first word of a long one), then the longest; a file's path for a change.
+ */
+export function findNeedles(text, query, { path = null } = {}) {
+    const terms = markTerms(query);
+    const has = (s) => terms.find((t) => s.toLowerCase().replace(/ё/g, 'е').includes(t));
+    const pieces = String(text ?? '')
+        .replace(/^…|…$/g, '')
+        .split('\n')
+        // A call's input is JSON in the excerpt and its keys and values on lines when drawn (callBody): cut at its
+        // punctuation and escapes too.
+        .flatMap((line) => line.split(/[`*_#>|[\]]+|\]\(|^\s*[-+]\s+|^\s*\d+[.)]\s+|\\[nrt"\\]|"\s*:\s*"?|"?\s*,\s*"|\{"|"\}/))
+        .map((s) => s.trim())
+        .filter((s) => s.length >= NEEDLE_MIN);
+    const cut = (s) => {
+        if (s.length <= NEEDLE_MAX) return s;
+        const term = has(s);
+        const at = term ? s.toLowerCase().replace(/ё/g, 'е').indexOf(term) : 0;
+        const from = Math.max(0, Math.min(s.length - NEEDLE_MAX, at - 20));
+        return s.slice(from, from + NEEDLE_MAX);
+    };
+    const ranked = [...pieces.filter(has).sort((a, b) => b.length - a.length), ...pieces.filter((s) => !has(s)).sort((a, b) => b.length - a.length)];
+
+    return [...new Set([...(path ? [path] : []), ...ranked.map(cut)])].slice(0, 8);
 }

@@ -21,7 +21,8 @@ import { render, serve, state, toast } from '../core.js';
 import { indexNote, turnOn } from '../parts/local-index.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
-import { addPart, anchorAt, anchorTop, emptyTurns, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { addPart, anchorAt, anchorTop, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { markTerms } from '../search-view.js';
 import { openConfirm } from './confirm.js';
 
 /** Pixels drawn above and below the view, so a short scroll finds its turns drawn already. */
@@ -36,15 +37,16 @@ const FLASH_MS = 1600;
 state.session = null;
 
 /** The screen to go back to, and its words. */
-const BACKS = { sessions: 'Sessions', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home' };
+const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home' };
 
 /**
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
  * screen the back button returns to.
  */
-export function openSession(id, { cursor = null, back = 'sessions' } = {}) {
+export function openSession(id, { cursor = null, back = 'sessions', find = null } = {}) {
     dropSession();
-    state.session = { id, back, cursor, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+    // find: what was found at that turn (Search: {text, query, path}): shown once the turn is there (reveal).
+    state.session = { id, back, cursor, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
     go('session');
 }
 
@@ -54,6 +56,7 @@ function dropSession() {
     if (!sv) return;
     sv.dead = true;
     sv.ro?.disconnect();
+    globalThis.CSS?.highlights?.delete(FOUND);
     keepElement('sv-body', null);
     state.session = null;
 }
@@ -142,6 +145,8 @@ function buildBody(sv) {
     const theirs = () => {
         sv.stickEnd = false;
         sv.pinned = null;
+        // A jump still waiting for the turns above it (settle) is off: the view is the person's now.
+        sv.landing = null;
         sv.scrolledAt = performance.now();
     };
     for (const type of ['wheel', 'pointerdown', 'touchstart', 'touchmove']) scroll.addEventListener(type, theirs, { passive: true });
@@ -481,6 +486,7 @@ async function readPart(sv, params) {
         sv.partError = { params, text: r.error, code: r.code };
         // A jump that waited on it is off: the person reads why, and tries again from there.
         sv.target = null;
+        sv.landing = null;
         render();
         return draw(sv);
     }
@@ -508,6 +514,12 @@ async function readPart(sv, params) {
     setItems(sv);
     render();
     if (sv.target && hasTurn(sv.store, sv.target.cursor)) return settle(sv);
+    // A jump not done yet (settle): the turns above the one jumped to came, and it goes to its place among them.
+    if (sv.landing && !scrolling(sv)) {
+        sv.target = sv.landing;
+        sv.landing = null;
+        return settle(sv);
+    }
     // A view that showed only a gap has no turn in the page for the browser to keep in place: it goes to the turn it
     // was guessed to show. A view at the end stays there. Not while the scrollbar is dragged: the mouse says where.
     if (!scrolling(sv) && (anchor?.gap || (anchor?.end && sv.stickEnd))) scrollToAnchor(sv, anchor);
@@ -522,6 +534,7 @@ function jumpTo(sv, cursor, { flash = true, end = false } = {}) {
     if (sv.phase !== 'ready') return;
     const c = Math.max(0, Math.min(sv.store.total - 1, cursor));
     sv.target = { cursor: c, flash, end };
+    sv.landing = null;
     const part = partFor(sv.store, c);
     if (!part) return settle(sv);
     if (sv.loading) {
@@ -555,6 +568,13 @@ function settle(sv) {
         draw(sv);
     }
     sv.target = null;
+    // Turns not read yet in view above it (a gap guessed shorter than they are, a long first message): the jump is done
+    // once they came (readPart), unless the person moves first. The browser would not keep the turn in place for them
+    // at a scroll of 0, where such a jump often stands.
+    const { offsets } = layout(sv);
+    const at = itemOf(sv.items, cursor);
+    const viewTop = scroll.scrollTop - listTop(sv);
+    sv.landing = sv.items.slice(0, Math.max(0, at)).some((item, i) => item.kind === 'gap' && offsets[i + 1] > viewTop) ? { cursor, flash, end: false } : null;
     render();
     const el = sv.rendered.get(sv.items[itemOf(sv.items, cursor)]?.key);
     if (flash && el) {
@@ -562,6 +582,116 @@ function settle(sv) {
         setTimeout(() => el.classList.remove('sv-flash'), FLASH_MS);
     }
     draw(sv);
+    if (!sv.landing && sv.find?.cursor === cursor) reveal(sv, cursor);
+}
+
+/** The name of the words found, marked in the turn (CSS custom highlight: the site's markup stays as it is). */
+const FOUND = 'sv-found';
+
+/** Where the first of $needles is in $root's text, as a Range; null when none is. */
+function locate(root, needles) {
+    const nodes = [];
+    let all = '';
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        nodes.push([n, all.length]);
+        all += n.data;
+    }
+    const low = all.toLowerCase();
+    for (const needle of needles) {
+        let at = all.indexOf(needle);
+        if (at < 0) at = low.indexOf(needle.toLowerCase());
+        if (at < 0) continue;
+        const point = (offset) => {
+            let i = nodes.length - 1;
+            while (i > 0 && nodes[i][1] > offset) i--;
+            return [nodes[i][0], Math.min(nodes[i][0].data.length, offset - nodes[i][1])];
+        };
+        const range = document.createRange();
+        range.setStart(...point(at));
+        range.setEnd(...point(at + needle.length));
+        return range;
+    }
+
+    return null;
+}
+
+/** The searched words in $root, as ranges to mark. */
+function wordRanges(root, query) {
+    const terms = markTerms(query);
+    const ranges = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n && ranges.length < 300; n = walk.nextNode()) {
+        const low = n.data.toLowerCase().replace(/ё/g, 'е');
+        for (const term of terms) {
+            for (let at = low.indexOf(term); at !== -1 && ranges.length < 300; at = low.indexOf(term, at + term.length)) {
+                const r = document.createRange();
+                r.setStart(n, at);
+                r.setEnd(n, at + term.length);
+                ranges.push(r);
+            }
+        }
+    }
+
+    return ranges;
+}
+
+/**
+ * A turn found by Search, shown: the place of its excerpt in the turn as drawn, every folded part around it opened (its
+ * tool call in a folded run of calls, a long prompt's hidden lines, a subagent's report), only those; the call (or the
+ * turn) marked as a turn jumped to is, and at the view's top, with the place in view (a long output scrolls in its own
+ * box); the words searched marked in it. Not found (the excerpt is not in the turn as drawn): the turn as it was jumped to.
+ */
+function reveal(sv, cursor) {
+    const { text, query, path } = sv.find;
+    sv.find = null;
+    const key = sv.items[itemOf(sv.items, cursor)]?.key;
+    const needles = findNeedles(text, query, { path });
+    // The place in the block as drawn now: a draw may put the block in the page anew (its opened parts kept, below).
+    const here = () => {
+        const block = sv.rendered.get(key);
+        const range = block?.isConnected ? locate(block, needles) : null;
+        if (!range) return null;
+        const from = range.startContainer.parentElement;
+        return { block, range, from, unit: from.closest('.kt-tool') ?? from.closest('.kt-row') ?? from.closest('.kt-turn') ?? block };
+    };
+    const first = here();
+    if (!first) return;
+    // Only the folded parts the place is in open, kept as the person's own (rememberToggle) when the block is drawn again.
+    for (let el = first.from; el && el !== first.block; el = el.parentElement) {
+        if (el.tagName !== 'DETAILS' || el.open) continue;
+        el.open = true;
+        rememberToggle(sv, el);
+    }
+    // Then the view, as settle puts it (the block's place in the list, as laid out), lower by where the call is in the
+    // block: the call at the top, or, below a long one, the place itself in view. Measured again each pass.
+    draw(sv);
+    const { scroll } = sv.dom;
+    let at = null;
+    let inBlock = 0;
+    for (let pass = 0; pass < 3; pass++) {
+        at = here();
+        if (at) {
+            const b = at.block.getBoundingClientRect().top;
+            inBlock = at.unit.getBoundingClientRect().top - b;
+            // A tool's output scrolls in its own box (below): its box in view is enough; other text, the place itself.
+            const place = (at.from.closest('pre') ?? at.range).getBoundingClientRect();
+            if (place.top - b > inBlock + scroll.clientHeight - 2 * JUMP_MARGIN - Math.min(place.height, scroll.clientHeight / 2)) inBlock = place.top - b - scroll.clientHeight / 3 + JUMP_MARGIN;
+        }
+        const { offsets } = layout(sv);
+        scroll.scrollTop = Math.max(0, topOf(sv.items, offsets, cursor) + listTop(sv) + inBlock - JUMP_MARGIN);
+        draw(sv);
+    }
+    at = here();
+    if (!at) return;
+    // A long output scrolls in its own box to the place; the call is marked as a turn jumped to is; the words searched.
+    const pre = at.from.closest('pre');
+    if (pre && pre.scrollHeight > pre.clientHeight) pre.scrollTop += at.range.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 3;
+    if (at.unit !== at.block) {
+        at.unit.classList.add('sv-found');
+        setTimeout(() => at.unit.classList.remove('sv-found'), FLASH_MS);
+    }
+    if (globalThis.Highlight && CSS.highlights) CSS.highlights.set(FOUND, new Highlight(...wordRanges(at.unit, query)));
 }
 
 function retryPart() {
@@ -781,7 +911,10 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
-    navAs: 'sessions',
+    // Opened from Search, Search stays lit in the sidebar; from anywhere else, Sessions.
+    get navAs() {
+        return state.session?.back === 'search' ? 'search' : 'sessions';
+    },
     view: viewSession,
     enter() {
         const sv = state.session;

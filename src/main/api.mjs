@@ -55,6 +55,12 @@ export const SERVE_METHODS = {
     'memory.pin': {},
     'memory.add': {},
 
+    // Search (screens/search.js), asked as the person types. -32005 until the first index run is done.
+    /** The person's tasks found by their words, best first, with the sessions and the turns the words are in. */
+    'search.query': { timeoutMs: 15_000 },
+    /** One task with all its sessions (Search opens the latest one of a task listed without words). */
+    'tasks.get': {},
+
     // The sessions of the index (screens/sessions.js, screens/session.js). -32005 until the first index run is done.
     /** The projects the index has sessions of, the last active first. */
     'sessions.projects': {},
