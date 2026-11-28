@@ -118,7 +118,9 @@ function scrollerOf(el) {
 /** Draws the items of $box that are in view, measures them, and does it again while their heights move things. */
 function draw(box) {
     const spec = specs.get(box.dataset.vlist);
-    if (!spec) return;
+    // A list the page has drawn over since (a scroll event comes after the render that replaced its scroller): its
+    // items measure 0 there, which would count as their height.
+    if (!spec || !box.isConnected) return;
     const layout = layouts.get(box.dataset.vlist);
     const scroller = box.scroller;
     for (let pass = 0; pass < 3; pass++) {

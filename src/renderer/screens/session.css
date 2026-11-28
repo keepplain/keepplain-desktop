@@ -1,0 +1,312 @@
+/* Session (screens/session.js): its head, the list of prompts, and the turns, which are the site's (lib/site/
+   transcript.css) on the app's colours. The page fills the window: the turns scroll in their own column, the head and
+   the prompts stay. */
+
+.sv-page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    max-width: calc(1180px + 2 * var(--page-x));
+    padding-top: var(--s5);
+    padding-bottom: 0;
+}
+.sv-page > .back {
+    align-self: flex-start;
+    margin-bottom: var(--s2);
+}
+.sv-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s3) var(--s5);
+    flex-wrap: wrap;
+}
+.sv-head .grow {
+    min-width: 260px;
+}
+.sv-head h1 {
+    font-size: var(--fs-xl);
+}
+.sv-head .metas .i {
+    vertical-align: -2px;
+    color: var(--faint);
+}
+.sv-head .clip {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sv-project {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.sv-privacy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.sv-page > .note-line,
+.sv-page > .alert {
+    margin: var(--s3) 0 0;
+}
+.sv-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+    flex-wrap: wrap;
+    margin-top: var(--s3);
+    padding-bottom: var(--s2);
+    border-bottom: 1px solid var(--line);
+    min-height: 40px;
+}
+.sv-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+}
+.sv-goto {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+.sv-goto input.text {
+    width: 74px;
+    height: 28px;
+    padding: 0 var(--s2);
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+}
+
+/* The prompts beside the turns, each scrolling on its own. */
+.sv-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+.sv-body.with-toc {
+    grid-template-columns: 236px minmax(0, 1fr);
+    column-gap: var(--s6);
+}
+.sv-toc {
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--s4) var(--s1) var(--s6) 0;
+    border-right: 1px solid var(--line);
+}
+.sv-toc .eyebrow {
+    padding-left: var(--s2);
+}
+.sv-toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0 var(--s2) 0 0;
+}
+.sv-p {
+    display: flex;
+    gap: var(--s2);
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: none;
+    padding: 5px var(--s2);
+    border-radius: var(--r);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+}
+.sv-p:hover {
+    background: var(--surface);
+    color: var(--fg);
+}
+.sv-p.on {
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+.sv-pn {
+    flex: none;
+    min-width: 24px;
+    text-align: right;
+    font: 11px/1.7 var(--mono);
+    color: var(--faint);
+}
+.sv-p.on .sv-pn {
+    color: var(--accent-text);
+}
+/* A message another session sent: the session's name, then one line of it; not numbered. Two short lines, so a session
+   another one ran (hundreds of messages) keeps a list that reads. */
+.sv-msg {
+    padding-top: 3px;
+    padding-bottom: 3px;
+}
+.sv-msg .sv-pt {
+    display: flex;
+    flex-direction: column;
+    color: var(--faint);
+}
+.sv-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sv-msg:hover .sv-pt,
+.sv-msg.on .sv-pt {
+    color: var(--muted);
+}
+.sv-from {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 11px/1.5 var(--mono);
+    color: var(--muted);
+}
+.sv-pt {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.sv-col {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.sv-jump {
+    display: none;
+}
+.sv-scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--s4) var(--s8) var(--s1);
+    border-radius: var(--r-md);
+    outline-offset: -2px;
+}
+/* The turns show the keyboard's focus when Tab brought it there, not when the screen moved it there after a jump or a key
+   was pressed while reading (screens/session.js, sv-tabbed). */
+.sv-scroll:focus-visible {
+    outline: none;
+}
+.sv-scroll.sv-tabbed:focus-visible {
+    outline: 2px solid var(--accent-line);
+}
+
+/* The site's turns on the app's colours (what TRANSCRIPT_TURNS_NEEDS asks for, in both themes: these follow them),
+   in the app's type: Geist for the text, Geist Mono for code. */
+.sv-scroll.kt-doc {
+    --panel: var(--surface);
+    --mark: var(--ag, var(--accent));
+    --good: var(--ok);
+    --bad: var(--danger);
+    --kt-top: 0px;
+    color: var(--fg);
+    font-size: var(--fs-base);
+    line-height: 1.6;
+}
+.sv-list {
+    max-width: 800px;
+}
+/* The browser keeps the turn in view where it is while what is above it changes (screens/session.js, draw): it takes
+   a turn as its anchor, never the room of what is not drawn or a gap; and none while the scrollbar is dragged. */
+.sv-pad,
+.sv-gap,
+.sv-scroll.sv-dragging {
+    overflow-anchor: none;
+}
+.sv-list :is(code, pre, .kt-tn, .kt-nth, .kt-lang, .kt-n) {
+    font-family: var(--mono);
+}
+.sv-list .kt-user {
+    border-color: var(--line-strong);
+}
+.sv-list .kt-copy:hover {
+    color: var(--fg);
+    border-color: var(--line-strong);
+}
+.sv-item {
+    display: flow-root;
+}
+/* A turn jumped to is marked for a moment. */
+.sv-flash > :first-child {
+    animation: sv-flash 1.6s ease-out;
+    border-radius: var(--r-lg);
+}
+@keyframes sv-flash {
+    from {
+        box-shadow: 0 0 0 4px var(--accent-line);
+    }
+    to {
+        box-shadow: 0 0 0 4px transparent;
+    }
+}
+/* Turns not read yet: their room, guessed; they are read as they come into view. */
+.sv-gap {
+    position: relative;
+}
+.sv-gap-line {
+    position: sticky;
+    top: 30%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s6) 0;
+    color: var(--faint);
+    font-size: var(--fs-sm);
+}
+.sv-gap.failed .spinner {
+    display: none;
+}
+
+/* Loading: the head and the turns as they will stand. */
+.sv-skel .skel-line {
+    height: 14px;
+    border-radius: var(--r-sm);
+    margin: 10px 0;
+    background: linear-gradient(90deg, var(--surface) 0%, var(--sunken) 50%, var(--surface) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.2s infinite;
+}
+.sv-skel .skel-line.w60 {
+    width: 60%;
+    height: 22px;
+}
+.sv-skel .skel-line.w40 {
+    width: 40%;
+}
+.sv-skel .skel-line.w30 {
+    width: 30%;
+}
+.sv-skel-turn {
+    height: 96px;
+    border: 0;
+    border-radius: var(--r-lg);
+    margin-top: var(--s5);
+}
+.sv-skel-turn:first-child {
+    margin-top: var(--s5);
+}
+
+/* A narrow window: the prompts are a select over the turns. */
+@media (max-width: 900px) {
+    .sv-body.with-toc {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .sv-toc {
+        display: none;
+    }
+    .sv-jump {
+        display: block;
+        padding: var(--s2) 0;
+    }
+    .sv-scroll {
+        padding-right: var(--s1);
+    }
+}

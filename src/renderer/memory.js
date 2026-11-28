@@ -383,12 +383,13 @@ function byWhom(step, record) {
 
 /**
  * A record's history, step by step: what happened, who did it and how. A confirmation not taken in this app (the
- * terminal, an agent's chat) stands out.
+ * terminal, an agent's chat) stands out. $missing: the sessions the index said it does not hold (no link to them).
  */
-export function historyHtml(record) {
+export function historyHtml(record, missing = new Set()) {
     const steps = record.history ?? [];
     if (!steps.length) return '<p class="small muted">No history.</p>';
     let shownText = null;
+    const source = sourceTurn(record);
 
     return `<ol class="mm-history">${steps.map((s) => {
         const elsewhere = s.by === 'person' && ELSEWHERE.includes(s.way) && ['confirmed', 'added'].includes(s.event);
@@ -400,9 +401,35 @@ export function historyHtml(record) {
             <span class="mm-dot"></span>
             <div class="grow"><div class="mm-step"><strong>${esc(EVENTS[s.event] ?? s.event)}</strong><span class="muted">${esc(byWhom(s, record))} ${esc(WAYS[s.way] ?? s.way ?? '')}</span>
                 ${elsewhere ? `<span class="badge warn">${icon('alert', 'sm')}Not in this app</span>` : ''}<span class="grow"></span><span class="mm-when">${esc(when)}${s.version ? ` · v${s.version}` : ''}</span></div>
-                ${s.note ? `<p class="small muted m0">${esc(s.note)}</p>` : ''}${s.session_id ? `<p class="small faint m0">Session <code>${esc(s.session_id)}</code></p>` : ''}${text}</div>
+                ${s.note ? `<p class="small muted m0">${esc(s.note)}</p>` : ''}${s.session_id ? `<p class="small faint m0">Session <code>${esc(s.session_id)}</code> ${sessionLink(s.session_id, ['proposed', 'revised'].includes(s.event) && source?.session_id === s.session_id ? source.turn : null, missing.has(s.session_id))}</p>` : ''}${text}</div>
         </li>`;
     }).join('')}</ol>`;
+}
+
+/**
+ * The turn a record came from: its source evidence in the record's own session that the index bound to a turn (the
+ * quote found in it), as {session_id, turn}; with no such turn, the record's session alone (turn null); null without.
+ */
+export function sourceTurn(record) {
+    const bound = (record.evidence ?? []).find((e) => e.kind === 'source' && e.session_id && Number.isInteger(e.turn) && (!record.session_id || e.session_id === record.session_id));
+    if (bound) return { session_id: bound.session_id, turn: bound.turn };
+
+    return record.session_id ? { session_id: record.session_id, turn: null } : null;
+}
+
+/** The words where a session the index does not hold would have its link: there is nothing to open. */
+export const NOT_INDEXED = 'not in the index on this computer';
+
+/**
+ * A link that opens a session on the Session screen: at turn $turn (a cursor) when one is known, else at its start.
+ * $missing: the index said it holds no such session; no link then, and the words why.
+ */
+export function sessionLink(sessionId, turn = null, missing = false) {
+    if (!sessionId) return '';
+    if (missing) return `<span class="faint small">${NOT_INDEXED}</span>`;
+    const at = Number.isInteger(turn) ? ` data-turn="${turn}"` : '';
+
+    return `<button class="link" data-action="mm-open-session" data-session="${esc(sessionId)}"${at}>${Number.isInteger(turn) ? `Go to turn ${turn + 1}` : 'Open the session'}</button>`;
 }
 
 /** The words for a record's status, as a badge. */

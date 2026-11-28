@@ -1,0 +1,241 @@
+// The Session screen's arithmetic, with no window: which turns of a session are here, what the list of turns is made of
+// (blocks the site's code draws, and gaps not read yet), how tall each is guessed to be, and which part of the session
+// to ask `keepplain serve` for (sessions.turns) to show a turn, or to fill a gap the person scrolled to. The screen
+// (screens/session.js) keeps the DOM; the tests run this under Node.
+//
+// A session comes in parts: sessions.turns answers turns from..to-1, each with its cursor (its place in the session).
+// What is here is a list of ranges [from, to), kept sorted and merged; the list drawn is, from turn 0 to the last, the
+// blocks of each range (transcriptBlocks of the site: a run of tool turns is one block, any other turn a block of its
+// own) and one gap for each stretch not read yet.
+import { transcriptBlocks } from './lib/site/transcript-html.js';
+
+/** How many turns one part asks for (serve's default; a part goes on to the end of a run of tool turns). */
+export const PART = 100;
+
+/** A session's turns as they come: the turns by cursor (holes where none came yet) and the ranges that are here. */
+export function emptyTurns(total) {
+    return { total, turns: new Array(total), ranges: [] };
+}
+
+/**
+ * Puts a part (sessions.turns' answer) in: its turns by cursor, its range merged with those it touches. Returns the
+ * range it ended up in. A part of another session, or one with turns out of the session, is refused (null).
+ */
+export function addPart(store, part) {
+    const { from, to, turns } = part;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > store.total || to < from || turns.length !== to - from) return null;
+    for (const turn of turns) store.turns[turn.cursor] = turn;
+    const ranges = [...store.ranges, [from, to]].sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const r of ranges) {
+        const last = merged.at(-1);
+        if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+        else merged.push([...r]);
+    }
+    store.ranges = merged;
+
+    return merged.find((r) => r[0] <= from && to <= r[1]);
+}
+
+/** Whether the turn at $cursor is here. */
+export const hasTurn = (store, cursor) => store.ranges.some(([from, to]) => from <= cursor && cursor < to);
+
+/**
+ * The list to draw: {kind: 'block', from, to, key} for the blocks of each range, {kind: 'gap', from, to, key} for each
+ * stretch between them. A block's key stays while its turns do; a run of tool turns cut by a part's end (serve does not
+ * cut one shorter than 400 turns past its limit) grows into one block once the next part comes.
+ */
+export function itemsOf(store) {
+    const items = [];
+    let at = 0;
+    for (const [from, to] of store.ranges) {
+        if (from > at) items.push({ kind: 'gap', from: at, to: from, key: `gap:${at}` });
+        for (const [a, b] of transcriptBlocks(store.turns.slice(from, to))) items.push({ kind: 'block', from: from + a, to: from + b, key: `b:${from + a}-${from + b}` });
+        at = to;
+    }
+    if (at < store.total) items.push({ kind: 'gap', from: at, to: store.total, key: `gap:${at}` });
+
+    return items;
+}
+
+/** The item a turn is in (its index in $items), or -1 when the list does not reach it. Items are in order of cursor. */
+export function itemOf(items, cursor) {
+    let lo = 0;
+    let hi = items.length - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (cursor < items[mid].from) hi = mid - 1;
+        else if (cursor >= items[mid].to) lo = mid + 1;
+        else return mid;
+    }
+
+    return -1;
+}
+
+/**
+ * The part to ask for to show turn $cursor (sessions.turns' params, without the session's id), or null when it is here
+ * already. A turn near the end asks for the part above the end, so the end shows full; any other, the part from it on
+ * (serve starts it at the run of tool turns the turn is in).
+ */
+export function partFor(store, cursor, limit = PART) {
+    if (cursor < 0 || cursor >= store.total || hasTurn(store, cursor)) return null;
+    if (cursor >= store.total - limit) return { before: store.total, limit };
+
+    return { cursor, limit };
+}
+
+/**
+ * The part that fills a gap the person sees: [top, bottom) is where the gap is drawn, [viewTop, viewBottom) what the
+ * view shows, both in the list's pixels. The turns read already above it in view: the part after them; below it in
+ * view: the part above those; the view inside the gap (the person dragged the scrollbar there): the turn at the view's
+ * top, guessed from where it is in the gap, and the part from it on.
+ */
+export function gapPart(gap, { top, bottom, viewTop, viewBottom }, limit = PART) {
+    const above = top >= viewTop - 1;
+    const below = bottom <= viewBottom + 1;
+    if (above && (!below || top - viewTop <= viewBottom - bottom)) return { cursor: gap.from, limit };
+    if (below) return { before: gap.to, limit };
+    const share = bottom > top ? (viewTop - top) / (bottom - top) : 0;
+    const cursor = Math.min(gap.to - 1, Math.max(gap.from, gap.from + Math.floor(share * (gap.to - gap.from))));
+
+    return { cursor, limit };
+}
+
+/**
+ * sessions.get's list to jump by, as the site's list of prompts: the person's prompts ({kind: 'prompt', cursor, n}) and
+ * the messages other sessions sent ({kind: 'message', cursor, m, from}), in the session's order. A program from before
+ * messages gives prompts without kind. Each kind is counted apart: the anchors are kt-p-<n> and kt-m-<m>.
+ */
+export const promptsIn = (list) => list.filter((p) => p.kind !== 'message');
+export const messagesIn = (list) => list.filter((p) => p.kind === 'message');
+
+/** How many of the session's prompts (sessions.get's prompts: {cursor, n}, in order) come before turn $cursor. */
+export function promptsBefore(prompts, cursor) {
+    let lo = 0;
+    let hi = prompts.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (prompts[mid].cursor < cursor) lo = mid + 1;
+        else hi = mid;
+    }
+
+    return lo;
+}
+
+/** The last prompt at or before turn $cursor (its index in $prompts), or -1 before the first. */
+export const promptAt = (prompts, cursor) => promptsBefore(prompts, cursor + 1) - 1;
+
+/**
+ * A block's height before it is drawn, in pixels, from its turns: a guess the screen scales by how drawn blocks
+ * compare with their guesses. A run of more than five tool calls is folded to one line (the site's renderTools).
+ */
+export function guessBlock(turns) {
+    const first = turns[0];
+    if (!first) return 60;
+    if (first.role === 'tool') {
+        const calls = turns.filter((t) => t.call || t.commit).length;
+        return 18 + (calls > 5 ? 42 : 36 * Math.max(1, calls));
+    }
+    if ((first.flags ?? []).includes('interrupted')) return 36;
+    const text = String(first.text ?? '');
+    const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 95)), 0);
+    // A long prompt shows its start and a "show all" (the site's prompt()).
+    const shown = first.role === 'user' ? Math.min(lines, 14) : lines;
+
+    return (first.role === 'user' ? 92 : 56) + shown * 22;
+}
+
+/**
+ * Where each item starts, from the heights measured so far (by key) and guesses for the rest: blocks by guessBlock,
+ * scaled by how the measured ones compare with their guesses; gaps by the measured height of a turn on average.
+ * Returns {offsets, perTurn}: offsets[i] the top of item i, offsets[n] the height of the list.
+ */
+export function layoutOf(items, store, measured, guesses = new Map()) {
+    let guessed = 0;
+    let found = 0;
+    let turns = 0;
+    const guess = (item) => {
+        let g = guesses.get(item.key);
+        if (g === undefined) {
+            g = guessBlock(store.turns.slice(item.from, item.to));
+            guesses.set(item.key, g);
+        }
+        return g;
+    };
+    for (const item of items) {
+        if (item.kind !== 'block') continue;
+        const h = measured.get(item.key);
+        if (h === undefined) continue;
+        guessed += guess(item);
+        found += h;
+        turns += item.to - item.from;
+    }
+    const scale = guessed > 0 ? found / guessed : 1;
+    const perTurn = turns > 0 ? found / turns : 70;
+    const offsets = new Array(items.length + 1);
+    offsets[0] = 0;
+    items.forEach((item, i) => {
+        const h = item.kind === 'gap' ? (item.to - item.from) * perTurn : (measured.get(item.key) ?? guess(item) * scale);
+        offsets[i + 1] = offsets[i] + h;
+    });
+
+    return { offsets, perTurn };
+}
+
+/** Where turn $cursor is drawn (the list's pixels): its block's top, or its place in a gap, guessed. */
+export function topOf(items, offsets, cursor) {
+    const i = itemOf(items, cursor);
+    if (i < 0) return cursor <= 0 ? 0 : offsets[items.length];
+    const item = items[i];
+    if (item.kind === 'block') return offsets[i];
+
+    return offsets[i] + ((cursor - item.from) / (item.to - item.from)) * (offsets[i + 1] - offsets[i]);
+}
+
+/**
+ * What keeps the view still while the list changes under it (a part came, a block was measured): the first turn that
+ * starts in view, [viewTop, viewBottom), or else the one the view's top is in, and how far below its top the view's top
+ * is (negative: the turn starts lower). The turns above it may turn out taller or shorter: it stays where it is. A view
+ * showing only a gap keeps the turn guessed from its place in it.
+ */
+export function anchorAt(items, offsets, viewTop, viewBottom = viewTop) {
+    if (!items.length) return null;
+    let lo = 0;
+    let hi = items.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (offsets[mid + 1] > viewTop) hi = mid;
+        else lo = mid + 1;
+    }
+    // A turn jumped to shows a little below the view's top, under the end of the turn or the gap before it: it holds.
+    for (let i = lo; i < items.length && offsets[i] < viewBottom; i++) {
+        if (items[i].kind === 'block' && offsets[i] >= viewTop) return { cursor: items[i].from, delta: viewTop - offsets[i], gap: false };
+    }
+    const item = items[lo];
+    if (item.kind === 'block') return { cursor: item.from, delta: viewTop - offsets[lo], gap: false };
+    const h = offsets[lo + 1] - offsets[lo];
+    const share = h > 0 ? Math.max(0, Math.min(1, (viewTop - offsets[lo]) / h)) : 0;
+    const cursor = Math.min(item.to - 1, item.from + Math.floor(share * (item.to - item.from)));
+
+    return { cursor, delta: viewTop - topOf(items, offsets, cursor), gap: true };
+}
+
+/**
+ * Where the view's top is once the list is laid out as $offsets, while the person scrolls: the item $index, which was
+ * $screenTop pixels below the view's top (negative: above it), stays there (the browser's scroll anchoring keeps it), so
+ * the view's top is that much above the item's new place. The items to draw are those around this, not around the old
+ * scrollTop: after a change above the view, those would leave out the very item the browser holds the view by.
+ */
+export const viewTopKeeping = (offsets, index, screenTop) => offsets[index] - screenTop;
+
+/**
+ * Where the view's top goes for $anchor (anchorAt's) once the list changed: the same distance below its turn. A turn
+ * guessed in a gap that is now drawn shows at its block's top.
+ */
+export function anchorTop(items, offsets, anchor) {
+    const i = itemOf(items, anchor.cursor);
+    const top = topOf(items, offsets, anchor.cursor);
+    if (anchor.gap && i >= 0 && items[i].kind === 'block') return top;
+
+    return top + anchor.delta;
+}

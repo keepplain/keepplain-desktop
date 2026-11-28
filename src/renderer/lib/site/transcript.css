@@ -1,0 +1,128 @@
+/* Generated from TRANSCRIPT_TURNS_CSS of the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`.
+ * Do not edit here: change the site's file and sync again. The sha256 of everything below this header:
+ * sha256:1813d3a9ca2e068b5a9aae918f6193edd1f4d07e851816e368c4302150a98b91
+ *
+ * The turns go inside an element of class kt-doc. What these styles take from around them (TRANSCRIPT_TURNS_NEEDS):
+ * the font, size, line height and color of the text, and these custom properties:
+ *   --fg: text: who spoke, tool names
+ *   --bg: what code and a paste stand on inside a prompt, the copy button
+ *   --muted: secondary text: tool lines, headings of tables, quotes, the mark of another session’s message
+ *   --faint: quietest text: times, line numbers, notes
+ *   --line: hairlines and borders
+ *   --panel: the box of a prompt, code blocks, a row under the pointer
+ *   --mark: the square before the name of the agent
+ *   --good: added lines and counts
+ *   --bad: removed lines, failures
+ *   --kt-top: optional: how much of the top of the view a bar covers, kept clear when a turn is scrolled to (DOC_CSS sets it on .kt-doc)
+ */
+.kt-doc code, .kt-doc pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-dim { color: var(--faint); }
+
+.kt-turn { margin-top: 26px; scroll-margin-top: calc(var(--kt-top) + 14px); }
+.kt-turn h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: 13px; line-height: 1.4; font-weight: 400; color: var(--faint); }
+.kt-who { font-weight: 650; color: var(--fg); }
+.kt-who::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--mark); }
+.kt-user .kt-who::before { border-radius: 50%; background: var(--fg); }
+.kt-nth { margin-left: auto; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-user { padding: 14px 18px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.kt-old { opacity: 0.55; }
+.kt-stop { margin: 14px 0 0; font-size: 14px; color: var(--faint); }
+
+.kt-say { white-space: pre-wrap; overflow-wrap: anywhere; }
+.kt-say + .kt-say, .kt-say + .kt-code, .kt-code + .kt-say { margin-top: 10px; }
+.kt-say code, .kt-md code { padding: 0.1em 0.34em; border-radius: 4px; background: var(--panel); font-size: 0.86em; overflow-wrap: anywhere; }
+.kt-user .kt-say code { background: var(--bg); }
+.kt-more { margin-top: 10px; }
+.kt-more summary { width: fit-content; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.kt-more[open] summary { margin-bottom: 10px; }
+
+.kt-md { overflow-wrap: anywhere; }
+.kt-md > * { margin: 12px 0 0; }
+.kt-md > :first-child { margin-top: 0; }
+.kt-md h4, .kt-md h5, .kt-md h6 { margin-top: 22px; line-height: 1.3; font-weight: 700; letter-spacing: -0.01em; }
+.kt-md h4 { font-size: 19px; }
+.kt-md h5 { font-size: 17px; }
+.kt-md h6 { font-size: 15px; color: var(--muted); }
+.kt-md ul, .kt-md ol { padding-left: 24px; }
+.kt-md ol { padding-left: 0; list-style: none; }
+.kt-md ul ol, .kt-md ol ol { padding-left: 0; }
+.kt-md ol > li { position: relative; padding-left: 30px; }
+.kt-md li { margin-top: 5px; }
+.kt-md li > ul, .kt-md li > ol { margin: 2px 0 0; }
+.kt-num { position: absolute; left: 0; min-width: 22px; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+.kt-md hr { height: 1px; border: 0; background: var(--line); }
+.kt-md blockquote { margin-left: 0; margin-right: 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line); color: var(--muted); }
+.kt-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.kt-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.kt-table th, .kt-table td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.kt-table th { font-size: 13px; font-weight: 650; color: var(--muted); background: var(--panel); white-space: nowrap; }
+.kt-table tr:last-child td { border-bottom: 0; }
+
+.kt-code { position: relative; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.kt-user .kt-code { background: var(--bg); }
+.kt-lang { display: block; padding: 5px 14px; border-bottom: 1px solid var(--line); font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; color: var(--faint); }
+.kt-code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+.kt-copy { position: absolute; top: 4px; right: 4px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 12px; opacity: 0; }
+.kt-code:hover .kt-copy, .kt-copy:focus-visible { opacity: 1; }
+
+.kt-tools { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; line-height: 1.5; overflow: hidden; }
+.kt-tools summary, .kt-row { display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 7px 14px; color: var(--muted); list-style: none; }
+.kt-tools summary::-webkit-details-marker { display: none; }
+.kt-tools summary::before, .kt-row::before { content: '›'; flex: none; width: 8px; color: var(--faint); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-row::before { content: '·'; }
+.kt-tools details[open] > summary::before { transform: rotate(90deg); }
+.kt-tools summary { cursor: pointer; }
+.kt-tools summary:hover { background: var(--panel); }
+.kt-steps > summary { padding: 9px 14px; }
+.kt-steps[open] > summary { border-bottom: 1px solid var(--line); }
+.kt-tool + .kt-tool, .kt-tool + .kt-row, .kt-row + .kt-tool, .kt-tools > .kt-row + .kt-row, .kt-steps > .kt-row + .kt-row { border-top: 1px solid var(--line); }
+.kt-tn { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; color: var(--fg); }
+.kt-steps > summary .kt-tn { font-family: inherit; font-size: 13.5px; }
+.kt-tools summary code, .kt-row code, .kt-what { flex: 0 1 auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; font-size: 12.5px; }
+.kt-what { font-size: 13px; }
+.kt-tool[open] > summary code { white-space: normal; overflow-wrap: anywhere; }
+.kt-tools .kt-err, .kt-tools .kt-n, .kt-tools summary .kt-dim, .kt-row .kt-dim { flex: none; margin-left: auto; font-size: 12px; }
+.kt-tools .kt-err + .kt-n, .kt-tools .kt-dim + .kt-n { margin-left: 0; }
+.kt-tools summary .kt-dim, .kt-row .kt-dim { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kt-n { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-err, pre.kt-err { color: var(--bad); }
+.kt-out { padding: 0 14px 12px 32px; }
+.kt-out .kt-row { padding: 6px 0 0; }
+.kt-out .kt-row::before { content: none; }
+.kt-out pre { margin: 8px 0 0; padding: 10px 12px; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kt-diff span { display: block; min-height: 1.55em; }
+.kt-out .kt-diff, .kt-code .kt-diff { padding-left: 0; padding-right: 0; }
+.kt-out .kt-diff span, .kt-code .kt-diff span { padding: 0 12px; }
+.kt-diff .a { background: color-mix(in srgb, var(--good) 13%, transparent); }
+.kt-diff .d { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+.kt-diff .a, .kt-n .a { color: var(--good); }
+.kt-diff .d, .kt-n .d { color: var(--bad); }
+.kt-diff .h { color: var(--faint); }
+
+.kt-peer { padding-left: 16px; border-left: 2px solid var(--line); }
+.kt-peer .kt-who::before { background: var(--muted); }
+.kt-aside { margin-top: 18px; font-size: 14px; }
+.kt-aside > summary { display: flex; align-items: baseline; gap: 10px; width: fit-content; max-width: 100%; font-size: 13px; line-height: 1.4; color: var(--faint); list-style: none; cursor: pointer; }
+.kt-aside > summary::-webkit-details-marker { display: none; }
+.kt-aside > summary::before { content: '›'; flex: none; width: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-aside[open] > summary::before { transform: rotate(90deg); }
+.kt-aside .kt-who { flex: none; color: var(--muted); }
+.kt-aside .kt-who::before { content: none; }
+.kt-aside > summary:hover .kt-who { color: var(--fg); }
+.kt-aside-body { margin-top: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.kt-paste { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.kt-paste > summary { width: fit-content; padding: 6px 12px; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.kt-paste[open] > summary { width: auto; border-bottom: 1px solid var(--line); }
+.kt-paste-body { max-height: 420px; padding: 10px 12px; overflow: auto; }
+.kt-paste-body .kt-say { font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
+.kt-paste + .kt-say, .kt-paste + .kt-code { margin-top: 10px; }
+
+@media (max-width: 600px) {
+    .kt-user { padding: 12px 14px 14px; }
+    .kt-out { padding-left: 14px; }
+    .kt-nth { display: none; }
+}
+@media print {
+    .kt-toc, .kt-copy { display: none; }
+    .kt-out pre { max-height: none; }
+}

@@ -4,8 +4,8 @@
    screen's few rules of its own. A screen styles itself with these classes; its own file adds only what is its own
    (screens/memory.css).
 
-   Inside .kt-doc (a session's turns, drawn by the site's code) none of the app's element rules apply: details, summary,
-   pre and code there are the site's (lib/site/transcript.css). */
+   Inside .kt-doc (a session's turns, drawn by the site's code) none of the app's element rules apply: p, details,
+   summary, pre and code there are the site's (lib/site/transcript.css). */
 
 @font-face {
     font-family: 'Geist Sans';
@@ -249,10 +249,10 @@ h2 {
     line-height: 1.35;
     letter-spacing: -0.01em;
 }
-p {
+p:where(:not(.kt-doc *)) {
     margin: 0 0 var(--s2);
 }
-p:last-child {
+p:last-child:where(:not(.kt-doc *)) {
     margin-bottom: 0;
 }
 /* Elements outside a session's turns (.kt-doc keeps the site's own rules). */

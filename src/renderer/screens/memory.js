@@ -11,11 +11,12 @@ import { alertHtml, esc, icon, plural, LOCALE } from '../lib/html.js';
 import { virtualList } from '../lib/vlist.js';
 import {
     KINDS, QUOTE_STATES, addProblem, areaOf, areaWords, confirmedBadge, countsHtml, decisionOutcome, goneText, groupInbox, historyHtml, itemHtml,
-    kindBadge, memoryEmpty, mergeInbox, originHtml, projectLabel, rowHtml, siteHtml, statusBadge, waitingTotal,
+    kindBadge, memoryEmpty, mergeInbox, originHtml, projectLabel, rowHtml, sessionLink, siteHtml, sourceTurn, statusBadge, waitingTotal,
 } from '../memory.js';
 import { onStatus, render, serve, state, toast } from '../core.js';
 import { indexNote } from '../parts/local-index.js';
 import { go, registerScreen } from '../shell.js';
+import { openSession } from './session.js';
 import './memory.css';
 
 /** memory.list's statuses for each choice of "What agents know". */
@@ -78,8 +79,27 @@ async function loadRecord() {
     if (!open) return;
     const r = await serve('memory.get', { id: open.id });
     if (mem.record !== open) return;
+    if (r.ok) await askSessions(open, r.result);
+    if (mem.record !== open) return;
     open.data = r.ok ? r.result : open.data;
     open.error = r.ok ? null : r.code === -32002 ? `There is no record #${open.id} any more.` : r.error;
+}
+
+/**
+ * Whether the index holds the sessions a record names (its own, its evidence's, its history's), asked once for each
+ * while the record is open: one it does not hold (-32002) gets no link, which would open a session that is not there.
+ * Any other answer (no index yet, an old program, a failure) leaves the link: the Session screen says what it is.
+ */
+async function askSessions(open, record) {
+    open.missing ??= new Set();
+    open.asked ??= new Set();
+    const ids = new Set([record.session_id, ...(record.evidence ?? []).map((e) => e.session_id), ...(record.history ?? []).map((s) => s.session_id)].filter(Boolean));
+    for (const id of ids) {
+        if (open.asked.has(id)) continue;
+        open.asked.add(id);
+        const r = await serve('sessions.get', { id });
+        if (!r.ok && r.code === -32002) open.missing.add(id);
+    }
 }
 
 async function loadOnce({ quiet }) {
@@ -432,6 +452,7 @@ function viewRecord() {
     const facts = [
         ['For', esc(r.scope === 'project' ? projectLabel(r.project) ?? 'A project' : areaOf(r).label)],
         ['From', originHtml(r)],
+        r.session_id ? ['Source', sourceHtml(r, open.missing)] : null,
         r.confirmed_by ? ['Decided', `${confirmedBadge(r)}${r.confirmed_at ? ` <span class="faint small">${esc(new Date(r.confirmed_at).toLocaleString(LOCALE))}</span>` : ''}`] : null,
         t?.keywords?.length ? ['Keywords', t.keywords.map((w) => `<code>${esc(w)}</code>`).join(' ')] : null,
         t?.paths?.length ? ['Paths', t.paths.map((p) => `<code>${esc(p)}</code>`).join(' ')] : null,
@@ -442,7 +463,7 @@ function viewRecord() {
     ].filter(Boolean);
     const evidence = (r.evidence ?? []).filter((e) => e.quote || e.kind !== 'source').map((e) => {
         const st = QUOTE_STATES[e.quote_state];
-        return `<li><div class="mm-step"><strong>${esc(EVIDENCE[e.kind] ?? e.kind)}</strong>${e.session_id ? `<span class="faint">session <code>${esc(e.session_id)}</code></span>` : ''}${e.dependent ? '<span class="badge">came from a session that had it</span>' : ''}</div>
+        return `<li><div class="mm-step"><strong>${esc(EVIDENCE[e.kind] ?? e.kind)}</strong>${e.session_id ? `<span class="faint">session <code>${esc(e.session_id)}</code></span>${sessionLink(e.session_id, e.turn, open.missing?.has(e.session_id))}` : ''}${e.dependent ? '<span class="badge">came from a session that had it</span>' : ''}</div>
             ${e.quote ? `<blockquote>“${esc(e.quote)}”</blockquote>` : ''}${st ? `<span class="badge ${st.cls}">${esc(st.label)}</span>` : ''}</li>`;
     });
 
@@ -454,8 +475,19 @@ function viewRecord() {
         ${recordActions(r)}
         <div class="card mt"><dl class="facts mm-facts">${facts.map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`).join('')}</dl></div>
         ${evidence.length ? `<div class="card"><h2>Evidence</h2><ul class="mm-evidence">${evidence.join('')}</ul></div>` : ''}
-        <div class="card"><h2>History</h2><p class="small muted">Every step, who took it and how. A decision not taken in this app is marked.</p>${historyHtml(r)}</div>
+        <div class="card"><h2>History</h2><p class="small muted">Every step, who took it and how. A decision not taken in this app is marked.</p>${historyHtml(r, open.missing)}</div>
     </div>`;
+}
+
+/**
+ * Where the record came from: its session, and the turn the person's words are in, to open on the Session screen.
+ * Without a turn, the session from its start and why there is no turn; a session the index does not hold, no link.
+ */
+function sourceHtml(r, missing = new Set()) {
+    const src = sourceTurn(r);
+    const gone = missing.has(src.session_id);
+
+    return `<span class="mm-source"><code title="${esc(src.session_id)}">${esc(src.session_id.slice(0, 8))}</code>${sessionLink(src.session_id, src.turn, gone)}${src.turn === null && !gone ? '<span class="faint small">the words were not found in a turn</span>' : ''}</span>`;
 }
 
 function openRecord(id) {
@@ -620,6 +652,7 @@ registerScreen({
     actions: {
         click: {
             'mm-back': () => back(),
+            'mm-open-session': (el) => openSession(el.dataset.session, { cursor: el.dataset.turn === undefined ? null : Number(el.dataset.turn), back: 'memory-record' }),
             'mm-rec-accept': () => {
                 const r = openData();
                 if (r) {

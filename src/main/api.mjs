@@ -55,6 +55,16 @@ export const SERVE_METHODS = {
     'memory.pin': {},
     'memory.add': {},
 
+    // The sessions of the index (screens/sessions.js, screens/session.js). -32005 until the first index run is done.
+    /** The projects the index has sessions of, the last active first. */
+    'sessions.projects': {},
+    /** The sessions of the index (of a project), newest first, a page at a time. */
+    'sessions.list': {},
+    /** One session's head: its numbers, what the privacy check replaced, its prompts to jump by, how many turns. */
+    'sessions.get': {},
+    /** A part of a session's turns, from a turn on or before one. */
+    'sessions.turns': {},
+
     // The index of this computer's sessions, the welcome's step (parts/local-index.js). Each answers at once: a count
     // and a run go on in processes of their own and are told by notifications (index.counted, index.progress,
     // index.finished; index.refreshed after index.enable).

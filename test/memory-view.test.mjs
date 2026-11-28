@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import {
-    addProblem, confirmedBadge, decisionOutcome, groupInbox, historyHtml, inboxItems, itemHtml, memoryEmpty, mergeInbox, projectLabel, siteHtml, waitingTotal,
+    addProblem, confirmedBadge, decisionOutcome, groupInbox, historyHtml, inboxItems, itemHtml, memoryEmpty, mergeInbox, NOT_INDEXED, projectLabel, sessionLink, siteHtml,
+    sourceTurn, waitingTotal,
 } from '../src/renderer/memory.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -158,10 +159,29 @@ test('a decision not taken in this app stands out; the counters and an empty mem
     assert.equal(memoryEmpty(INBOX.counts, [SHOP]), false);
 });
 
+test('the way to the source turn: to the turn the index bound the quote to; none without one; no link to a session the index does not hold', () => {
+    const source = (turn) => record({ session_id: 'shop-s1', evidence: [{ kind: 'source', session_id: 'shop-s1', turn, quote: 'тесты только в докере', quote_state: 'verified' }] });
+    const bound = sourceTurn(source(7459));
+    assert.deepEqual(bound, { session_id: 'shop-s1', turn: 7459 });
+    assert.match(sessionLink(bound.session_id, bound.turn), /data-session="shop-s1" data-turn="7459">Go to turn 7460</);
+    // The quote is in no turn of the session (turn null): the session from its start, never some turn.
+    const unbound = sourceTurn(source(null));
+    assert.deepEqual(unbound, { session_id: 'shop-s1', turn: null });
+    assert.doesNotMatch(sessionLink(unbound.session_id, unbound.turn), /data-turn|Go to turn/);
+    assert.match(sessionLink(unbound.session_id, unbound.turn), />Open the session</);
+    // The index holds no such session: nothing to open, and the words why, in the history too.
+    assert.doesNotMatch(sessionLink('shop-s1', 12, true), /mm-open-session|<button/);
+    assert.match(sessionLink('shop-s1', 12, true), new RegExp(NOT_INDEXED));
+    const history = historyHtml({ history: [{ at: '2026-11-27T09:13:17Z', event: 'proposed', version: 1, by: 'agent', way: 'mcp', session_id: 'shop-s1' }] }, new Set(['shop-s1']));
+    assert.doesNotMatch(history, /mm-open-session/);
+    assert.match(history, new RegExp(NOT_INDEXED));
+});
+
 test('the bridge lets through exactly the memory methods the screen calls', () => {
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'memory.js'), 'utf8');
     const called = new Set([...screen.matchAll(/serve\('([a-z]+\.[A-Za-z]+)'/g), ...screen.matchAll(/decide(?:Record)?\([^)]*?'(memory\.[A-Za-z]+)'/g)].map((m) => m[1]));
     const memory = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('memory.'));
     assert.deepEqual([...called].filter((m) => m.startsWith('memory.')).sort(), memory.sort());
     assert.ok(called.has('serve.hello'));
+    for (const m of [...called].filter((x) => x.startsWith('sessions.'))) assert.ok(SERVE_METHODS[m], `${m} is let through`);
 });

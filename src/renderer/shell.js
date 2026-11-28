@@ -16,6 +16,12 @@
 //   dragover(e), drop(e)  a file dragged over the window, dropped (the page's default is always prevented on a drop)
 //   actions      {click: {name: (el, event) => …}, change: {…}, input: {…}, keydown: {…}}: the handlers of the
 //                data-action names in its HTML. Names are the page's, shared by all screens: one already taken is refused.
+//
+// A part a screen builds itself and keeps (a session's turns: drawn a piece at a time, with what the person opened in
+// them) is not drawn again on each render: keepElement(name, el) hands it over, the view puts <div data-keep="name">
+// where it goes. A render that finds it in the page draws everything around it and leaves it where it is (drawAround):
+// a scrollbar being dragged, a smooth scroll, the focus in it go on. Brought back from another screen, it is put in its
+// place again with its scroll, its children's marked data-scroll, and the focus if it was inside.
 import { brand, esc, icon } from './lib/html.js';
 import { mountLists, refreshLists } from './lib/vlist.js';
 import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
@@ -44,6 +50,81 @@ export function registerActions(byEvent) {
 }
 
 const current = () => screens.get(state.view);
+
+/** Elements screens keep across renders: name → element (null forgets it). */
+const kept = new Map();
+export function keepElement(name, el) {
+    if (el) kept.set(name, el);
+    else kept.delete(name);
+}
+
+/** The kept elements now in the page, and the scroll of each and of its children marked data-scroll. */
+function keptScrolls() {
+    const scrolls = [];
+    for (const el of kept.values()) {
+        if (!el.isConnected) continue;
+        for (const s of [el, ...el.querySelectorAll('[data-scroll]')]) scrolls.push([s, s.scrollTop, s.scrollLeft]);
+    }
+
+    return scrolls;
+}
+
+/**
+ * The page drawn again around the kept element in it, which never leaves the page: its ancestors stay the same
+ * elements (their attributes are the new ones), everything else is the new HTML. Taking it out and putting it back,
+ * even in the same task, loses what the browser holds for it: a scrollbar being dragged lets go, a wheel's smooth
+ * scroll stops half way, its scroll is reset (and had to be put back). False when this page has no kept element in the
+ * place the new HTML has one, or has more than one: then the page is drawn whole (restoreKept).
+ */
+function drawAround(root, html) {
+    const here = [...kept.entries()].filter(([, el]) => root.contains(el));
+    if (here.length !== 1) return false;
+    const [name, el] = here[0];
+    const next = document.createElement('template');
+    next.innerHTML = html;
+    const slot = next.content.querySelector(`[data-keep="${CSS.escape(name)}"]`);
+    if (!slot) return false;
+    // The two paths down to it, from the root's child: the same tags, one for one.
+    const pathOf = (node, top) => {
+        const path = [];
+        for (let n = node; n && n !== top; n = n.parentNode) path.unshift(n);
+        return path;
+    };
+    const old = pathOf(el, root);
+    const now = pathOf(slot, next.content);
+    if (old.length !== now.length || old.slice(0, -1).some((n, i) => n.tagName !== now[i].tagName)) return false;
+    let parent = root;
+    let source = next.content;
+    for (let depth = 0; depth < old.length; depth++) {
+        const stay = old[depth];
+        const kids = [...source.childNodes];
+        const at = kids.indexOf(now[depth]);
+        for (const child of [...parent.childNodes]) if (child !== stay) child.remove();
+        stay.before(...kids.slice(0, at));
+        parent.append(...kids.slice(at + 1));
+        if (stay === el) break;
+        for (const { name: attr } of [...stay.attributes]) if (!now[depth].hasAttribute(attr)) stay.removeAttribute(attr);
+        for (const { name: attr, value } of [...now[depth].attributes]) if (stay.getAttribute(attr) !== value) stay.setAttribute(attr, value);
+        parent = stay;
+        source = now[depth];
+    }
+
+    return true;
+}
+
+/** Puts the kept elements back in their places of the page just drawn, as they were. */
+function restoreKept(root, scrolls, focused) {
+    for (const slot of root.querySelectorAll('[data-keep]')) {
+        const el = kept.get(slot.dataset.keep);
+        if (el) slot.replaceWith(el);
+    }
+    for (const [el, top, left] of scrolls) {
+        if (!el.isConnected) continue;
+        el.scrollTop = top;
+        el.scrollLeft = left;
+    }
+    if (focused?.isConnected && focused !== document.activeElement && focused !== document.body) focused.focus({ preventScroll: true });
+}
 
 /* ---------- frame ---------- */
 
@@ -92,8 +173,14 @@ function render() {
     const caret = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const scroll = root.querySelector('.main')?.scrollTop ?? 0;
     const listScroll = root.querySelector('.share-list')?.scrollTop ?? 0;
+    const focused = document.activeElement;
+    const keptScroll = keptScrolls();
     const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
-    root.innerHTML = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
+    const html = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
+    if (!drawAround(root, html)) {
+        root.innerHTML = html;
+        restoreKept(root, keptScroll, focused);
+    }
     // A part's share of a bar: the page may set no style of its own (the CSP), the script may.
     for (const el of root.querySelectorAll('[data-grow]')) el.style.flexGrow = el.dataset.grow;
     // Long lists get their items before the scroll goes back, so the page is as tall as before.

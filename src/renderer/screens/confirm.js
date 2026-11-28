@@ -6,10 +6,14 @@ import { go, registerScreen } from '../shell.js';
 
 state.confirm = null;
 
-export async function openConfirm(id, agent) {
-    const session = state.sessions.list?.find((s) => s.id === id && s.agent === agent);
+/**
+ * Opens the confirmation for a session of the list Sessions read (state.sessions), or the one given: {id, agent, title,
+ * first_prompt, project, folder} (the Session screen's, from the index). back: the screen Back returns to.
+ */
+export async function openConfirm(id, agent, { session: given = null, back = 'sessions' } = {}) {
+    const session = given ?? state.sessions.list?.find((s) => s.id === id && s.agent === agent);
     if (!session) return;
-    state.confirm = { session, folder: session.folder ?? state.sessions.folder, preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
+    state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
     state.view = 'confirm';
     render();
     await runPreview(null);
@@ -67,7 +71,7 @@ function viewConfirm() {
     const s = c.session;
     const p = c.preview;
     const what = s.title || s.first_prompt || 'Untitled session';
-    const head = `<button class="back" data-action="cancel-confirm">${icon('back', 'sm')}Sessions</button>
+    const head = `<button class="back" data-action="cancel-confirm">${icon('back', 'sm')}${c.back === 'session' ? 'Session' : 'Sessions'}</button>
         <h1 class="clamp-2" title="${esc(what)}">${esc(what)}</h1>
         <div class="metas">${mark(s.agent, 'sm')}<span>${esc(agentName(s.agent))}</span>${s.project ? `<span class="sep"></span><span>${esc(s.project)}</span>` : ''}${p ? `<span class="sep"></span><span>${plural(p.prompts, 'prompt')}</span><span class="sep"></span><span>${esc(p.duration)}</span>` : ''}</div>`;
 
@@ -76,7 +80,7 @@ function viewConfirm() {
             <div class="big-check">${icon('check')}</div>
             <h1>Your draft is ready</h1>
             <p class="muted">${c.done.team ? `It is in the ${esc(c.done.team)} team’s drafts: only the team can see it.` : 'It is in your private drafts: only you can see it.'} Nothing is published until you do it on the site.</p>
-            <div class="welcome-actions">${c.done.editUrl ? `<button class="btn primary big" data-action="open" data-url="${esc(c.done.editUrl)}">Review and publish ${icon('out', 'sm')}</button>` : ''}<button class="btn big" data-action="cancel-confirm">Back to sessions</button></div>
+            <div class="welcome-actions">${c.done.editUrl ? `<button class="btn primary big" data-action="open" data-url="${esc(c.done.editUrl)}">Review and publish ${icon('out', 'sm')}</button>` : ''}<button class="btn big" data-action="cancel-confirm">${c.back === 'session' ? 'Back to the session' : 'Back to sessions'}</button></div>
         </div></div>`;
     }
     if (c.loading && !p) {
@@ -165,12 +169,12 @@ registerScreen({
         return false;
     },
     keydown(event) {
-        if (event.key === 'Escape' && !state.confirm?.sending) go('sessions');
+        if (event.key === 'Escape' && !state.confirm?.sending) go(state.confirm?.back ?? 'sessions');
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendConfirmed();
     },
     actions: {
         click: {
-            'cancel-confirm': () => go('sessions'),
+            'cancel-confirm': () => go(state.confirm?.back ?? 'sessions'),
             'retry-preview': () => runPreview(null),
             space: (el) => runPreview(el.dataset.space),
             'confirm-send': () => sendConfirmed(),
