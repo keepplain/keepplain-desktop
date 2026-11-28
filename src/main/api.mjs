@@ -58,8 +58,19 @@ export const SERVE_METHODS = {
     // Search (screens/search.js), asked as the person types. -32005 until the first index run is done.
     /** The person's tasks found by their words, best first, with the sessions and the turns the words are in. */
     'search.query': { timeoutMs: 15_000 },
-    /** One task with all its sessions (Search opens the latest one of a task listed without words). */
+    /** One task with all its sessions and the doubts it is in (Tasks; Search opens the latest one of a task). */
     'tasks.get': {},
+
+    // Tasks (screens/tasks.js). -32005 until the first index run is done.
+    /** Every task (of a project), the last active first, a page at a time, each with its three newest sessions. */
+    'tasks.list': {},
+    /** The sessions the grouping was unsure of, each with the task it may belong to. */
+    'tasks.doubts': {},
+    /** The person's answer to a doubt: the same task or not (a decision: refused in an agent's environment). It groups
+     *  every session again before it answers (about half a second on 2000 sessions). */
+    'tasks.decide': {},
+    /** The person's answer taken back (Undo): forgotten, grouped again as if never given, the doubt waiting again. */
+    'tasks.withdraw': {},
 
     // The sessions of the index (screens/sessions.js, screens/session.js). -32005 until the first index run is done.
     /** The projects the index has sessions of, the last active first. */

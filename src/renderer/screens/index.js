@@ -5,6 +5,7 @@ import './welcome.js';
 import './home.js';
 import './memory.js';
 import './sessions.js';
+import './tasks.js';
 import './search.js';
 import './session.js';
 import './confirm.js';

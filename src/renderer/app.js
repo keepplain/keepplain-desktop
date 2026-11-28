@@ -1,4 +1,4 @@
-// The window: a welcome of three steps, then Home, Memory, Sessions (with the confirmation before each send), Blame,
+// The window: a welcome of three steps, then Home, Memory, Sessions (with the confirmation before each send), Tasks, Blame,
 // Plan limits and Settings, over the keepplain CLI (Memory and the index of this computer's sessions through
 // `keepplain serve`). Everything it shows comes from a command's JSON (window.ct.call, preload.cjs); everything it changes
 // is one command. Text from sessions is the person's own, so all of it is escaped.

@@ -128,11 +128,28 @@ function draw(box) {
         const listTop = box.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
         const viewTop = scroller.scrollTop - listTop;
         const { start, end } = visibleRange(offsets, viewTop, viewTop + scroller.clientHeight, spec.overscan);
-        // The same items as drawn stay as they are (a hover, a focused button), only the space around them changes.
-        if (box.drawn?.start !== start || box.drawn?.end !== end || box.drawn?.count !== spec.count) {
-            let html = '';
-            for (let i = start; i < end; i++) html += `<div class="vitem" data-vi="${i}">${spec.html(i)}</div>`;
-            box.innerHTML = html;
+        // The same items as drawn stay as they are (a hover, a focused button), only the space around them changes; a
+        // scroll that moves the range keeps the items still in it, and adds or drops only those at its ends (the focus
+        // on an item the keys moved to stays on it while the list follows).
+        const was = box.drawn;
+        if (was?.start !== start || was?.end !== end || was?.count !== spec.count) {
+            const item = (i) => `<div class="vitem" data-vi="${i}">${spec.html(i)}</div>`;
+            if (was && was.count === spec.count && start < was.end && end > was.start) {
+                for (const el of [...box.children]) {
+                    const i = Number(el.dataset.vi);
+                    if (i < start || i >= end) el.remove();
+                }
+                let above = '';
+                for (let i = start; i < was.start; i++) above += item(i);
+                let below = '';
+                for (let i = Math.max(was.end, start); i < end; i++) below += item(i);
+                if (above) box.insertAdjacentHTML('afterbegin', above);
+                if (below) box.insertAdjacentHTML('beforeend', below);
+            } else {
+                let html = '';
+                for (let i = start; i < end; i++) html += item(i);
+                box.innerHTML = html;
+            }
             box.drawn = { start, end, count: spec.count };
         }
         box.style.paddingTop = `${offsets[start] ?? 0}px`;
@@ -146,7 +163,9 @@ function draw(box) {
         for (const el of box.children) changed = layout.measure(spec.key(Number(el.dataset.vi)), el.getBoundingClientRect().height) || changed;
         if (!changed) return;
         const after = layout.update(spec.count, spec.key, spec.estimate);
-        if (anchor !== null && viewTop > 0) scroller.scrollTop += after[anchor] - anchorTop;
+        // Only a real move is written: a write of the same place still stops a wheel's smooth scroll half way.
+        const moved = anchor === null ? 0 : after[anchor] - anchorTop;
+        if (viewTop > 0 && Math.abs(moved) >= 0.5) scroller.scrollTop += moved;
     }
 }
 
@@ -171,6 +190,17 @@ export function mountLists(root) {
 /** Draws again what is in view: after the scroller moved (a scroll, the shell putting the scroll back) or resized. */
 export function refreshLists(scope = document) {
     for (const box of scope.querySelectorAll('[data-vlist]')) if (box.scroller) draw(box);
+}
+
+/**
+ * Draws list $id again with its items as they are now, the same range included: a screen that changed what an item
+ * shows without a render (a page of a list that came, an item answered) calls virtualList(id, spec) and then this.
+ */
+export function redrawList(id, scope = document) {
+    const box = scope.querySelector(`[data-vlist="${id}"]`);
+    if (!box?.scroller) return;
+    box.drawn = null;
+    draw(box);
 }
 
 // A narrower window wraps text onto more lines: the items in view are measured again.

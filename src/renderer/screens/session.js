@@ -23,7 +23,9 @@ import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { addPart, anchorAt, anchorTop, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
 import { markTerms } from '../search-view.js';
+import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
 import { openConfirm } from './confirm.js';
+import { openTask } from '../task-link.js';
 
 /** Pixels drawn above and below the view, so a short scroll finds its turns drawn already. */
 const OVERSCAN = 900;
@@ -37,7 +39,10 @@ const FLASH_MS = 1600;
 state.session = null;
 
 /** The screen to go back to, and its words. */
-const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home' };
+const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home', task: 'Task', tasks: 'Tasks' };
+
+/** The screens that take the page for a while and bring the session back as it was: its turns kept, and its place. */
+const KEEPS = ['confirm', 'task'];
 
 /**
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
@@ -49,6 +54,9 @@ export function openSession(id, { cursor = null, back = 'sessions', find = null 
     state.session = { id, back, cursor, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
     go('session');
 }
+
+/** A session kept while its task's page showed, left for another screen from there: its turns are let go. */
+export const closeSession = () => dropSession();
 
 /** Forgets the open session and its DOM. */
 function dropSession() {
@@ -789,7 +797,8 @@ function headHtml(sv) {
                 ${start ? `${sep}<time datetime="${esc(start)}">${esc(when(start))}</time>` : ''}
                 ${span >= 1000 ? `${sep}<span>over ${esc(duration(span))}</span>` : ''}
                 ${facts.map((f) => `${sep}<span>${esc(f)}</span>`).join('')}
-                ${s.task?.title && s.task.title !== title ? `${sep}<span class="clip" title="${esc(s.task.title)}">Task: ${esc(s.task.title)}</span>` : ''}</div>
+                ${s.task?.id ? `${sep}<button class="link clip sv-task" data-action="sv-task" title="Open its task: ${esc(s.task.title ?? '')}">${s.task.title && s.task.title !== title ? `Task: ${esc(s.task.title)}` : 'Its task'}</button>` : ''}
+                ${s.task?.id && s.task_link === 'person' ? `<span class="faint small">(you said so)</span><button class="link small" data-action="sv-withdraw" title="Take back your answer that this session is part of that task: KeepPlain asks again">Take back</button>` : ''}</div>
         </div>
         <div class="head-actions"><button class="btn sm" data-action="sv-send" title="Check what goes and who can see it before anything leaves this computer">${icon('send', 'sm')}Send…</button></div>
     </header>`;
@@ -911,9 +920,10 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
-    // Opened from Search, Search stays lit in the sidebar; from anywhere else, Sessions.
+    // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from anywhere else, Sessions.
     get navAs() {
-        return state.session?.back === 'search' ? 'search' : 'sessions';
+        const back = state.session?.back;
+        return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : 'sessions';
     },
     view: viewSession,
     enter() {
@@ -931,8 +941,8 @@ registerScreen({
     leave(next) {
         const sv = state.session;
         // The confirmation takes the page and brings the session back as it was (its turns are kept, not its place).
-        if (next === 'confirm' && sv?.phase === 'ready') sv.saved = { anchor: anchorNow(sv), toc: sv.dom.toc?.scrollTop ?? 0 };
-        else if (next !== 'confirm') dropSession();
+        if (KEEPS.includes(next) && sv?.phase === 'ready') sv.saved = { anchor: anchorNow(sv), toc: sv.dom.toc?.scrollTop ?? 0 };
+        else if (!KEEPS.includes(next)) dropSession();
         return false;
     },
     focus() {
@@ -950,6 +960,33 @@ registerScreen({
             'sv-retry': () => retryPart(),
             'sv-index': () => turnOn(),
             'sv-send': () => sendFromHere(),
+            // The person's answer that this session is part of its task (task_link person), taken back as Tasks' Undo
+            // does (tasks.withdraw): the head shows the task it is in after that.
+            'sv-withdraw': async (el) => {
+                const sv = state.session;
+                const s = sv?.info?.session;
+                if (!s?.task?.id || el.disabled) return;
+                el.disabled = true;
+                const r = await serve(UNDO_METHOD, { session: s.id, task: s.task.id });
+                if (state.session !== sv) return;
+                const o = withdrawOutcome(r, { session: s, candidate: s.task, same: true }, { indexing: indexState(state.local.status) === 'going' });
+                if (r.ok && r.result.session) Object.assign(s, r.result.session);
+                if (state.tasks && r.ok) {
+                    state.tasks.stale = true;
+                    // The line Tasks left after that answer would offer to take it back again: it is gone.
+                    if (state.tasks.notice?.undo?.session === s.id) state.tasks.notice = null;
+                }
+                toast(o.text, o.kind === 'ok' || o.kind === 'later' ? '' : 'bad');
+                render();
+            },
+            'sv-task': () => {
+                const sv = state.session;
+                const task = sv?.info?.session?.task;
+                if (!task?.id) return;
+                // Opened from this task's page: back there, as it was. Else its page, whose Back comes back here.
+                if (sv.back === 'task' && state.task?.id === task.id) return back();
+                openTask(task.id, { view: 'session', session: sv.id, back: sv.back });
+            },
             'sv-expand': () => {
                 const sv = state.session;
                 if (sv?.phase === 'ready') setExpanded(sv, !sv.expanded);

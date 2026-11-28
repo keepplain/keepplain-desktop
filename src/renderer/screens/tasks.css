@@ -1,0 +1,299 @@
+/* Tasks (screens/tasks.js): the list of tasks, the doubts waiting for an answer, one task's page. On the design
+   system's variables; the rows of a task's sessions are Sessions' (.ix-open), the line after an answer is Memory's
+   (.mm-notice). */
+
+/* The sidebar's number of doubts: there, but quieter than what waits in Memory. */
+.nav button[data-view='tasks'] .nav-badge {
+    background: var(--sunken);
+    color: var(--muted);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.tk-bar .tk-project select.select {
+    width: 240px;
+}
+.tk-n {
+    color: var(--faint);
+    font: 500 var(--fs-xs) var(--mono);
+}
+.tk-hint {
+    margin: 0 0 var(--s2);
+}
+.tk-intro {
+    margin: 0 0 var(--s2);
+    max-width: 70ch;
+}
+.tk-notice.info {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+}
+.tk-notice.info > .i {
+    color: var(--accent-text);
+}
+.tk-notice .kbd,
+.tk-acts .kbd {
+    margin-left: 2px;
+}
+
+/* The list: one card, a row a task, every row the same height with its line under it (the list counts them so: an
+   item that measures as estimated never moves the view). The last row's line is the card's bottom. */
+.tk-list {
+    border-bottom-width: 0;
+}
+.tk-list .vitem {
+    border-bottom: 1px solid var(--line);
+}
+.tk-row,
+.tk-list .tk-skel {
+    height: 64px;
+}
+.tk-list .tk-skel {
+    border-top: 0;
+}
+.tk-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: 0 var(--s4);
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+.tk-row:hover {
+    background: var(--raised);
+}
+.tk-row:focus-visible,
+.tk-skel:focus-visible {
+    outline-offset: -2px;
+}
+.tk-row .grow,
+.tk-item .grow {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.tk-row .what,
+.tk-item .what {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tk-row .meta,
+.tk-item .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.tk-row .meta > span,
+.tk-item .meta > span {
+    flex: none;
+}
+.tk-row .meta > .tk-proj,
+.tk-row .meta > .tk-latest,
+.tk-item .meta > .tk-proj {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tk-latest {
+    color: var(--faint);
+}
+.tk-row .when,
+.tk-item .when,
+.tk-srow .when {
+    font: 11.5px var(--mono);
+    color: var(--muted);
+    white-space: nowrap;
+}
+.tk-row > .when {
+    flex: none;
+    min-width: 88px;
+    text-align: right;
+}
+.tk-marks {
+    display: inline-flex;
+    gap: 2px;
+    flex: none;
+    width: 46px;
+}
+.tk-unsure {
+    flex: none;
+}
+
+/* A doubt: the question, its two sides, how sure, the two answers. */
+.tk-doubts .vitem {
+    padding-bottom: var(--s3);
+}
+.tk-doubt {
+    margin: 0;
+    padding: var(--s4) var(--s5);
+    outline-offset: 2px;
+}
+.tk-doubt:focus-visible,
+.tk-doubt:focus {
+    border-color: var(--accent-line);
+}
+.tk-doubt-skel {
+    height: 240px;
+    border-radius: var(--r-lg);
+    margin-bottom: var(--s3);
+}
+.tk-q {
+    margin: 0 0 var(--s3);
+    font-size: var(--fs-md);
+}
+.tk-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s3);
+}
+.tk-side {
+    min-width: 0;
+    padding: var(--s3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--bg);
+}
+.tk-side .eyebrow {
+    margin-bottom: var(--s2);
+}
+.tk-item {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2);
+    margin: 0 calc(-1 * var(--s2));
+    width: calc(100% + 2 * var(--s2));
+    border: 0;
+    border-radius: var(--r);
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+.tk-item:hover,
+.tk-mini:hover {
+    background: var(--raised);
+}
+.tk-item > .i {
+    color: var(--faint);
+}
+.tk-item .tk-marks {
+    width: auto;
+}
+.tk-own {
+    margin: var(--s1) 0 0;
+}
+.tk-recent {
+    list-style: none;
+    margin: var(--s1) 0 0;
+    padding: var(--s1) 0 0;
+    border-top: 1px solid var(--line);
+}
+.tk-mini {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s1) var(--s2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: inherit;
+    text-align: left;
+    font-size: var(--fs-sm);
+}
+.tk-mini .grow {
+    min-width: 0;
+    display: flex;
+    gap: var(--s2);
+    align-items: baseline;
+}
+.tk-mini .what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tk-mini .meta {
+    flex: none;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--muted);
+}
+.tk-mini .meta > span:first-child,
+.tk-mini .meta > span:first-child + .sep {
+    display: none;
+}
+.tk-why {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin: var(--s3) 0 0;
+}
+.tk-score {
+    text-decoration: underline dotted var(--line-strong);
+    text-underline-offset: 3px;
+}
+.tk-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin-top: var(--s3);
+}
+
+/* One task's page. */
+.tk-head {
+    margin-bottom: var(--s4);
+}
+.tk-head .eyebrow {
+    margin-bottom: var(--s1);
+}
+.tk-head .metas .mark {
+    vertical-align: middle;
+}
+.tk-page .list-title .faint {
+    font-weight: 400;
+}
+.tk-joined {
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 700px) {
+    .tk-pair {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    /* The project's choice keeps room for its name: under the tabs when they leave too little beside them. */
+    .tk-bar > .grow {
+        display: none;
+    }
+    .tk-bar .tk-project {
+        flex: 1 1 180px;
+        min-width: 180px;
+    }
+    .tk-bar .tk-project select.select {
+        width: 100%;
+    }
+    .tk-marks {
+        width: auto;
+    }
+    .tk-row > .when {
+        min-width: 0;
+    }
+    .tk-row .meta > span:nth-child(n + 4) {
+        display: none;
+    }
+}

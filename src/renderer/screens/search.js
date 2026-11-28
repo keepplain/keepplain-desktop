@@ -15,6 +15,7 @@ import { indexState } from '../setup.js';
 import { WHERE, addPage, createSearcher, markedHtml, openAt, outcome, queryParams, whoseTurn } from '../search-view.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
+import { openTask as openTaskPage } from '../task-link.js';
 import './search.css';
 
 /** How close to the end of the list (px) the next page is asked for. */
@@ -112,6 +113,7 @@ function taskHtml(task, t) {
         `${mark(task.agent, 'xs')}<span>${esc(task.agent_name ?? agentName(task.agent))}</span>`,
         ...(!sr.project && task.project ? [`<span class="sr-proj">${icon('folder', 'sm')}${esc(projectName(task.project))}</span>`] : []),
         `<span class="when">${esc(when(task.updated_at))}</span>`,
+        `<button class="link sr-task-link" data-action="sr-task" data-t="${t}" title="Every session of this task">Open the task</button>`,
     ];
     const sessions = task.matched_sessions ?? [];
     const body = sessions.length
@@ -446,12 +448,16 @@ registerScreen({
         else paintProjects();
     },
     leave(next) {
-        if (next !== 'session') sr.opened = null;
+        if (next !== 'session' && next !== 'task') sr.opened = null;
         return false;
     },
     actions: {
         click: {
             'sr-open': (el) => openHit(el),
+            'sr-task': (el) => {
+                const task = opened(el);
+                if (task) openTaskPage(task.id, { view: 'search' });
+            },
             'sr-open-task': (el) => openTask(el),
             'sr-more': () => more(),
             'sr-retry': () => {
