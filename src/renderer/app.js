@@ -1,5 +1,5 @@
 // The window: a welcome of three steps, then Home, Memory, Sessions (with the confirmation before each send), Tasks, Blame,
-// Plan limits and Settings, over the keepplain CLI (Memory and the index of this computer's sessions through
+// Plan limits and Settings (with its Storage page), over the keepplain CLI (Memory and the index of this computer's sessions through
 // `keepplain serve`). Everything it shows comes from a command's JSON (window.ct.call, preload.cjs); everything it changes
 // is one command. Text from sessions is the person's own, so all of it is escaped.
 //
@@ -12,6 +12,7 @@ import './screens/index.js';
 import { loadCloudAnswer } from './parts/cloud.js';
 import { startLocal } from './parts/local-index.js';
 import { firstScreen } from './setup.js';
+import { setSizeBase } from './storage-view.js';
 
 window.ct.onUpdate((u) => {
     const asked = state.updateAsked;
@@ -31,6 +32,8 @@ window.ct.onUpdate((u) => {
  */
 async function boot() {
     state.init = await call('init');
+    // Sizes are written as this system's file manager writes them (storage-view.js).
+    setSizeBase(state.init.platform);
     state.update = await call('updateState');
     document.documentElement.classList.toggle('mac', state.init.platform === 'darwin');
     state.view = 'welcome';

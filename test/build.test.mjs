@@ -27,7 +27,7 @@ test('the page bundles without errors or warnings, and needs no eval', async () 
     const js = result.outputFiles.find((f) => f.path.endsWith('app.js')).text;
     assert.doesNotMatch(js, /\beval\(|new Function\(/);
     // Every screen made it in: each registers itself.
-    for (const id of ['welcome', 'home', 'memory', 'memory-record', 'sessions', 'tasks', 'task', 'search', 'session', 'confirm', 'blame', 'limits', 'settings']) assert.match(js, new RegExp(`id: "${id}"`), id);
+    for (const id of ['welcome', 'home', 'memory', 'memory-record', 'sessions', 'tasks', 'task', 'search', 'session', 'confirm', 'blame', 'limits', 'storage', 'settings']) assert.match(js, new RegExp(`id: "${id}"`), id);
     assert.ok(result.outputFiles.some((f) => f.path.endsWith('app.css')), 'the styles are bundled too');
 });
 

@@ -126,8 +126,11 @@ test('the comparison: what leaves first, only what is there, no numbers', () => 
     assert.match(comparisonHtml(), /On this computer <span class="faint">\(default\)<\/span>/);
 });
 
-test('only the index methods the app calls get through, none of the storage or statistics', () => {
+test('only the index and storage methods the app calls get through, none of the statistics', () => {
     const index = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('index.'));
     assert.deepEqual(index.sort(), ['index.count', 'index.enable', 'index.run', 'index.status']);
-    assert.ok(!Object.keys(SERVE_METHODS).some((m) => /^(storage|stats)\./.test(m)));
+    // The Storage page (screens/storage.js) calls these three; the Statistics screen is not there yet.
+    const storage = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('storage.'));
+    assert.deepEqual(storage.sort(), ['storage.clear', 'storage.keep', 'storage.usage']);
+    assert.ok(!Object.keys(SERVE_METHODS).some((m) => /^stats\./.test(m)));
 });

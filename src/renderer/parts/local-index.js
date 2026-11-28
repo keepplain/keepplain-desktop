@@ -12,6 +12,7 @@ import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, render, serve, state } from '../core.js';
 import { registerActions, setSideStatus } from '../shell.js';
 import { countParts, indexState, launchAction, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
 const FINISHED_SHOWN_MS = 9000;
@@ -42,8 +43,14 @@ state.local = {
 const loc = state.local;
 
 const problemOf = (r) => (r.code === 'old_program' ? { kind: 'old', text: r.error } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' });
+/** Built, on and holding no session: read before and cleared since (nothing reads it back by itself). */
+const emptied = (st) => indexState(st) === 'ready' && st.built && !Number(st.sessions ?? 0);
 
-/** Asks for the count of what a run would read, unless one is out or was answered. */
+/** Asks for the count of what a run would read, unless one is out or was answered (the Storage page, after a clear). */
+export async function countWaiting() {
+    return count();
+}
+
 async function count() {
     if (loc.counting || loc.count) return;
     loc.counting = true;
@@ -84,7 +91,8 @@ export async function loadLocal() {
     loc.status = r.result;
     if (r.result.waiting) loc.count = r.result.waiting;
     loc.counting = r.result.counting;
-    if (['off', 'stopped', 'failed', 'busy'].includes(indexState(r.result))) count();
+    // An index that is on and empty (cleared on the Storage page) says how many sessions wait to be read back too.
+    if (['off', 'stopped', 'failed', 'busy'].includes(indexState(r.result)) || emptied(r.result)) count();
     render();
 
     return r.result;
@@ -123,13 +131,16 @@ export async function turnOn() {
     await runIndex();
 }
 
-/** A run of every session: the first one, or again after one that did not finish (it goes on where it stopped). */
-export async function runIndex() {
+/**
+ * A run of every session: the first one, again after one that did not finish (it goes on where it stopped), or with
+ * rebuild every session read again into an emptied index (the Storage page, after the person confirmed it).
+ */
+export async function runIndex({ rebuild = false } = {}) {
     loc.busy = 'run';
     loc.error = null;
     loc.finished = null;
     render();
-    const r = await serve('index.run', {});
+    const r = await serve('index.run', rebuild ? { rebuild: true } : {});
     loc.busy = null;
     if (!r.ok) loc.error = `Could not start indexing: ${r.error}`;
     else if (r.result.run) loc.status = { ...loc.status, run: r.result.run };
@@ -274,6 +285,10 @@ export function indexSection() {
     if (going) {
         const p = runProgress(st.run);
         status = `<span class="spinner"></span> ${esc(p.text)}. It goes on in the background, also when KeepPlain is closed.`;
+    } else if (s === 'ready' && emptied(st) && Number(loc.count?.waiting ?? 0)) {
+        // Cleared on the Storage page: nothing reads it back by itself.
+        status = `The index is empty: ${plural(loc.count.waiting, 'session')} your agents keep can be read back. Until then your agents add each session as it ends.`;
+        action = `<button class="btn" data-action="ix-run" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}Read my sessions back</button>`;
     } else if (s === 'ready') status = Number(st.sessions) ? `${icon('check', 'sm')} Read and kept up to date by your agents as they work. Nothing is sent.` : 'Nothing to read yet: your agents add each session here as it ends. Nothing is sent.';
     else if (s === 'off') {
         const refused = loc.hello?.allowed === false;
@@ -291,6 +306,7 @@ export function indexSection() {
         <div class="card-head"><div class="grow"><h2>${icon('disk', 'sm')}On this computer</h2><p class="small muted">${status}</p></div>${action}</div>
         <div class="stats">${stat(n(going ? Math.max(Number(st.sessions ?? 0), Number(st.run?.indexed ?? 0)) : st.sessions), going ? 'sessions so far' : 'sessions')}${stat(n(st.tasks), 'tasks')}${agents.length ? `<div class="stat agents-stat"><span class="marks">${agents.map((a) => `<span title="${esc(agentName(a.id))}: ${plural(a.n, 'session')}">${mark(a.id, 'xs')}</span>`).join('')}</span><span>${agents.length === 1 ? esc(agentName(agents[0].id)) : `${agents.length} agents`}</span></div>` : ''}</div>
         ${going && st.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
+        ${st.built ? `<p class="small muted here-space">The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button></p>` : ''}
     </section>`;
 }
 
@@ -303,7 +319,7 @@ export function indexNote(what) {
     if (indexState(st) !== 'going') return '';
     const p = runShort(st.run);
 
-    return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(p.text)}.</strong> ${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
+    return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(p.text)}${p.text.endsWith('…') ? '' : '.'}</strong> ${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
 }
 
 /** One line of the run for the welcome's last step: it goes on while the person answers. */

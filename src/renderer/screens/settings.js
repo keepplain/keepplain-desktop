@@ -1,8 +1,9 @@
-// Settings: when to send, rules and the sharing suggestion, words to hide, the app's version and updates, and
-// disconnecting this computer. Its state is state.settings.
+// Settings: when to send, rules and the sharing suggestion, the space KeepPlain takes here (its page: screens/storage.js),
+// words to hide, the app's version and updates, and disconnecting this computer. Its state is state.settings.
 import { alertHtml, esc } from '../lib/html.js';
 import { call, connectedAgents, freshWizard, friendly, loadStatus, render, siteHost, state, toast, updateLine } from '../core.js';
 import { registerScreen } from '../shell.js';
+import { loadStorage, storageCard } from './storage.js';
 
 state.settings = { busy: null, input: '' };
 
@@ -50,6 +51,8 @@ function viewSettings() {
                 <div class="small muted">When a session used ideas from the library, your agent offers once to share it. It never sends anything itself.</div></div>
                 <label class="switch"><input type="checkbox" aria-label="Suggest sharing" data-action="nudge" ${st.nudge ? 'checked' : ''} ${set.busy ? 'disabled' : ''}><span></span></label></div>
         </div>
+
+        ${storageCard()}
 
         <div class="card">
             <h2>Always hide these words</h2>
@@ -118,6 +121,8 @@ registerScreen({
     id: 'settings',
     nav: { label: 'Settings', icon: 'gear' },
     view: viewSettings,
+    // The storage card's sizes (storage.usage answers in about a tenth of a second).
+    enter: () => loadStorage({ quiet: true }),
     actions: {
         click: {
             'remove-word': (el) => saveWords(state.status.privacy.words.filter((w) => w !== el.dataset.word)),

@@ -821,7 +821,7 @@ function barHtml(sv) {
         <span class="sv-privacy small faint" title="What the privacy check did when the session was indexed">${icon('shield', 'sm')}${esc(hidden.length ? hidden.join(', ') : 'No keys, tokens or addresses found')}</span>
         <span class="sv-status small muted" aria-live="polite">${loadingWhat ? `<span class="spinner"></span>${esc(loadingWhat)}` : ''}</span>
         <span class="grow"></span>
-        <label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto"> of ${n(total)}</label>
+        <label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
         ${(sv.info.stats?.calls ?? 0) > 5 ? `<button class="btn sm ghost" data-action="sv-expand" aria-pressed="${sv.expanded}">${sv.expanded ? 'Fold tool calls' : 'Show all tool calls'}</button>` : ''}
     </div>`;
 }
@@ -1007,17 +1007,26 @@ registerScreen({
                 if (p) jumpTo(sv, p.cursor);
             },
         },
+        input: {
+            // What is typed in "Turn #" is kept: the bar is drawn again with every render of the window (an index run's
+            // progress twice a second, a part being read), and the field would come back empty.
+            'sv-goto': (el) => {
+                if (state.session) state.session.gotoText = el.value;
+            },
+        },
         keydown: {
             'sv-goto': (el, event) => {
                 const sv = state.session;
                 if (event.key === 'Escape') {
                     el.value = '';
+                    if (sv) sv.gotoText = '';
                     return sv && focusTurns(sv);
                 }
                 if (event.key !== 'Enter' || !sv) return;
                 const turn = Number(el.value.replace(/[\s,]/g, ''));
                 if (!Number.isInteger(turn) || turn < 1 || turn > sv.store.total) return toast(`There are turns 1 to ${n(sv.store.total)} in this session.`, 'bad');
                 el.value = '';
+                sv.gotoText = '';
                 focusTurns(sv);
                 jumpTo(sv, turn - 1);
             },

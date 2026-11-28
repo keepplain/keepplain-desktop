@@ -11,4 +11,5 @@ import './session.js';
 import './confirm.js';
 import './blame.js';
 import './limits.js';
+import './storage.js';
 import './settings.js';

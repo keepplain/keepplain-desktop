@@ -93,6 +93,14 @@ export const SERVE_METHODS = {
     'index.run': { timeoutMs: 15_000 },
     /** The person's decision: the agents keep the index up to date (and their KeepPlain tools search it). */
     'index.enable': { timeoutMs: 15_000 },
+
+    // Storage (screens/storage.js): the space KeepPlain takes on this computer, clearing its copies, the keeping time.
+    /** The bytes of each part (index, memory, snapshots, readers, other), with agents and projects: about 120 ms. */
+    'storage.usage': { timeoutMs: 15_000 },
+    /** The person's decision: clear parts of KeepPlain's copies. The index takes seconds (3.5 s for 480 MB) and is answered when done. */
+    'storage.clear': { timeoutMs: 5 * 60_000 },
+    /** How long the index keeps sessions, and what each choice takes out now; with {days}, the person's decision. */
+    'storage.keep': {},
 };
 const SERVE_TIMEOUT_MS = 30_000;
 const SERVE_PARAMS_MAX = 1_000_000;

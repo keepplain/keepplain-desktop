@@ -174,6 +174,7 @@ function render() {
     const scroll = root.querySelector('.main')?.scrollTop ?? 0;
     const listScroll = root.querySelector('.share-list')?.scrollTop ?? 0;
     const focused = document.activeElement;
+    const control = controlOf(focused);
     const keptScroll = keptScrolls();
     const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
     const html = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
@@ -195,12 +196,32 @@ function render() {
     if (active) {
         const el = document.getElementById(active);
         if (el && !el.disabled) {
-            el.focus();
+            // The scroll is put back above: the focus going back must not move it (a page drawn again with each step of
+            // an index run would otherwise jump to the focused control while the person scrolls away from it).
+            el.focus({ preventScroll: true });
             if (caret && el.setSelectionRange && caret[0] !== null) el.setSelectionRange(...caret);
         }
+    } else if (control && !focused.isConnected) {
+        // A control without an id (a sidebar button, a link of a line): the same one in the page drawn now.
+        const el = root.querySelectorAll(control.selector)[control.at];
+        if (el && !el.disabled) el.focus({ preventScroll: true });
     }
 }
 setRenderer(render);
+
+/**
+ * The focused control that has no id, as what finds it again in a page drawn anew: its tag with every data- attribute
+ * it has (its action, and the id, view or part that tell it from its likes: a row of a long list is found by its own
+ * data-id, never by its place), and which of the same it is. Without it, Tab through the sidebar or a page lost its
+ * place at every render (twice a second while the index is read). Not found again (a row no longer drawn): no focus.
+ */
+function controlOf(el) {
+    if (!el || el === document.body || el.id || !el.dataset?.action) return null;
+    const selector = el.tagName.toLowerCase() + Object.keys(el.dataset).map((k) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(el.dataset[k])}"]`).join('');
+    const at = [...document.querySelectorAll(selector)].indexOf(el);
+
+    return at < 0 ? null : { selector, at };
+}
 
 /* ---------- going between screens ---------- */
 
