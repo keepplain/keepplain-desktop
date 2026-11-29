@@ -771,22 +771,33 @@ const CHANGE_WORDS = new Set(['new', 'changed', 'deleted', 'moved']);
  * the block is the n-th turn of the block that changed it (the renderer draws one line per change, in order).
  */
 function blameButtons(sv, el, item) {
-    if (!sv.files || item.tail) return;
-    const here = new Map(sv.files.filter((f) => f.file).map((f) => [f.path, f]));
-    if (!here.size) return;
+    if (!sv.files) return;
+    const files = sv.files.filter((f) => f.file);
+    if (!files.length) return;
     const shown = (c) => (c.root ? `${c.root}/${c.path}` : c.path);
-    const turns = [];
-    for (let c = item.from; c < item.to; c++) if (sv.store.turns[c]?.change) turns.push({ cursor: c, change: sv.store.turns[c].change });
+    // The session's file a change is of: its path from the project's root, or (a subagent's, read from its call) a
+    // longer path that ends with it.
+    const fileOf = (c) => files.find((f) => f.path === c.path) ?? files.find((f) => shown(c).replace(/\\/g, '/').endsWith(`/${f.path}`)) ?? null;
+    // The changes of a conversation in order: the block's own turns, or a subagent's (its turns as read so far).
+    const changes = (turns) => turns.filter((t) => t?.change).map((t) => ({ cursor: t.cursor, change: t.change }));
+    const own = item.tail ? [] : changes(sv.store.turns.slice(item.from, item.to).map((t, k) => (t ? { ...t, cursor: item.from + k } : t)));
     const seen = new Map();
     for (const head of el.querySelectorAll('p.kt-row, details.kt-tool > summary')) {
-        if (head.closest('.kt-sa') || !CHANGE_WORDS.has(head.querySelector(':scope > .kt-tn')?.textContent)) continue;
+        if (!CHANGE_WORDS.has(head.querySelector(':scope > .kt-tn')?.textContent) || head.querySelector(':scope > .sv-blame')) continue;
+        // A change in a subagent's conversation: the n-th line of this file in its block is its n-th change of it
+        // (sessions.subagent's turns); Blame opens at that very edit (its id, the session's turn that started it, its turn).
+        const block = head.closest('details.kt-sa[id^="kt-s-"]');
+        const sub = block && sv.subs ? byAnchor(sv.subs, block.id)?.head : null;
+        if (block && !sub) continue;
         const path = head.querySelector(':scope > code')?.textContent ?? '';
-        const nth = seen.get(path) ?? 0;
-        seen.set(path, nth + 1);
-        const turn = turns.filter((t) => shown(t.change) === path)[nth];
-        const file = turn ? here.get(turn.change.path) : null;
-        if (!file || head.querySelector(':scope > .sv-blame')) continue;
-        head.insertAdjacentHTML('beforeend', `<button class="btn xs ghost sv-blame" type="button" data-action="sv-blame" data-path="${esc(turn.change.path)}" data-turn="${turn.cursor}" title="Blame ${esc(turn.change.path)}, this edit opened">${icon('blame', 'sm')}Blame</button>`);
+        const scope = `${block?.id ?? ''}|${path}`;
+        const nth = seen.get(scope) ?? 0;
+        seen.set(scope, nth + 1);
+        const turn = (sub ? changes(sub.turns) : own).filter((t) => shown(t.change) === path)[nth];
+        const file = turn ? fileOf(turn.change) : null;
+        if (!file) continue;
+        const at = sub ? ` data-turn="${cursorOf(sv.subs, sub) ?? ''}" data-sub="${esc(sub.id)}" data-sub-turn="${turn.cursor}"` : ` data-turn="${turn.cursor}"`;
+        head.insertAdjacentHTML('beforeend', `<button class="btn xs ghost sv-blame" type="button" data-action="sv-blame" data-path="${esc(file.path)}"${at} title="Blame ${esc(file.path)}, this edit opened">${icon('blame', 'sm')}Blame</button>`);
     }
 }
 
@@ -797,9 +808,12 @@ function blameFromSession(el, event) {
     const sv = state.session;
     const f = sv?.files?.find((x) => x.path === el.dataset.path);
     if (!f?.file) return toast('That file is not on this computer: its project’s folder is elsewhere.', 'bad');
-    const cursor = el.dataset.turn === undefined ? f.cursor : Number(el.dataset.turn);
+    const given = el.dataset.turn !== undefined && el.dataset.turn !== '';
+    const cursor = given ? Number(el.dataset.turn) : el.dataset.sub ? null : f.cursor;
     sv.filesOpen = false;
-    openBlame(f.file, { at: { session: sv.id, cursor, subagent: el.dataset.turn === undefined && !f.by_session ? (f.subagents?.[0]?.id ?? null) : null, loose: el.dataset.turn === undefined }, back: 'session' });
+    // A subagent's change: its id and its own turn say which edit (the session's turn is the call that started it).
+    const sub = el.dataset.sub ? { subagent: el.dataset.sub, subCursor: Number(el.dataset.subTurn) } : { subagent: el.dataset.turn === undefined && !f.by_session ? (f.subagents?.[0]?.id ?? null) : null };
+    openBlame(f.file, { at: { session: sv.id, cursor, ...sub, loose: el.dataset.turn === undefined }, back: 'session' });
 }
 
 /** The files the session changed (sessions.files), for "N files changed" and the Blame beside each change. */

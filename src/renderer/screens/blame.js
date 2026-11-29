@@ -47,7 +47,9 @@ const view = { el: null, groups: [], byLine: [], labels: new Map(), code: [], dr
 const picker = { recent: null, projects: null, files: new Map(), project: null, loading: false, active: 0, items: [], target: null, list: null, filesError: null };
 
 const isWhole = (p) => /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/.test(p);
-const same = (a, b) => String(a ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+/** A path as one string to compare: forward slashes, no slash at the end, one case. */
+const norm = (p) => String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const same = (a, b) => norm(a) === norm(b);
 const join = (root, path) => `${String(root).replace(/[\\/]+$/, '')}/${path}`;
 
 /* ---------- asking ---------- */
@@ -103,7 +105,11 @@ async function askEdits(seq, t0 = performance.now()) {
     }
     const with_ = withEdits(doc, r.result);
     b.doc = with_;
-    if (b.times) b.times.edits = Math.round(performance.now() - t0);
+    if (b.times) {
+        b.times.edits = Math.round(performance.now() - t0);
+        // For the developer's console and the checks, not the page: how long git blame took, and the index after it.
+        console.debug(`blame ${doc.file}: code ${b.times.file} ms, gutter ${b.times.edits} ms`);
+    }
     rebuild();
     // Opened at an edit (from a session, a search): its longest run of lines selected, its panel open.
     const g = b.at ? groupOfEdit(with_, view.groups, b.at) : null;
@@ -348,7 +354,8 @@ function paintContext() {
     if (g && g.from < nn && g.to > nn + 1) {
         const lb = labelFor(g);
         ctx.className = `ctx on ${lb.cls}`;
-        ctx.innerHTML = `${lb.mark}<span class="t">${g.again ? `<span class="again">same ${state.blame.mode === 'git' ? 'commit' : 'edit'} as line ${g.again}</span>` : lb.t}</span><span class="up">↑ ${g.from.toLocaleString('en-US')}</span>`;
+        // The run's own words (its request), even where its first line says "same edit as line N": that line is out of view.
+        ctx.innerHTML = `${lb.mark}<span class="t">${lb.t}</span><span class="up">↑ ${g.from.toLocaleString('en-US')}</span>`;
         ctx.dataset.g = g.i;
         ctx.title = `Lines ${g.from}–${g.to}: ${lb.title}`;
     } else ctx.className = 'ctx';
@@ -533,23 +540,56 @@ async function loadPicker({ fresh = false } = {}) {
     drawPicker();
 }
 
-/** The project the picker lists: the open file's, else the one agents changed a file of last, else the last active. */
-function projectNow() {
-    const ps = picker.projects ?? [];
-    const root = state.blame.doc?.root;
-    const mine = root ? ps.find((p) => same(p.root, root)) : null;
-    if (mine) return mine.key;
-    const latest = (picker.recent ?? []).find((r) => r.file && r.project?.key && ps.some((p) => p.key === r.project.key));
+/**
+ * The places the picker lists files of: the open file's own folder first (git's root of the file: a project of the
+ * index may be another checkout of the same repository, elsewhere on this computer: then this one is listed apart),
+ * then the index's projects on this computer. [{key, name, root, title}]
+ */
+function places() {
+    const ps = (picker.projects ?? []).map((p) => ({ key: p.key, name: p.name ?? p.root, root: p.root, title: p.root }));
+    const doc = state.blame.doc;
+    if (!doc?.root) return ps;
+    const same_ = ps.find((p) => same(p.root, doc.root));
+    if (same_) return [same_, ...ps.filter((p) => p !== same_)];
+    const of = ps.find((p) => p.key === doc.project);
+    const name = of?.name ?? String(doc.root).replace(/\\/g, '/').split('/').filter(Boolean).at(-1);
 
-    return latest?.project.key ?? ps[0]?.key ?? null;
+    return [{ key: `dir:${doc.root}`, name: of ? `${name} (this file’s folder)` : name, root: doc.root, title: doc.root }, ...ps];
 }
 
+/**
+ * The place the picker opens on: the open file's folder; else the project of the file opened here last; else the one
+ * agents changed a file of last; else the last active.
+ */
+function projectNow() {
+    const ps = places();
+    if (state.blame.doc?.root) return ps[0]?.key ?? null;
+    const under = (file) => ps.filter((p) => norm(file).startsWith(`${norm(p.root)}/`)).sort((a, b) => b.root.length - a.root.length)[0];
+    const last = state.blame.opened[0] ? under(state.blame.opened[0]) : null;
+    if (last) return last.key;
+    const latest = (picker.recent ?? []).map((r) => (r.file ? under(r.file) : null)).find(Boolean);
+
+    return latest?.key ?? ps[0]?.key ?? null;
+}
+
+/** A place's files (git ls-files of its folder), kept by its folder. */
 async function loadFiles(key) {
-    const p = (picker.projects ?? []).find((x) => x.key === key);
-    if (!p || picker.files.has(key)) return;
-    picker.files.set(key, { files: [], loading: true });
+    const p = places().find((x) => x.key === key);
+    if (!p || picker.files.has(norm(p.root))) return;
+    picker.files.set(norm(p.root), { files: [], loading: true });
     const r = await call('projectFiles', { root: p.root });
-    picker.files.set(key, { files: r?.ok ? r.result.files : [], more: r?.ok ? r.result.more : 0, error: r?.ok ? null : (r?.error ?? 'git did not answer') });
+    picker.files.set(norm(p.root), { files: r?.ok ? r.result.files : [], more: r?.ok ? r.result.more : 0, error: r?.ok ? null : (r?.error ?? 'git did not answer') });
+}
+
+/** The other places' files, for what is typed and not found in the place listed: asked once, a few at a time. */
+async function loadOthers() {
+    if (picker.othersAsked) return;
+    picker.othersAsked = true;
+    const rest = places().filter((p) => !picker.files.has(norm(p.root)));
+    for (let k = 0; k < rest.length; k += 4) {
+        await Promise.all(rest.slice(k, k + 4).map((p) => loadFiles(p.key)));
+        drawPicker();
+    }
 }
 
 /** The lists for what is typed now, drawn in the picker that has the keys (the palette, or the empty page's). */
@@ -557,17 +597,20 @@ function drawPicker() {
     const input = picker.target;
     const list = picker.list;
     if (!input || !list || !input.isConnected) return;
-    const p = (picker.projects ?? []).find((x) => x.key === picker.project);
-    const files = picker.files.get(picker.project);
+    const all = places();
+    const p = all.find((x) => x.key === picker.project);
+    const files = p ? picker.files.get(norm(p.root)) : null;
     const query = input.value;
-    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null });
+    if (query.trim().length >= 2) loadOthers();
+    const others = all.filter((x) => x !== p && !same(x.root, p?.root)).map((x) => ({ name: x.name, root: x.root, files: picker.files.get(norm(x.root))?.files ?? [] }));
+    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null, others });
     picker.items = sections.flatMap((s) => s.items);
     picker.active = Math.min(picker.active, Math.max(0, picker.items.length - 1));
     let i = 0;
     const loading = picker.loading || files?.loading;
     list.innerHTML = picker.items.length
         ? sections.map((s) => `<div class="pal-sec">${esc(s.title)}${s.hint ? `<span class="hint">· ${esc(s.hint)}</span>` : ''}</div>${s.items.map((x) => pickItemHtml(x, i++, picker.active, Date.now())).join('')}`).join('')
-        : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} matches “${esc(query)}”${(picker.projects ?? []).length > 1 ? ': another project can be picked beside the field' : ''}.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
+        : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} or of the other projects on this computer matches “${esc(query)}”.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
     if (files?.error) list.insertAdjacentHTML('beforeend', `<p class="pal-note">The project’s files could not be listed: ${esc(files.error)}</p>`);
     else if (files?.more) list.insertAdjacentHTML('beforeend', `<p class="pal-note">${files.more.toLocaleString('en-US')} more files are not listed: type more of the name.</p>`);
     input.setAttribute('aria-activedescendant', picker.items.length ? `bl-pal-${picker.active}` : '');
@@ -575,8 +618,8 @@ function drawPicker() {
     // The project's choice, where the picker has one.
     const choose = input.closest('.pal, .pick')?.querySelector('select.pal-project');
     if (choose) {
-        const ps = picker.projects ?? [];
-        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.name ?? x.root)}</option>`).join('') : '<option>No project here</option>';
+        const ps = all;
+        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.name)}</option>`).join('') : '<option>No project here</option>';
         if (choose.dataset.html !== html) {
             choose.innerHTML = html;
             choose.dataset.html = html;
@@ -716,7 +759,7 @@ function headHtml() {
     const unc = d ? d.lines.filter((l) => l.commit === UNCOMMITTED).length : 0;
     const back = b.back ? `<button class="back" type="button" data-action="bl-back">${icon('back', 'sm')}${b.back === 'session' ? 'Session' : 'Search'}</button>` : '';
     const sub = d
-        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span><span>blamed at <span class="mono">${esc(d.rev)}</span></span>${unc ? `<span class="badge warn">${plural(unc, 'line')} not committed</span>` : ''}${timesHtml()}`
+        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span><span>blamed at <span class="mono">${esc(d.rev)}</span></span>${unc ? `<span class="badge warn">${plural(unc, 'line')} not committed</span>` : ''}`
         : b.phase === 'loading' ? '<span class="spinner"></span><span>Reading the file’s history…</span>' : '';
     const actions = b.file
         ? `<button class="btn ghost icon" type="button" title="Blame again" aria-label="Blame again" data-action="bl-reload" ${b.phase === 'loading' ? 'disabled' : ''}>${icon('refresh', 'sm')}</button>
@@ -729,13 +772,6 @@ function headHtml() {
         <div class="head-actions">${actions}</div></header>`;
 }
 
-/** How long the two steps took, for the person curious and for the checks: "code 0.2 s · gutter 0.5 s". */
-function timesHtml() {
-    const t = state.blame.times;
-    if (!t?.file) return '';
-
-    return `<span class="faint small bl-times" title="How long git blame took, and the index after it">code ${(t.file / 1000).toFixed(1)} s${t.edits ? ` · gutter ${(t.edits / 1000).toFixed(1)} s` : ''}</span>`;
-}
 
 /** What is above the code: why the gutter cannot say more (no index), that the edit opened at is not in the file now. */
 function notesHtml() {
@@ -749,6 +785,10 @@ function notesHtml() {
         } else out += alertHtml('bad', `The sessions behind these lines could not be looked up: ${e.text}`);
     }
     const d = b.doc;
+    // The index turned off (by the person, after it was built): it answers as it was then, not with what came since.
+    if (d?.lineEdits && state.local?.status?.enabled === false) {
+        out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>Your sessions’ index is turned off.</strong> <span class="muted">The gutter shows what it held when it was turned off: edits made since are not in it.</span></div><button class="btn sm" data-action="bl-index">Turn it on</button></div>`;
+    }
     if (d?.lineEdits && b.mode === 'sessions') {
         const edits = d.lineEdits.filter((l) => l.edit).length;
         const gone = d.lineEdits.filter((l) => l.none === 'session_gone').length;

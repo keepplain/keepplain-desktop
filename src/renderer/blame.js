@@ -488,7 +488,7 @@ function limitsOf(e, matches) {
     if (e.unconfirmed) out.push('The tool’s answer did not say it applied: as asked, not confirmed.');
     if (e.basis === 'call') out.push('Read from the call, as asked: no line numbers, and not what the tool did.');
     if (matches.has('past_cut')) out.push('The lines you picked are past the part of the diff kept: likely this edit’s, not checked.');
-    if (matches.has('repeated')) out.push('This edit wrote the same text at several places alike: the line you picked is one of them.');
+    if (matches.has('repeated')) out.push('This edit wrote the same text at several places alike: the line you picked is one of them, and which one the diff does not say, so it is not marked.');
 
     return out;
 }
@@ -503,21 +503,26 @@ function whyEdit(doc, picked, sel) {
     const who = e.subagent ? `Subagent · ${e.subagent.name || 'unnamed'}` : agentName(e.agent);
     const matches = new Set(picked.map((p) => p.owner.match));
     const wrote = e.lines > picked.length ? ` · this edit wrote ${n(e.lines)} lines here` : '';
-    // The hunks that hold the lines picked (each line names its hunk), first; the selected lines marked in each.
-    const byHunk = new Map();
+    // The hunks that hold the lines picked (each line names its hunk), first; the picked lines marked in each where the
+    // diff says which they are: a line the edit wrote at several places alike (repeated) is one of them, not marked as
+    // one; a line past the part of the diff kept (past_cut) is in none.
+    const marked = new Map();
     for (const p of picked) {
         const k = Number.isInteger(p.owner.hunk) ? p.owner.hunk : null;
-        if (k === null) continue;
-        byHunk.set(k, [...(byHunk.get(k) ?? []), p.line.text]);
+        if (k === null || p.owner.match === 'repeated' || p.owner.match === 'past_cut') continue;
+        marked.set(k, [...(marked.get(k) ?? []), p.line.text]);
     }
-    const marksOf = (h) => {
-        const k = e.hunks.indexOf(h);
-        return hunkMarks(h, byHunk.get(k) ?? (byHunk.size ? [] : picked.map((p) => p.line.text)));
-    };
-    const holds = e.hunks.filter((h, k) => byHunk.has(k) && h.lines);
+    const holding = new Set(picked.map((p) => p.owner.hunk).filter(Number.isInteger));
+    const marksOf = (h) => hunkMarks(h, marked.get(e.hunks.indexOf(h)) ?? []);
+    const holds = e.hunks.filter((h, k) => holding.has(k) && h.lines);
     const shown = holds.length ? holds : e.hunks.filter((h) => h.lines).slice(0, 1);
     const rest = e.hunks.filter((h) => !shown.includes(h));
     const limits = limitsOf(e, matches);
+    // Where the picked lines are, against the part shown: its numbers are the file's as it was after the edit.
+    const markCount = shown.reduce((s, h) => s + marksOf(h).size, 0);
+    const unmarked = picked.length - markCount;
+    const where = `The diff’s numbers are the file’s lines after turn ${n(turn)}${e.subagent ? ` (the subagent’s turn ${n(e.subagent.cursor + 1)})` : ''}; the ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.`
+        + (markCount && !unmarked ? ' Marked: where the diff holds them.' : markCount ? ` Marked: ${n(markCount)} of them, where the diff holds them; the other ${n(unmarked)} ${unmarked === 1 ? 'is' : 'are'} not marked (below).` : ' None of them is marked: the diff shown does not say which of its lines they are (below).');
     const found = (FOUND[e.found_by] ?? FOUND.path)(doc.commits[sha]?.short ?? '');
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}${wrote}</p></div>
@@ -527,7 +532,7 @@ function whyEdit(doc, picked, sel) {
         <div class="chg"><div class="chg-head"><span class="p" title="${esc(e.path)}">${esc(e.path)}</span>${nums(e.additions, e.deletions)}</div>
             ${shown.map((h) => hunkHtml(h, marksOf(h))).join('')}
             ${rest.length ? `<details class="more-hunks"><summary>${rest.length} more ${rest.length === 1 ? 'part' : 'parts'} of this edit</summary>${rest.map((h) => hunkHtml(h, marksOf(h))).join('')}</details>` : ''}
-            <div class="chg-foot">Before → after, at turn ${n(turn)}${e.subagent ? ` (the subagent’s turn ${n(e.subagent.cursor + 1)})` : ''}. The lines you picked are marked.${limits.map((l) => `<span class="limit">${esc(l)}</span>`).join('')}</div></div>
+            <div class="chg-foot">${esc(where)}${limits.map((l) => `<span class="limit">${esc(l)}</span>`).join('')}</div></div>
         <button class="btn primary open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}">${e.subagent ? 'Open the subagent at this edit' : 'Open the session at this turn'} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         ${commitHtml(doc, sha)}
         <details class="how"><summary>How KeepPlain knows</summary><p>${esc(found)} Of the session’s edits to this file, this is the last one that wrote these lines as they are.</p>${[...matches].map((m) => `<p>${esc(MATCH[m] ?? '')}</p>`).join('')}</details>`;
@@ -637,7 +642,8 @@ export function groupOfEdit(doc, groups, at) {
     };
     const mine = Object.values(doc.edits).filter((e) => e.session === at.session);
     // That very edit: its turn (a subagent's edits are at the turn that started it, told apart by its id).
-    const exact = longest(mine.filter((e) => (at.subagent ? e.subagent?.id === at.subagent : true) && (at.cursor === null || at.cursor === undefined || e.cursor === at.cursor)));
+    const given = (v) => v !== null && v !== undefined;
+    const exact = longest(mine.filter((e) => (at.subagent ? e.subagent?.id === at.subagent : true) && (!given(at.cursor) || e.cursor === at.cursor) && (!given(at.subCursor) || e.subagent?.cursor === at.subCursor)));
     if (exact || !at.loose) return exact;
     // loose (a session's file, not one edit): the session's latest edit that still wrote lines of the file as they are.
     for (const e of [...mine].sort((a, b) => String(b.at).localeCompare(String(a.at)))) {
@@ -709,8 +715,7 @@ function lettersFrom(q, s, t, from) {
  * whole paths; files: the project's paths from its root (projectFiles); root: the project's folder.
  * → [{title, hint, items: [{path (as shown), file (whole path or null), idx, recent?}]}]
  */
-export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, limit = 50 }) {
-    const join = (p) => (root ? `${String(root).replace(/[\\/]+$/, '')}/${p}` : null);
+export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, others = [], limit = 50 }) {
     const byFile = new Map(recent.filter((r) => r.file).map((r) => [String(r.file).replace(/\\/g, '/').toLowerCase(), r]));
     const same = (f) => String(f ?? '').replace(/\\/g, '/').toLowerCase();
     if (!String(query).trim()) {
@@ -722,23 +727,33 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
             ...(mine.length ? [{ title: 'Opened in Blame', hint: '', items: mine }] : []),
         ];
     }
-    const pool = new Map();
-    for (const p of files) pool.set(p, { path: p, file: join(p) });
-    // The files agents changed lately, of any project: found by name whatever project the picker lists.
-    for (const r of recent) {
-        if (!r.file || [...pool.values()].some((x) => same(x.file) === same(r.file))) continue;
-        pool.set(`${r.project?.key ?? ''}:${r.path}`, { path: same(r.file).startsWith(`${same(root ?? '\0')}/`) ? r.path : `${r.project?.name ?? '…'}/${r.path}`, file: r.file });
-    }
-    const found = [];
-    for (const x of pool.values()) {
-        const m = fuzzy(query, x.path);
-        if (!m) continue;
-        const r = byFile.get(same(x.file)) ?? null;
-        found.push({ ...x, idx: m.idx, recent: r, score: m.score + (r ? 4 : 0) });
-    }
-    found.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
+    // A project's files that fit, best first (those agents changed lately a little before).
+    const fit = (paths, base) => {
+        const at = (p) => (base ? `${String(base).replace(/[\\/]+$/, '')}/${p}` : null);
+        const found = [];
+        for (const p of new Set(paths)) {
+            const m = fuzzy(query, p);
+            if (!m) continue;
+            const file = at(p);
+            const r = byFile.get(same(file)) ?? null;
+            found.push({ path: p, file, idx: m.idx, recent: r, score: m.score + (r ? 4 : 0) });
+        }
+        return found.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
+    };
+    const inRoot = recent.filter((r) => r.file && same(r.file).startsWith(`${same(root ?? '\0')}/`)).map((r) => r.path);
+    const found = fit([...files, ...inRoot], root);
+    // What fits in the other projects of this computer: a group each, the best first, a few files of each.
+    const elsewhere = others
+        .map((o) => ({ o, found: fit(o.files ?? [], o.root) }))
+        .filter((x) => x.found.length)
+        .sort((a, b) => b.found[0].score - a.found[0].score)
+        .slice(0, 6)
+        .map(({ o, found: f }) => ({ title: o.name ?? o.root, hint: `${n(f.length)} ${f.length === 1 ? 'file' : 'files'} · another project`, items: f.slice(0, 5), other: true }));
 
-    return [{ title: `${n(found.length)} ${found.length === 1 ? 'file' : 'files'}`, hint: 'files agents changed lately come first', items: found.slice(0, limit) }];
+    return [
+        ...(found.length || !elsewhere.length ? [{ title: `${n(found.length)} ${found.length === 1 ? 'file' : 'files'}`, hint: 'files agents changed lately come first', items: found.slice(0, limit) }] : []),
+        ...elsewhere,
+    ];
 }
 
 /** A whole path as the picker shows it: from the project's folder when it is inside it. */

@@ -101,7 +101,12 @@ test('the panel of an edit: the request with its prompt’s number, what the age
     assert.match(html, /Open the session at this turn/);
     assert.match(text(html), /aaaaaaa Retries &lt;safe&gt;/);
     // A repeated line says so; another session's message is that session's ask; "then"; a subagent's turn and basis.
-    assert.match(text(whyHtml(d, { from: 4, to: 4 })), /several places alike/);
+    // A line written at several places alike: where it is now said, no line of the diff marked as it.
+    const repeated = whyHtml(d, { from: 4, to: 4 });
+    assert.match(text(repeated), /several places alike/);
+    assert.match(text(repeated), /the line you picked is line 4 now\. None of them is marked/);
+    assert.doesNotMatch(repeated, / here"/);
+    assert.match(text(html), /the lines you picked are lines 2–3 now\. Marked: where the diff holds them\./);
     const sub = text(whyHtml(d, { from: 11, to: 11 }));
     assert.match(sub, /Memory plan review asked · message 2/);
     assert.match(sub, /Open the subagent at this edit/);
@@ -137,6 +142,9 @@ test('opened at an edit: its longest run; a session’s file at its latest edit 
     const groups = groupsOf(d);
     assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 13 }).from, 1);
     assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 40, subagent: 'ag1' }).from, 11);
+    // From a change line in a subagent's block: its own turn says which of its edits.
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 40, subagent: 'ag1', subCursor: 7 }).from, 11);
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 40, subagent: 'ag1', subCursor: 8 }), null);
     assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 999 }), null, 'an edit that left no line: none');
     assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 999, loose: true }).from, 21, 'loose: the latest edit with lines');
     assert.equal(groupOfEdit(d, groups, { session: 's9', cursor: 13, loose: true }), null);
@@ -155,6 +163,10 @@ test('the file picker: the name before its folders, the whole name before a long
     assert.deepEqual(found('scrblame'), ['src/renderer/screens/blame.js'], 'parts’ starts');
     assert.equal(fuzzy('slimmer', 'resources/views/partials/navbar/menu-item-dropdown-user-menu.blade.php'), null);
     assert.equal(pickSections({ query: 'slim', files, root: 'F:/shop' })[0].items[0].file, 'F:/shop/app/Services/Import/SessionSlimmer.php');
+    // Not in the project listed: the other projects of this computer that have it, a group each by its name.
+    const elsewhere = pickSections({ query: 'checkout', files, root: 'F:/shop', others: [{ name: 'api', root: 'E:/api', files: ['src/orders/checkout.ts', 'README.md'] }, { name: 'docs', root: 'E:/docs', files: ['index.md'] }] });
+    assert.deepEqual(elsewhere.map((s) => s.title), ['api']);
+    assert.deepEqual(elsewhere[0].items.map((x) => x.file), ['E:/api/src/orders/checkout.ts']);
 });
 
 test('the file picker with nothing typed: the files agents changed lately, then those opened here, each once; one not on this computer said so', () => {
