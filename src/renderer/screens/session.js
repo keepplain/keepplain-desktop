@@ -835,7 +835,7 @@ function filesHtml(sv) {
     const rows = sv.files === undefined || sv.files === null
         ? '<div class="fp"><span class="spinner"></span><span class="muted small">Listing the files…</span></div>'
         : sv.files.length
-            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${f.file ? `<button class="btn xs blame-btn" type="button" data-action="sv-blame" data-path="${esc(f.path)}" title="Blame ${esc(f.path)}, this session’s last edit of it opened">${icon('blame', 'sm')}Blame</button>` : '<span class="away">not on this computer</span>'}</div>`).join('')
+            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${f.by_command ? '<span class="badge" title="The git snapshots saw the agent change it by a command: no edit of its shows it">by a command</span>' : ''}<span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${f.file ? `<button class="btn xs blame-btn" type="button" data-action="sv-blame" data-path="${esc(f.path)}" title="Blame ${esc(f.path)}, this session’s last edit of it opened">${icon('blame', 'sm')}Blame</button>` : '<span class="away">not on this computer</span>'}</div>`).join('')
             : `<p class="small muted">${esc(sv.filesError ?? 'The index lists no file this session changed.')}</p>`;
 
     return `<div class="sv-files-pop" role="dialog" aria-label="Files this session changed"><p class="eyebrow">Files this session changed</p>${rows}</div>`;

@@ -790,16 +790,17 @@ function notesHtml() {
         out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>Your sessions’ index is turned off.</strong> <span class="muted">The gutter shows what it held when it was turned off: edits made since are not in it.</span></div><button class="btn sm" data-action="bl-index">Turn it on</button></div>`;
     }
     if (d?.lineEdits && b.mode === 'sessions') {
-        const edits = d.lineEdits.filter((l) => l.edit).length;
+        const edits = d.lineEdits.filter((l) => l.edit || l.hand).length;
         const gone = d.lineEdits.filter((l) => l.none === 'session_gone').length;
+        const unread = d.lineEdits.filter((l) => l.none === 'not_indexed_yet').length;
         const before = d.lineEdits.filter((l) => l.none === 'before_index').length;
+        // An index run going on (the program's indexing): the sessions it has not read are missing from this answer.
+        if (d.indexing) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>Your sessions are being indexed.</strong> <span class="muted">Sessions not read yet are missing from this answer${unread ? `: ${plural(unread, 'line')} ${unread === 1 ? 'names one' : 'name them'}` : ''}. Blame again once it is done.</span></div><button class="btn sm" data-action="bl-reload">Blame again</button></div>`;
+        else if (unread) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(unread, 'line')}: ${unread === 1 ? 'its commit names a session' : 'their commits name sessions'} on this computer the index has not read yet.</strong> <span class="muted">The next index run reads ${unread === 1 ? 'it' : 'them'}.</span></div><button class="btn sm" data-action="ix-run">Index now</button></div>`;
         if (!edits && d.lines.length) {
             out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>No agent edit wrote any line of this file</strong> <span class="muted">that this computer’s index holds.${before ? ` ${plural(before, 'line')} ${before === 1 ? 'is' : 'are'} older than the index (it holds this project’s sessions since ${new Date(d.keptSince).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}).` : ''} The gutter shows who committed each line.</span></div></div>`;
         }
-        // While the index is read, a session the commits name may be one it has not come to yet.
-        const going = indexState(state.local?.status) === 'going';
-        if (gone && going) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not in the index yet.</strong> <span class="muted">Your sessions are being indexed: Blame again once it is done.</span></div><button class="btn sm" data-action="bl-reload">Blame again</button></div>`;
-        else if (gone) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not on this computer.</strong> <span class="muted">They ran elsewhere, or are past the time sessions are kept here. Sessions sent to keepplain.com are still there.</span></div><button class="btn sm" data-action="go" data-view="storage">Keeping time in Storage</button></div>`;
+        if (gone) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not on this computer.</strong> <span class="muted">They ran elsewhere, or are past the time sessions are kept here. Sessions sent to keepplain.com are still there.</span></div><button class="btn sm" data-action="go" data-view="storage">Keeping time in Storage</button></div>`;
     }
     if (b.at && b.atFound === false) out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow">${b.at.loose ? 'No edit of this session wrote a line the file has now' : 'That edit wrote no line the file has now'}: later edits changed or removed what it wrote. The gutter shows what wrote each line as it is.</div></div>`;
     else if (b.at && b.atOther) out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow">The session’s last edit of this file left no line as it wrote it: shown is its latest edit that did.</div></div>`;
@@ -981,6 +982,8 @@ registerScreen({
                 if (g) focusGroup(g.i, { open: true });
             },
             // The edit's turn, the change shown (its call opened in a folded run; a subagent's in its block).
+            // The session that sent a request (another session's message): its own page.
+            'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame' }),
             'bl-open-session': (el) => {
                 const e = state.blame.doc?.edits?.[el.dataset.key];
                 if (!e) return;

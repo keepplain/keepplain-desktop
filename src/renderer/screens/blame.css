@@ -30,6 +30,15 @@
     color: var(--warn);
     border-color: var(--warn-line);
 }
+/* The person at this computer ("You · by hand"): the mockup's dark circle. */
+.am.you {
+    border-radius: 50%;
+    background: var(--fg);
+    color: var(--bg);
+    border-color: var(--fg);
+    font-family: var(--sans);
+    font-size: 8.5px;
+}
 .am.gone {
     border-style: dashed;
     color: var(--muted);

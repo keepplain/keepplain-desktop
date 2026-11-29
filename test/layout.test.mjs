@@ -136,6 +136,8 @@ test('Blame’s text is readable (4.5:1) on everything it stands on, in both the
         'doc-ok': ['raised', 'added', 'sunken'],
         danger: ['raised', 'removed', 'sunken'],
         ag: ['raised'],
+        // The person's mark ("you"): the page's colour on the text's.
+        bg: ['fg'],
         'tok-k': ['surface', 'selected'], 'tok-s': ['surface', 'selected'], 'tok-c': ['surface', 'selected'], 'tok-n': ['surface', 'selected'], 'tok-f': ['surface', 'selected'],
     };
     const used = new Set([...blame.matchAll(/(?<![-\w])color:\s*var\(--([\w-]+)/g)].map((m) => m[1]));
@@ -148,7 +150,7 @@ test('Blame’s text is readable (4.5:1) on everything it stands on, in both the
         const surface = v('surface');
         const raised = v('raised');
         const under = {
-            bg: [v('bg')], surface: [surface], raised: [raised], sunken: [v('sunken')], soft: [v('accent-soft')], warnSoft: [v('warn-soft')],
+            bg: [v('bg')], fg: [v('fg')], surface: [surface], raised: [raised], sunken: [v('sunken')], soft: [v('accent-soft')], warnSoft: [v('warn-soft')],
             gutter: AGENTS.flatMap((a) => [mix(v(`ag-${a}`), 0.06, surface), mix(v(`ag-${a}`), 0.15, surface)]),
             edited: AGENTS.map((a) => mix(v(`ag-${a}`), 0.05, surface)),
             selected: [mix(v('accent'), selectedTint, surface)],
