@@ -44,3 +44,22 @@ export function usageAnswer(method, params, { read, write, now = () => new Date(
 
     return answerOf('usage', USAGE_ANSWERS, read, write, now)(method, params);
 }
+
+/** How many files Blame keeps as "Opened in Blame". */
+export const BLAME_OPENED_MAX = 20;
+const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/;
+
+/**
+ * The files the person opened in Blame, the last first, kept across the app's runs (settings.json, blameOpened):
+ *   blameOpened('blameOpened', {}, store)                → [path]
+ *   blameOpened('setBlameOpened', {files: [path]}, store) → [path] as kept: whole paths of this computer only, each
+ *                                                          once, at most BLAME_OPENED_MAX
+ */
+export function blameOpened(method, params, { read, write }) {
+    if (method === 'blameOpened') return (read().blameOpened ?? []).filter((f) => typeof f === 'string' && ABSOLUTE.test(f));
+    if (method !== 'setBlameOpened' || !Array.isArray(params?.files)) return null;
+    const files = [...new Set(params.files.filter((f) => typeof f === 'string' && f.length <= 1000 && ABSOLUTE.test(f)))].slice(0, BLAME_OPENED_MAX);
+    write({ blameOpened: files });
+
+    return files;
+}

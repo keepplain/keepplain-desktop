@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApi, PREVIEW_TTL_MS } from '../src/main/api.mjs';
+import { BLAME_OPENED_MAX, blameOpened } from '../src/main/prefs.mjs';
 
 const ID = 'a1b2c3d4-0000-4000-8000-000000000001';
 
@@ -139,26 +140,34 @@ test('disconnect keeps the sign-in when an agent could not be disconnected', asy
     assert.deepEqual(calls, ['disable --yes']);
 });
 
-test('blame takes a file of this computer by its whole path, and lines only as numbers', async () => {
-    const { api, calls } = stand();
-    await api.blame({ file: 'C:\\work\\shop\\src\\webhook.ts' });
-    await api.blame({ file: '/home/olga/shop/webhook.ts', from: 10, to: 40 });
-    assert.deepEqual(calls.map((c) => [c.args.join(' '), c.cwd]), [
-        ['blame C:\\work\\shop\\src\\webhook.ts', 'C:\\work\\shop\\src\\'],
-        ['blame /home/olga/shop/webhook.ts -L 10,40', '/home/olga/shop/'],
-    ]);
+test('Blame asks keepplain serve in two steps, not the command line; a project’s files are git’s list of its folder, read only', async () => {
+    const asked = [];
+    const gits = [];
+    const api = createApi({
+        run: async () => assert.fail('Blame runs no keepplain command'),
+        serve: async (method, params) => (asked.push([method, params]), {}),
+        git: async (args, options) => (gits.push([args, options.cwd]), { ok: true, stdout: 'src/a.ts\0docs/b.md\0' }),
+    });
+    assert.equal(api.blame, undefined, 'the old way (keepplain blame) is gone');
+    for (const method of ['blame.file', 'blame.edits', 'changes.recent', 'sessions.files']) assert.equal((await api.serve({ method, params: {} })).ok, true, method);
+    assert.deepEqual(asked.map((a) => a[0]), ['blame.file', 'blame.edits', 'changes.recent', 'sessions.files']);
 
-    for (const bad of [
-        { file: 'src/webhook.ts' },
-        { file: '--site=https://evil.example' },
-        { file: 42 },
-        { file: '/x.ts', from: 5 },
-        { file: '/x.ts', from: 9, to: 3 },
-        { file: '/x.ts', from: '1,9 --rev=x', to: 9 },
-    ]) {
-        assert.equal((await api.blame(bad)).ok, false, JSON.stringify(bad));
-    }
-    assert.equal(calls.length, 2);
+    const r = await api.projectFiles({ root: 'F:\\work\\shop' });
+    assert.deepEqual(r.result, { files: ['src/a.ts', 'docs/b.md'], more: 0 });
+    assert.deepEqual(gits, [[['-c', 'core.quotepath=off', 'ls-files', '-z'], 'F:\\work\\shop']]);
+    for (const bad of [{ root: 'shop' }, { root: '--git-dir=/x' }, { root: 42 }, {}]) assert.equal((await api.projectFiles(bad)).ok, false, JSON.stringify(bad));
+    assert.equal(gits.length, 1, 'nothing but a whole path reaches git');
+});
+
+test('the files opened in Blame are kept across runs: whole paths of this computer, each once, at most 20', () => {
+    let kept = {};
+    const store = { read: () => kept, write: (patch) => (kept = { ...kept, ...patch }) };
+    const files = ['F:\\shop\\a.ts', 'F:\\shop\\a.ts', 'relative/b.ts', '/home/olga/c.ts', ...Array.from({ length: 30 }, (_, i) => `/x/${i}.ts`)];
+    const saved = blameOpened('setBlameOpened', { files }, store);
+    assert.deepEqual(saved.slice(0, 3), ['F:\\shop\\a.ts', '/home/olga/c.ts', '/x/0.ts']);
+    assert.equal(saved.length, BLAME_OPENED_MAX);
+    assert.deepEqual(blameOpened('blameOpened', {}, store), saved);
+    assert.equal(blameOpened('setBlameOpened', { files: 'F:\\x' }, store), null);
 });
 
 test('serve: only the methods the app lists reach keepplain serve, with plain JSON params and their own time', async () => {

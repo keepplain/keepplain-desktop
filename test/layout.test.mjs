@@ -99,6 +99,73 @@ test('a subagent’s colours are the app’s in both themes, its text readable (
     }
 });
 
+test('Blame’s text is readable (4.5:1) on everything it stands on, in both themes', () => {
+    // Its gutter is tinted with each agent's colour (6%, 15% under the pointer or selected), the selected lines with the
+    // accent's (13%), the diff's lines with the added and removed colours; the picker's chosen row is the accent's soft.
+    const style = css[join(RENDERER, 'style.css')];
+    const blame = css[join(RENDERER, 'screens', 'blame.css')];
+    // The dark theme's blocks (each @media of the dark scheme, whole) and the rest: a colour the dark theme does not set
+    // again is the light one.
+    const dark = [];
+    let light = style;
+    for (let at = light.indexOf('@media (prefers-color-scheme: dark)'); at >= 0; at = light.indexOf('@media (prefers-color-scheme: dark)')) {
+        let depth = 0;
+        let end = light.indexOf('{', at);
+        do {
+            if (light[end] === '{') depth++;
+            if (light[end] === '}') depth--;
+            end++;
+        } while (depth > 0);
+        dark.push(light.slice(at, end));
+        light = light.slice(0, at) + light.slice(end);
+    }
+    const themes = { light, dark: `${dark.join('\n')}\n${light}` };
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const mix = (a, p, b) => a.map((v, i) => v * p + b[i] * (1 - p));
+    const lum = (c) => c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const AGENTS = ['claude-code', 'codex', 'cursor', 'pi', 'antigravity', 'other'];
+    // Each colour of text the screen's rules give, and what it stands on.
+    const ON = {
+        fg: ['bg', 'surface', 'raised', 'sunken', 'gutter', 'selected', 'added', 'removed', 'soft', 'warnSoft'],
+        muted: ['bg', 'surface', 'raised', 'sunken', 'gutter', 'selected', 'added', 'removed', 'soft', 'warnSoft'],
+        // A line's number: on the code, the lines of the edit selected (5% of its agent's colour), the selection.
+        faint: ['bg', 'surface', 'raised', 'edited', 'selected', 'added', 'removed', 'soft'],
+        warn: ['surface', 'raised', 'gutter', 'warnSoft'],
+        'accent-text': ['surface', 'raised', 'selected', 'soft'],
+        'doc-ok': ['raised', 'added', 'sunken'],
+        danger: ['raised', 'removed', 'sunken'],
+        ag: ['raised'],
+        'tok-k': ['surface', 'selected'], 'tok-s': ['surface', 'selected'], 'tok-c': ['surface', 'selected'], 'tok-n': ['surface', 'selected'], 'tok-f': ['surface', 'selected'],
+    };
+    const used = new Set([...blame.matchAll(/(?<![-\w])color:\s*var\(--([\w-]+)/g)].map((m) => m[1]));
+    // The selected lines' tint, as the screen sets it.
+    const selectedTint = Number(rule(blame, '.bl-page .r.sel .c').match(/var\(--accent\)\s*(\d+)%/)?.[1] ?? assert.fail('the selection’s tint')) / 100;
+    for (const name of used) assert.ok(ON[name], `--${name}, a colour of Blame's text, is measured`);
+    const bad = [];
+    for (const [name, text] of Object.entries(themes)) {
+        const v = (n) => hex(text.match(new RegExp(`--${n}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1] ?? assert.fail(`--${n} in the ${name} theme`));
+        const surface = v('surface');
+        const raised = v('raised');
+        const under = {
+            bg: [v('bg')], surface: [surface], raised: [raised], sunken: [v('sunken')], soft: [v('accent-soft')], warnSoft: [v('warn-soft')],
+            gutter: AGENTS.flatMap((a) => [mix(v(`ag-${a}`), 0.06, surface), mix(v(`ag-${a}`), 0.15, surface)]),
+            edited: AGENTS.map((a) => mix(v(`ag-${a}`), 0.05, surface)),
+            selected: [mix(v('accent'), selectedTint, surface)],
+            added: [mix(v('ok'), 0.12, raised)],
+            removed: [mix(v('danger'), 0.1, raised)],
+        };
+        for (const [fg, where] of Object.entries(ON)) {
+            const colours = fg === 'ag' ? AGENTS.map((a) => v(`ag-${a}`)) : [v(fg)];
+            for (const w of where) {
+                const worst = Math.min(...colours.flatMap((c) => under[w].map((b) => ratio(c, b))));
+                if (worst < 4.5) bad.push(`${name}: --${fg} on ${w} ${worst.toFixed(2)}:1`);
+            }
+        }
+    }
+    assert.deepEqual(bad, []);
+});
+
 test('no grid of columns that fit keeps a column wider than the window', () => {
     for (const [file, text] of Object.entries(css)) {
         for (const m of text.matchAll(/repeat\(\s*auto-(?:fit|fill)\s*,\s*minmax\((min\([^)]*\)|[^,]+),/g)) {

@@ -1,100 +1,166 @@
-// The Blame screen's code and panel (src/renderer/blame.js), from what `keepplain blame --json` gives.
+// The Blame screen's parts that need no window (src/renderer/blame.js), from what `keepplain serve` gives in its two
+// steps (blame.file, blame.edits: the plugin's scripts/local/serve.mjs, "Blame"): the runs the gutter labels, the "why"
+// panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentClass, codeHtml, highlight, panelHtml, sessionsHtml, summaryHtml } from '../src/renderer/blame.js';
+import { UNCOMMITTED, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, whyHtml, withEdits } from '../src/renderer/blame.js';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
-const C = 'c'.repeat(40);
-const NONE = '0'.repeat(40);
+const text = (s) => s.replace(/<[^>]+>/g, '');
+const NOW = Date.parse('2026-11-29T12:00:00Z');
 
-const data = {
-    file: 'src/billing/webhook.ts', rev: 'HEAD', status: 'ok',
-    lines: [
-        { n: 1, commit: A, text: "import { verify } from './signature';" },
-        { n: 2, commit: A, text: 'const TOLERANCE = 300; // seconds' },
-        { n: 3, commit: B, text: 'const x = "<script>alert(1)</script>";' },
-        { n: 4, commit: C, text: 'export {};' },
-        { n: 5, commit: NONE, text: '' },
-    ],
-    commits: {
-        [A]: { short: 'aaaaaaa', subject: 'Harden the webhook', author: 'Olga', author_time: '2026-10-12T10:00:00Z', committed_at: '2026-10-12T10:00:00Z',
-            sessions: [{ id: 's1', agent: 'claude-code', title: 'Harden <the> webhook', url: 'https://keepplain.com/b/harden?turn=4', own: true, found_by: 'commit' }],
-            closed: [], none: null, local: null, shown: { agent: 'claude-code', mark: '●', text: 'Claude Code · Harden <the> webhook', more: 0 } },
-        [B]: { short: 'bbbbbbb', subject: 'Mark paid', author: 'Maya', author_time: '2026-10-13T10:00:00Z', sessions: [],
-            closed: [{ agent: 'codex', author: 'maya', team: 'acme', url: 'https://keepplain.com/b/paid', found_by: 'commit' }], none: null, local: null,
-            shown: { agent: 'codex', mark: '●', text: 'Codex · maya, private', more: 0 } },
-        [C]: { short: 'ccccccc', subject: 'Export', author: 'Olga', author_time: '2026-10-01T10:00:00Z', sessions: [], closed: [], none: 'not_found', local: null,
-            shown: { agent: null, mark: ' ', text: 'no session found', more: 0 } },
-        [NONE]: { short: '0000000', subject: null, author: 'Not Committed Yet', sessions: [], closed: [], none: 'uncommitted', local: null,
-            shown: { agent: null, mark: ' ', text: 'not committed yet', more: 0 } },
-    },
-    summary: [{ kind: 'claude-code', lines: 2 }, { kind: 'codex', lines: 1 }, { kind: 'none', lines: 1 }, { kind: 'uncommitted', lines: 1 }],
-    sessions: [{ key: 's1', agent: 'claude-code', title: 'Harden <the> webhook', url: 'https://keepplain.com/b/harden?turn=4', lines: 2, closed: false, local: false }],
-};
+/** A file of 30 lines: an edit of a session (lines 1–4, and again 9–10 after a person's lines), a subagent's (line 11),
+ *  lines past an edit's diff kept (12–13), a person's commit (14–20), lines not committed by an edit (21–22) and by none
+ *  (23), lines older than the index (24–30). */
+function doc() {
+    const lines = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, commit: i < 13 ? A : i < 20 ? B : i < 23 ? UNCOMMITTED : B, text: `line ${i + 1}` }));
+    lines[1].text = '    if (retry) {';
+    lines[2].text = '        key = order.key;';
+    const file = fileDoc({ ticket: 't1', file: 'src/pay.ts', root: 'F:/shop', rev: 'HEAD', lines, commits: { [A]: { short: 'aaaaaaa', subject: 'Retries <safe>', author: 'Olga', author_time: '2026-11-20T10:00:00Z' }, [B]: { short: 'bbbbbbb', subject: 'Tidy', author: 'Omar Haddad', author_time: '2026-10-01T10:00:00Z' }, [UNCOMMITTED]: { short: '0000000', subject: null, author: 'Not Committed Yet' } } });
+    const edit = (key, over = {}) => ({
+        key, session: 's1', agent: 'claude-code', title: 'Idempotent retries', cursor: 13, path: 'src/pay.ts', op: 'update', at: '2026-11-24T10:00:00Z', own: true, found_by: 'commit',
+        request: { cursor: 4, text: 'Payments go through twice <b>: make the retry idempotent', from: 'person', prompt: 3 }, then: null, prompts: 6, said: 'The retry had no key, so `charge` ran twice.',
+        hunks: [{ header: '@@ -1,2 +1,4 @@', old_start: 1, new_start: 1, at: 1, lines: [' line 1', '+    if (retry) {', '+        other();', '+    if (retry) {', '+        key = order.key;', '-    old', '+line 4'] }],
+        additions: 3, deletions: 1, lines: 6, ...over,
+    });
+    const edits = {
+        e1: edit('e1'),
+        e2: edit('e2', { cursor: 40, subagent: { id: 'ag1', name: 'Gateway tests', cursor: 7 }, basis: 'call', request: { cursor: 30, text: 'Add the gateway’s timeout tests please', from: 'session', message: 2, by: 'Memory plan review' } }),
+        e3: edit('e3', { cursor: 90, truncated: true, before: 'unknown', request: null, said: null }),
+        e4: edit('e4', { cursor: 120, at: '2026-11-28T10:00:00Z', found_by: 'after_last_commit', then: { cursor: 118, prompt: 5, text: 'go on' } }),
+    };
+    const le = (n, edit, match = 'text', hunk = 0) => ({ n, edit, match, hunk });
+    const none = (n, why, last) => ({ n, edit: null, none: why, ...(last ? { last } : {}) });
+    const lineEdits = [
+        le(1, 'e1'), le(2, 'e1'), le(3, 'e1'), le(4, 'e1', 'repeated'),
+        none(5, 'not_in_edits', { edit: 'e1', wrote: 'line five as the agent wrote it' }), none(6, 'not_in_edits'), none(7, 'not_in_edits'), none(8, 'not_in_edits'),
+        le(9, 'e1'), le(10, 'e1'), le(11, 'e2'), le(12, 'e3'), le(13, 'e3', 'past_cut'),
+        ...[14, 15, 16, 17, 18, 19, 20].map((n) => none(n, 'no_session')),
+        le(21, 'e4'), le(22, 'e4'), none(23, 'not_in_edits'),
+        ...[24, 25, 26, 27, 28, 29, 30].map((n) => none(n, 'before_index')),
+    ];
+    return withEdits(file, { ticket: 't1', status: 'ok', project: 'p1', commits: {}, lines: lineEdits, edits, kept_since: '2026-11-01T00:00:00Z', summary: [], sessions: [] });
+}
 
 test('a line of code: its comments, strings, keywords, numbers and calls marked, the rest escaped', () => {
     assert.equal(highlight('const n = parse("a<b") + 42; // why'),
         '<span class="tok-k">const</span> n = <span class="tok-f">parse</span>(<span class="tok-s">&quot;a&lt;b&quot;</span>) + <span class="tok-n">42</span>; <span class="tok-c">// why</span>');
-    assert.equal(highlight('  * @param  string  $x'), '<span class="tok-c">  * @param  string  $x</span>');
-    assert.equal(highlight('#[Attribute] class A'), '#[Attribute] <span class="tok-k">class</span> A');
     assert.equal(highlight('<div>&</div>'), '&lt;div&gt;&amp;&lt;/div&gt;');
 });
 
-test('the gutter names a session once a block, in its colour, and opens its commit', () => {
-    const html = codeHtml(data);
-    const rows = html.match(/<div class="bl-row[^"]*"/g);
-    assert.deepEqual(rows, ['<div class="bl-row ag-claude-code first"', '<div class="bl-row ag-claude-code"', '<div class="bl-row ag-codex first"', '<div class="bl-row ag-none first"', '<div class="bl-row ag-none first"']);
-    assert.equal((html.match(/Claude Code · Harden &lt;the&gt; webhook/g) ?? []).length, 1);
-    assert.ok(!html.includes('<script>'), 'the code is escaped');
-    assert.match(html, /data-action="blame-open" data-sha="b{40}"/);
-    // git's own gutter: the author and the day.
-    const git = codeHtml(data, { mode: 'git', open: B });
-    assert.match(git, /Maya · /);
-    assert.match(git, /<div class="bl-row ag-none first open"/);
+test('the gutter: a run of one edit’s lines says the request behind it, the agent, the turn and the commit; again close below, “same edit as line N”', () => {
+    const d = doc();
+    const groups = groupsOf(d);
+    const runs = groups.map((g) => `${g.from}-${g.to}`);
+    assert.deepEqual(runs, ['1-4', '5-8', '9-10', '11-11', '12-12', '13-13', '14-20', '21-22', '23-23', '24-30']);
+    const first = labelOf(d, groups[0], { now: NOW });
+    assert.match(first.t, /Payments go through twice &lt;b&gt;: make the retry idempotent/, 'the request, escaped');
+    assert.match(text(first.meta), /Claude Code · turn 14 · aaaaaaa/);
+    assert.equal(first.when, '5 d');
+    // The same edit 4 lines below: not its request again.
+    assert.equal(groups[2].again, 1);
+    // A subagent's edit says it is one; lines past the diff kept are their own run, "not checked".
+    assert.match(text(labelOf(d, groups[3], { now: NOW }).meta), /Subagent · Gateway tests · turn 8/);
+    assert.match(labelOf(d, groups[3]).cls, /\bsub\b/);
+    assert.doesNotMatch(labelOf(d, groups[4]).cls, /\bweak\b/, 'the lines of the same edit its diff holds: checked');
+    const cut = labelOf(d, groups[5], { now: NOW });
+    assert.match(cut.cls, /\bweak\b/);
+    assert.match(text(cut.meta), /not checked/);
+    // Not committed: dashed (unc), a single line a dot; its commit "not committed".
+    const unc = labelOf(d, groups[7], { now: NOW });
+    assert.match(unc.cls, /\bunc\b/);
+    assert.match(text(unc.meta), /not committed/);
 });
 
-test('the panel of a commit: its sessions with a way to each, or why there is none', () => {
-    const made = panelHtml(A, data);
-    assert.match(made, /Harden &lt;the&gt; webhook/);
-    assert.match(made, /Made this commit\./);
-    assert.match(made, /data-url="https:\/\/keepplain\.com\/b\/harden\?turn=4">Open the turn/);
-    assert.match(panelHtml(B, data), /maya’s session in acme/);
-    assert.match(panelHtml(C, data), /No agent session found/);
-    assert.match(panelHtml(NONE, data), /Not committed yet/);
-    assert.equal(panelHtml('f'.repeat(40), data), '');
+test('lines no agent edit wrote say why, by their commit’s author, and never “by hand”', () => {
+    const d = doc();
+    const groups = groupsOf(d);
+    const words = (i) => text(labelOf(d, groups[i], { now: NOW }).t);
+    assert.equal(words(1), 'Olga · not an agent edit');
+    assert.equal(words(6), 'Omar Haddad · no session');
+    assert.equal(words(8), 'Not committed · no agent edit');
+    assert.equal(words(9), 'Omar Haddad · before KeepPlain');
+    for (const g of groups) assert.doesNotMatch(text(labelOf(d, g).t + labelOf(d, g).meta + labelOf(d, g).title), /by hand(?!,? or)|You ·/i, `${g.from}: never “by hand” as a fact`);
+    // git's own gutter: the author and the day, a run per commit.
+    const git = groupsOf(d, 'git');
+    assert.deepEqual(git.map((g) => `${g.from}-${g.to}`), ['1-13', '14-20', '21-23', '24-30']);
+    assert.match(text(labelOf(d, git[0], { mode: 'git' }).t), /^Olga · /);
 });
 
-test('a commit’s sessions in this computer’s index open on the Session screen, at the turn that changed the file; one it lacks is said', () => {
-    // The full check, finding 3: the panel named the session the commit's Agent-Session line names, with no way to it.
-    const commit = { ...data.commits[C], path: 'src/billing/export.ts', none: 'unknown', local: { id: 'local-1', agent: 'claude-code', title: 'Export', sent: null } };
-    const local = { ...data, commits: { ...data.commits, [C]: commit } };
-    const here = {
-        loading: false,
-        found: [{ id: 'local-1', title: 'Export <csv>', agent: 'claude-code', cursor: 500, own: true }, { id: 'local-2', title: 'Named only', agent: 'codex', cursor: null, own: null }],
-        missing: ['efaf2f8e-5c2e-4b03-a437-770a3507a228'],
-        error: null,
-    };
-    const html = panelHtml(C, local, here);
-    assert.match(html, /On this computer/);
-    assert.match(html, /Export &lt;csv&gt;/);
-    assert.match(html, /data-action="blame-open-session" data-id="local-1" data-turn="500" data-path="src\/billing\/export\.ts">Open at the turn/);
-    // The index does not say at which turn: the session opens at its start, and the panel says so.
-    assert.match(html, /data-action="blame-open-session" data-id="local-2" data-path="[^"]*">Open the session/);
-    assert.match(html, /opens at the start/);
-    assert.match(html, /Not in this computer’s index[\s\S]*efaf2f8e/);
-    // Not "No agent session found" while the index has one.
-    assert.doesNotMatch(html, /No agent session found|Sessions not looked up/);
-    // While the index is asked: the session the commit names, and that it is being looked for.
-    assert.match(panelHtml(C, local, { loading: true, found: [], missing: [], error: null }), /Export[\s\S]*Looking in this computer’s index/);
+test('the panel of an edit: the request with its prompt’s number, what the agent said, the diff with the lines picked marked, the way to its turn, the commit', () => {
+    const d = doc();
+    const html = whyHtml(d, { from: 2, to: 3 }, { now: NOW });
+    assert.match(text(html), /You asked · prompt 3 of 6/);
+    assert.match(html, /Payments go through twice &lt;b&gt;/);
+    assert.match(html, /<code class="inl">charge<\/code>/, 'what it said, its code marked');
+    // The two lines picked, and only they, marked in the diff.
+    // The edit wrote “if (retry) {” twice: the lines picked are where it is followed by the next one picked (4 and 5).
+    assert.deepEqual([...html.matchAll(/<span class="a here"><i>(\d*)<\/i><em>\+<\/em>([^<]*)/g)].map((m) => [m[1], m[2]]), [['4', '    if (retry) {'], ['5', '        key = order.key;']]);
+    assert.match(html, /data-action="bl-open-session" data-key="e1"/);
+    assert.match(html, /Open the session at this turn/);
+    assert.match(text(html), /aaaaaaa Retries &lt;safe&gt;/);
+    // A repeated line says so; another session's message is that session's ask; "then"; a subagent's turn and basis.
+    assert.match(text(whyHtml(d, { from: 4, to: 4 })), /several places alike/);
+    const sub = text(whyHtml(d, { from: 11, to: 11 }));
+    assert.match(sub, /Memory plan review asked · message 2/);
+    assert.match(sub, /Open the subagent at this edit/);
+    assert.match(sub, /Read from the call, as asked/);
+    assert.match(text(whyHtml(d, { from: 21, to: 22 })), /Then you said · prompt 5: “go on”/);
+    // What the diff cannot say, said: cut, written over whole, lines past it not checked; no request found.
+    const cut = text(whyHtml(d, { from: 12, to: 13 }));
+    assert.match(cut, /cut at 300 lines/);
+    assert.match(cut, /only its new content is known/);
+    assert.match(cut, /past the part of the diff kept: likely this edit’s, not checked/);
+    assert.match(cut, /No request found before this edit/);
 });
 
-test('the lines by agent and the sessions of the file', () => {
-    const bar = summaryHtml(data);
-    assert.match(bar, /class="ag-claude-code" data-grow="2"/);
-    assert.match(bar, /class="ag-none dashed" data-grow="1"/);
-    assert.match(bar, /Claude Code <span class="faint">40%<\/span>/);
-    assert.match(sessionsHtml(data), /Claude Code · 2 lines/);
-    assert.equal(sessionsHtml({ ...data, sessions: [] }), '');
-    assert.deepEqual(['claude-code', 'hermes', null].map(agentClass), ['ag-claude-code', 'ag-other', 'ag-none']);
+test('the panel of lines no edit wrote: why, what an agent wrote there and what the file has now, the way to that edit', () => {
+    const d = doc();
+    const html = whyHtml(d, { from: 5, to: 5 });
+    assert.match(text(html), /none of their edits wrote this line as it is/);
+    assert.match(html, /<span class="d"><i>5<\/i><em>−<\/em>line five as the agent wrote it<\/span><span class="a here"><i>5<\/i><em>\+<\/em>line 5<\/span>/);
+    assert.match(html, /data-action="bl-open-session" data-key="e1"/);
+    assert.match(text(whyHtml(d, { from: 24, to: 24 })), /before this computer’s index holds sessions of the project \(since 1 Nov 2026\)/);
+    assert.doesNotMatch(text(html), /by hand(?!,? or)|You,/);
+});
+
+test('a range over several edits lists each, to pick one', () => {
+    const html = whyHtml(doc(), { from: 3, to: 11 });
+    assert.match(text(html), /Lines 3–11 · 3 edits/);
+    assert.equal((html.match(/class="edit-card/g) ?? []).length, 3);
+    assert.match(text(html), /Lines 3–4, 9–10 · Claude Code · turn 14/, 'an edit’s lines as runs, those between others apart');
+});
+
+test('opened at an edit: its longest run; a session’s file at its latest edit that still wrote lines; none when it wrote none', () => {
+    const d = doc();
+    const groups = groupsOf(d);
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 13 }).from, 1);
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 40, subagent: 'ag1' }).from, 11);
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 999 }), null, 'an edit that left no line: none');
+    assert.equal(groupOfEdit(d, groups, { session: 's1', cursor: 999, loose: true }).from, 21, 'loose: the latest edit with lines');
+    assert.equal(groupOfEdit(d, groups, { session: 's9', cursor: 13, loose: true }), null);
+});
+
+test('the bar counts each line by the edit behind it: its agent, none, or not committed with none', () => {
+    assert.deepEqual(summaryOf(doc()), [{ kind: 'claude-code', lines: 11 }, { kind: 'none', lines: 18 }, { kind: 'uncommitted', lines: 1 }]);
+    assert.deepEqual(summaryOf(fileDoc({ lines: [{ n: 1, commit: A, text: '' }], commits: {} })), [], 'before the second step: nothing counted');
+});
+
+test('the file picker: the name before its folders, the whole name before a longer one, no letters picked from all over the path', () => {
+    const files = ['tests/Unit/SessionSlimmerTest.php', 'app/Services/Import/SessionSlimmer.php', 'resources/views/partials/navbar/menu-item-dropdown-user-menu.blade.php', 'src/renderer/screens/blame.js', 'src/renderer/blame.js'];
+    const found = (q) => pickSections({ query: q, files, root: 'F:/shop' })[0].items.map((x) => x.path);
+    assert.deepEqual(found('slimmer'), ['app/Services/Import/SessionSlimmer.php', 'tests/Unit/SessionSlimmerTest.php']);
+    assert.deepEqual(found('blame.js'), ['src/renderer/blame.js', 'src/renderer/screens/blame.js']);
+    assert.deepEqual(found('scrblame'), ['src/renderer/screens/blame.js'], 'parts’ starts');
+    assert.equal(fuzzy('slimmer', 'resources/views/partials/navbar/menu-item-dropdown-user-menu.blade.php'), null);
+    assert.equal(pickSections({ query: 'slim', files, root: 'F:/shop' })[0].items[0].file, 'F:/shop/app/Services/Import/SessionSlimmer.php');
+});
+
+test('the file picker with nothing typed: the files agents changed lately, then those opened here, each once; one not on this computer said so', () => {
+    const recent = [{ path: 'src/a.ts', file: 'F:/shop/src/a.ts', at: '2026-11-29T10:00:00Z', sessions: [{ agent: 'codex' }] }, { path: 'lib/far.ts', file: null, sessions: [] }];
+    const sections = pickSections({ recent, opened: ['F:\\shop\\src\\a.ts', 'F:/shop/docs/b.md'], root: 'F:/shop' });
+    assert.deepEqual(sections.map((s) => s.title), ['Changed by agents lately', 'Opened in Blame']);
+    assert.deepEqual(sections[0].items.map((x) => [x.path, x.file]), [['src/a.ts', 'F:/shop/src/a.ts'], ['lib/far.ts', null]]);
+    assert.deepEqual(sections[1].items.map((x) => x.path), ['docs/b.md'], 'a file in both lists once');
 });

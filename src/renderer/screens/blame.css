@@ -1,0 +1,1540 @@
+/* ================================================================ Blame (screens/blame.js)
+   As the approved mockup (coders.talk docs/mockups/blame-app): the code in its own scroller with a gutter of who wrote
+   each run of lines and a map of the whole file; the "why" panel beside it (≥ 1100 px), over the code from the right
+   (700–1100 px, the gutter down to the agents' marks), a sheet from the bottom (< 700 px). Everything is scoped to the
+   screen: its short class names (r, g, n, c) mean nothing elsewhere. */
+
+/* An agent's mark: its two letters in mono, in its colour; a person's initials in a circle; a session not here, dashed. */
+.am {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    border: 1px solid color-mix(in srgb, var(--ag) 45%, var(--line));
+    background: var(--raised);
+    color: var(--ag);
+    font: 600 9.5px/1 var(--mono);
+    letter-spacing: 0.02em;
+}
+.am.person {
+    border-radius: 50%;
+    color: var(--muted);
+    border-color: var(--line-strong);
+    font-family: var(--sans);
+    font-size: 9px;
+}
+.am.person.unc {
+    border-style: dashed;
+    color: var(--warn);
+    border-color: var(--warn-line);
+}
+.am.gone {
+    border-style: dashed;
+    color: var(--muted);
+    background: transparent;
+    border-color: var(--line-strong);
+}
+.am.lg {
+    width: 26px;
+    height: 26px;
+    font-size: 11px;
+}
+.ag-person {
+    --ag: var(--line-strong);
+}
+.ag-gone {
+    --ag: var(--line-strong);
+}
+.nums {
+    font: 12px var(--mono);
+    white-space: nowrap;
+}
+.nums .a {
+    color: var(--doc-ok);
+}
+.nums .d {
+    color: var(--danger);
+}
+.nc {
+    color: var(--warn);
+    font-weight: 500;
+}
+.btn.xs {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 12px;
+    border-radius: var(--r);
+    gap: 6px;
+}
+
+/* ---------------------------------------------------------------- the page */
+.bl-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 600px;
+    padding-bottom: var(--s5);
+}
+.page.wide.bl-page {
+    max-width: calc(1480px + 2 * var(--page-x));
+}
+.bl-page .page-head {
+    margin-bottom: var(--s4);
+}
+.crumbs {
+    font: 12px/1.4 var(--mono);
+    color: var(--faint);
+    margin: 0 0 6px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.crumbs .cs {
+    opacity: 0.8;
+}
+.crumbs .proj {
+    color: var(--muted);
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 12.5px;
+}
+.bl-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: center;
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 13px;
+}
+.bl-sub .badge {
+    height: 22px;
+}
+.go-file {
+    gap: 10px;
+}
+.go-file .kbd {
+    margin-left: 4px;
+}
+.bl-keep,
+.bl-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.bl-page > .alert,
+.bl-page > .from-bar {
+    margin-bottom: var(--s3);
+}
+.from-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 10px 12px 10px 14px;
+    border-radius: var(--r-md);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    font-size: 13px;
+    flex-wrap: wrap;
+}
+.alert.info > .i {
+    color: var(--accent-text);
+}
+
+.bl-tools {
+    display: flex;
+    gap: var(--s3) var(--s5);
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: var(--s3);
+}
+.bl-sum {
+    flex: 1;
+    min-width: 260px;
+}
+.bl-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--sunken);
+}
+.bl-bar > span {
+    min-width: 3px;
+    background: var(--ag);
+}
+.bl-bar > span.unc {
+    background: repeating-linear-gradient(135deg, var(--warn) 0 3px, transparent 3px 6px);
+}
+.bl-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+.bl-legend button {
+    all: unset;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+}
+.bl-legend button:hover,
+.bl-legend button.on {
+    background: var(--sunken);
+    color: var(--fg);
+}
+.bl-legend button:focus-visible {
+    outline: 2px solid var(--focus);
+}
+.bl-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--ag);
+    flex: none;
+}
+.bl-legend .person i {
+    background: var(--line-strong);
+}
+.bl-legend .unc i {
+    background: repeating-linear-gradient(135deg, var(--warn) 0 2px, transparent 2px 4px);
+    outline: 1px solid var(--warn-line);
+}
+.bl-legend .pct {
+    color: var(--faint);
+    white-space: nowrap;
+}
+.bl-counting {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 6px;
+}
+.bl-page .keys,
+.pal .keys,
+.tip .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    margin: -2px 0 var(--s3);
+}
+.keys span {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+}
+
+.bl-layout {
+    flex: 1;
+    min-height: 380px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: var(--s4);
+    position: relative;
+}
+
+/* ---------------------------------------------------------------- the code */
+.codecard {
+    --gw: 312px;
+    --row: 21px;
+    position: relative;
+    min-height: 0;
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-1);
+    overflow: hidden;
+}
+.bl-body .bl-code,
+.bl-page .sk-code {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    font: 12.5px / var(--row) var(--mono);
+    padding: 6px 0 40vh;
+    tab-size: 4;
+    outline: none;
+    overflow-anchor: none;
+}
+.bl-page .sk-code {
+    overflow: hidden;
+    padding-bottom: 6px;
+}
+.bl-body .rows {
+    position: relative;
+}
+.bl-body .bl-code.dim .r:not(.hl) .c,
+.bl-body .bl-code.dim .r:not(.hl) .n {
+    opacity: 0.32;
+}
+.bl-body .bl-code.dim .r:not(.hl) .g {
+    opacity: 0.45;
+}
+.bl-page .r {
+    display: flex;
+    min-width: max-content;
+    width: 100%;
+    height: var(--row);
+    position: relative;
+}
+.bl-page .g {
+    all: unset;
+    box-sizing: border-box;
+    flex: none;
+    width: var(--gw);
+    height: var(--row);
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 0 13px;
+    background: color-mix(in srgb, var(--ag) 6%, var(--surface));
+    color: var(--fg);
+    font: 12.5px / var(--row) var(--sans);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    border-right: 1px solid var(--line);
+}
+.bl-page .g::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--ag);
+}
+.bl-page .r.unc .g::before {
+    background: repeating-linear-gradient(180deg, var(--warn) 0 4px, transparent 4px 7px);
+}
+.bl-page .r.gone .g::before {
+    background: repeating-linear-gradient(180deg, var(--line-strong) 0 4px, transparent 4px 7px);
+}
+/* Lines past the part of an edit's diff kept: its colour, broken. */
+.bl-page .r.weak .g::before {
+    background: repeating-linear-gradient(180deg, var(--ag) 0 2px, transparent 2px 5px);
+}
+.bl-page .r.person .g {
+    background: var(--surface);
+}
+.bl-page .r.pending .g {
+    color: var(--muted);
+}
+.bl-page .r.first:not(:first-child) .g {
+    box-shadow: inset 0 1px 0 var(--line);
+}
+.bl-page .g .t {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* On the gutter's tint the quieter --faint falls under 4.5:1: its marks are --muted. */
+.bl-page .g .q::before {
+    content: '“';
+    color: var(--muted);
+}
+.bl-page .g .q::after {
+    content: '”';
+    color: var(--muted);
+}
+.bl-page .g .wh {
+    color: var(--fg);
+    font-weight: 500;
+}
+.bl-page .g .again {
+    color: var(--muted);
+    font-size: 12px;
+}
+.bl-page .g .again::before {
+    content: '↑ ';
+    color: var(--muted);
+}
+.bl-page .g .when {
+    flex: none;
+    font: 11px / var(--row) var(--mono);
+    color: var(--muted);
+}
+.bl-page .g .meta {
+    color: var(--muted);
+    font-size: 11.5px;
+    padding-left: 28px;
+}
+.bl-page .g .meta b {
+    font-weight: 500;
+}
+.bl-page .g .rep {
+    margin-left: auto;
+    color: var(--muted);
+    font: 12px var(--mono);
+}
+.bl-page .g .dot-nc {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--warn);
+    flex: none;
+}
+.bl-page .g:hover,
+.bl-page .r.sel .g,
+.bl-page .r.ed .g {
+    background: color-mix(in srgb, var(--ag) 15%, var(--surface));
+}
+.bl-page .r.person .g:hover,
+.bl-page .r.person.sel .g,
+.bl-page .r.person.ed .g {
+    background: var(--sunken);
+}
+.bl-page .g:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+/* The run the keys are on (J, K): a frame round it. */
+.bl-page .r.kf {
+    box-shadow: inset 2px 0 0 var(--focus), inset -2px 0 0 var(--focus);
+}
+.bl-page .r.kf.kf1 {
+    box-shadow: inset 2px 0 0 var(--focus), inset -2px 0 0 var(--focus), inset 0 2px 0 var(--focus);
+}
+.bl-page .r.kf.kf2 {
+    box-shadow: inset 2px 0 0 var(--focus), inset -2px 0 0 var(--focus), inset 0 -2px 0 var(--focus);
+}
+.bl-page .r.kf.kf1.kf2 {
+    box-shadow: inset 0 0 0 2px var(--focus);
+}
+.bl-page .n {
+    flex: none;
+    width: 56px;
+    padding-right: 14px;
+    text-align: right;
+    color: var(--faint);
+    user-select: none;
+    cursor: pointer;
+}
+.bl-page .c {
+    flex: 1;
+    white-space: pre;
+    padding: 0 28px 0 2px;
+    color: var(--fg);
+    cursor: text;
+    font: inherit;
+    background: none;
+    border-radius: 0;
+    overflow-wrap: normal;
+}
+.bl-page .r.ed .n,
+.bl-page .r.ed .c {
+    background: color-mix(in srgb, var(--ag) 5%, transparent);
+}
+.bl-page .r.sel .n,
+.bl-page .r.sel .c {
+    /* Light enough that every colour of the code keeps 4.5:1 on it (test/layout.test.mjs). */
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.bl-page .r.sel .n {
+    color: var(--accent-text);
+    font-weight: 500;
+}
+
+/* The run whose label scrolled away above: its label stays at the top of the gutter. */
+.bl-body .ctx {
+    position: absolute;
+    left: 1px;
+    top: 1px;
+    z-index: 4;
+    width: var(--gw);
+    height: 28px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 0 13px;
+    background: color-mix(in srgb, var(--ag) 12%, var(--raised));
+    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-top-left-radius: var(--r-lg);
+    font-size: 12.5px;
+    box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+}
+.bl-body .ctx.on {
+    display: flex;
+}
+.bl-body .ctx::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--ag);
+    border-top-left-radius: var(--r-lg);
+}
+.bl-body .ctx .t {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.bl-body .ctx .q::before {
+    content: '“';
+    color: var(--muted);
+}
+.bl-body .ctx .q::after {
+    content: '”';
+    color: var(--muted);
+}
+.bl-body .ctx .up {
+    color: var(--muted);
+    font: 11px var(--mono);
+    flex: none;
+}
+
+/* The map: the whole file as runs of colour, the part in view framed; a click scrolls there. */
+.bl-body .map {
+    flex: none;
+    width: 16px;
+    position: relative;
+    border-left: 1px solid var(--line);
+    background: var(--sunken);
+    cursor: pointer;
+}
+.bl-body .map i {
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    background: var(--ag);
+    min-height: 1px;
+    border-radius: 1px;
+}
+.bl-body .map i.unc {
+    background: repeating-linear-gradient(180deg, var(--warn) 0 2px, transparent 2px 4px);
+}
+.bl-body .map i.person {
+    background: var(--line-strong);
+    opacity: 0.7;
+}
+.bl-body .map i.gone {
+    background: repeating-linear-gradient(180deg, var(--line-strong) 0 2px, transparent 2px 4px);
+}
+.bl-body .map .view {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border: 1.5px solid var(--fg);
+    border-radius: 2px;
+    opacity: 0.4;
+    pointer-events: none;
+}
+.bl-body .map b {
+    position: absolute;
+    left: -3px;
+    right: -3px;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 1px;
+}
+
+/* ---------------------------------------------------------------- the "why" panel */
+.bl-page .why {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-1);
+    overflow: hidden;
+}
+.bl-page .why-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 8px 0 12px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+}
+.bl-page .tabs {
+    display: flex;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+.bl-page .tabs .tab {
+    position: relative;
+    height: 38px;
+    padding: 0 10px;
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+}
+.bl-page .tabs .tab.on::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+}
+.bl-page .why-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 18px 22px;
+}
+.bl-page .why-body > * + * {
+    margin-top: 16px;
+}
+.why-range .eyebrow {
+    margin: 0;
+}
+.who-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.who-line .name {
+    font-weight: 600;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+.who-line .stitle {
+    color: var(--muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.bl-page .ask {
+    margin: 0;
+    padding: 12px 14px 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--raised);
+}
+.bl-page .ask .cap,
+.bl-page .said .cap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 7px;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 6px;
+}
+.bl-page .ask .cap .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fg);
+}
+.bl-page .ask .cap b,
+.bl-page .said .cap b {
+    color: var(--fg);
+    font-weight: 600;
+}
+.bl-page .ask blockquote {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    text-wrap: pretty;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 16em;
+    overflow-y: auto;
+}
+.bl-page .ask .then {
+    margin: 10px 0 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line);
+    font-size: 13px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.bl-page .ask .then b {
+    color: var(--fg);
+}
+.bl-page .said .cap .sq {
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--ag);
+}
+.bl-page .said p {
+    font-size: 13.5px;
+    color: var(--fg);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+}
+code.inl {
+    font: 0.88em var(--mono);
+    background: var(--sunken);
+    padding: 1px 5px;
+    border-radius: var(--r-sm);
+    overflow-wrap: anywhere;
+}
+.bl-page .chg {
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    overflow: hidden;
+    background: var(--raised);
+}
+.bl-page .chg-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px 7px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+}
+.bl-page .chg-head .p {
+    font: 12px var(--mono);
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+.bl-page .diff {
+    margin: 0;
+    padding: 6px 0;
+    font: 12px/1.6 var(--mono);
+    overflow: auto;
+    max-height: 300px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+}
+.bl-page .diff + .diff {
+    border-top: 1px dashed var(--line);
+}
+.bl-page .diff span {
+    display: flex;
+    white-space: pre;
+    min-width: max-content;
+}
+.bl-page .diff span i {
+    font-style: normal;
+    flex: none;
+    width: 38px;
+    padding-right: 8px;
+    text-align: right;
+    color: var(--faint);
+    user-select: none;
+}
+.bl-page .diff span em {
+    font-style: normal;
+    flex: none;
+    width: 14px;
+    color: var(--muted);
+    user-select: none;
+}
+.bl-page .diff .a {
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.bl-page .diff .a em {
+    color: var(--doc-ok);
+}
+.bl-page .diff .d {
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: color-mix(in srgb, var(--fg) 82%, var(--danger));
+}
+.bl-page .diff .d em {
+    color: var(--danger);
+}
+.bl-page .diff .h {
+    color: var(--muted);
+    padding-left: 12px;
+}
+.bl-page .diff .here {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+.bl-page .more-hunks {
+    border-top: 1px solid var(--line);
+}
+.bl-page .more-hunks > summary {
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+}
+.bl-page .chg-foot {
+    padding: 6px 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+}
+.bl-page .chg-foot .limit {
+    display: block;
+    margin-top: 4px;
+    color: var(--warn);
+}
+.bl-page .open-turn {
+    width: 100%;
+    height: 40px;
+    white-space: normal;
+    text-align: center;
+}
+.bl-page .commit {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--muted);
+}
+.bl-page .commit > .i {
+    margin-top: 2px;
+    color: var(--faint);
+}
+.bl-page .commit .sha {
+    font: 500 12px var(--mono);
+    color: var(--fg);
+    background: var(--sunken);
+    border-radius: var(--r-sm);
+    padding: 1px 6px;
+}
+.bl-page .commit .subj {
+    color: var(--fg);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.bl-page .commit.nc .sha {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border: 1px dashed var(--warn-line);
+}
+.bl-page .how > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: var(--r-sm);
+}
+.bl-page .how > summary::-webkit-details-marker {
+    display: none;
+}
+.bl-page .how > summary::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+    margin: 0 3px 0 1px;
+}
+.bl-page .how[open] > summary::before {
+    transform: rotate(45deg);
+}
+.bl-page .how > summary:hover {
+    color: var(--fg);
+}
+.bl-page .how p {
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    text-wrap: pretty;
+}
+.bl-page .note-box {
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    border: 1px dashed var(--line-strong);
+    font-size: 13px;
+    color: var(--muted);
+    text-wrap: pretty;
+}
+.bl-page .note-box strong {
+    color: var(--fg);
+}
+.bl-page .note-box.warn {
+    border: 1px solid var(--warn-line);
+    background: var(--warn-soft);
+}
+
+/* Several edits in a range: one button each. */
+.bl-page .edits {
+    display: grid;
+    gap: 8px;
+}
+.bl-page .edit-card {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px 10px 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+}
+.bl-page .edit-card::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--ag);
+}
+.bl-page .edit-card.unc::before {
+    background: repeating-linear-gradient(180deg, var(--warn) 0 4px, transparent 4px 7px);
+}
+.bl-page .edit-card:hover {
+    border-color: var(--accent-line);
+}
+.bl-page .edit-card:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+.bl-page .edit-card .q2 {
+    font-size: 13px;
+    color: var(--fg);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.bl-page .edit-card .m {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 3px;
+}
+
+/* Nothing selected: who wrote the file. */
+.bl-page .owners {
+    display: grid;
+    gap: 2px;
+    margin: 0 -8px;
+}
+.bl-page .owner {
+    all: unset;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    align-items: center;
+    padding: 8px;
+    border-radius: var(--r-md);
+    cursor: pointer;
+}
+.bl-page .owner:hover,
+.bl-page .owner.on {
+    background: var(--sunken);
+}
+.bl-page .owner:focus-visible {
+    outline: 2px solid var(--focus);
+}
+.bl-page .owner .ot {
+    font-size: 13.5px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.bl-page .owner .om {
+    grid-column: 2 / 4;
+    font-size: 12px;
+    color: var(--muted);
+}
+.bl-page .owner .ol {
+    font: 12px var(--mono);
+    color: var(--muted);
+}
+.bl-page .owner .share {
+    grid-column: 2 / 4;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--sunken);
+    overflow: hidden;
+}
+.bl-page .owner .share i {
+    display: block;
+    height: 100%;
+    background: var(--ag);
+}
+.bl-page .owner.person .share i {
+    background: var(--line-strong);
+}
+.bl-page .owner:hover .share,
+.bl-page .owner.on .share {
+    background: var(--line);
+}
+.bl-page .tip {
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    font-size: 13px;
+    color: var(--fg);
+}
+.bl-page .tip .keys {
+    margin: 8px 0 0;
+}
+
+/* ---------------------------------------------------------------- loading, states */
+.bl-page .sk {
+    align-items: center;
+}
+.bl-page .sk .g {
+    cursor: default;
+    background: var(--surface);
+}
+.bl-page .sk .g::before {
+    background: var(--line);
+}
+.bl-page .sk b {
+    display: block;
+    height: 9px;
+    border-radius: 5px;
+    background: linear-gradient(90deg, var(--sunken) 0%, var(--line) 50%, var(--sunken) 100%);
+    background-size: 200% 100%;
+    animation: bl-shimmer 1.3s linear infinite;
+}
+.bl-page .sk .c b {
+    max-width: 620px;
+}
+.bl-page .sk b.w0 { width: 42%; }
+.bl-page .sk b.w1 { width: 64%; }
+.bl-page .sk b.w2 { width: 30%; }
+.bl-page .sk b.w3 { width: 78%; }
+.bl-page .sk b.w4 { width: 53%; }
+@keyframes bl-shimmer {
+    to {
+        background-position: -200% 0;
+    }
+}
+.bl-page .steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+}
+.bl-page .steps li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+.bl-page .steps li .st {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 2px;
+    display: grid;
+    place-items: center;
+}
+.bl-page .steps li.done .st {
+    color: var(--doc-ok);
+}
+.bl-page .steps li.now {
+    color: var(--fg);
+    font-weight: 500;
+}
+.bl-page .steps li .dim {
+    display: block;
+    font-weight: 400;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+.bl-page .steps .ring {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-strong);
+}
+.bl-page .state {
+    max-width: 640px;
+    margin: 4vh auto 0;
+    width: 100%;
+}
+.bl-page .state-card {
+    padding: 28px 30px;
+}
+.bl-page .state-card > .ic {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--sunken);
+    color: var(--muted);
+    margin-bottom: 14px;
+}
+.bl-page .state-card h2 {
+    font-size: 21px;
+    letter-spacing: -0.015em;
+    margin-bottom: 8px;
+}
+.bl-page .state-card p {
+    color: var(--muted);
+    text-wrap: pretty;
+}
+.bl-page .state-card .acts {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+
+/* ---------------------------------------------------------------- a file not chosen yet, and the picker */
+.pick {
+    max-width: 760px;
+    margin: 4vh auto 0;
+}
+.pick h1 {
+    font-size: 31px;
+    letter-spacing: -0.03em;
+}
+.pick .lead {
+    color: var(--muted);
+    font-size: 15px;
+    margin: 10px 0 22px;
+    max-width: 58ch;
+    text-wrap: pretty;
+}
+.pick-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 14px 0 16px;
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-2);
+}
+.pick-field:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-2);
+}
+.pick-field > .i {
+    color: var(--faint);
+    width: 19px;
+    height: 19px;
+}
+.pick-field input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font-size: 16px;
+    height: 100%;
+    color: var(--fg);
+}
+.pick-list {
+    margin-top: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-1);
+}
+.pick-other {
+    display: flex;
+    gap: 10px 18px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--muted);
+}
+.drop-zone {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--r-md);
+}
+.pick-project {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.pal-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: color-mix(in srgb, var(--fg) 22%, transparent);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 9vh 16px 16px;
+}
+.pal-scrim[hidden] {
+    display: none;
+}
+.pal {
+    width: min(680px, 100%);
+    max-height: min(560px, 82vh);
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+    overflow: hidden;
+}
+.pal-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 0 16px;
+    height: 54px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+}
+.pal-top > .i {
+    color: var(--faint);
+}
+.pal-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: none;
+    background: none;
+    font-size: 16px;
+    color: var(--fg);
+}
+select.pal-project {
+    height: 30px;
+    max-width: 200px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--sunken);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+    flex: none;
+}
+.pal-list {
+    overflow: auto;
+    padding: 6px;
+    flex: 1;
+    min-height: 0;
+}
+.pick .pal-list {
+    max-height: min(560px, 60vh);
+}
+.pal-sec {
+    font: 500 11px/1.4 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 10px 10px 6px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.pal-sec .hint {
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: var(--sans);
+    font-size: 12px;
+}
+.pal-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 1px 12px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: var(--r-md);
+    cursor: pointer;
+}
+.pal-item[aria-selected='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.pal-item:hover:not([aria-selected='true']) {
+    background: var(--sunken);
+}
+.pal-item.away {
+    cursor: default;
+}
+.pal-item > .i {
+    color: var(--faint);
+    grid-row: 1 / 3;
+}
+.pal-item .nm {
+    font: 500 13.5px/1.35 var(--mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+}
+.pal-item .dir {
+    font: 12px/1.35 var(--mono);
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    grid-column: 2;
+}
+.pal-item mark {
+    background: none;
+    color: var(--accent-text);
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--accent-line);
+    text-underline-offset: 2px;
+}
+.pal-item .by {
+    grid-row: 1 / 3;
+    grid-column: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.pal-item .marks {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+}
+.pal-item .marks .nums {
+    margin-right: 4px;
+}
+.pal-empty {
+    padding: 26px 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13.5px;
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    align-items: center;
+}
+.pal-note {
+    margin: 6px 10px;
+    font-size: 12px;
+    color: var(--muted);
+}
+.pal-foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+    flex: none;
+    flex-wrap: wrap;
+    background: var(--surface);
+}
+
+/* ---------------------------------------------------------------- Blame from other screens */
+.blame-btn {
+    gap: 6px;
+}
+.sv-files-at {
+    position: relative;
+}
+.sv-files-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.sv-files-btn[aria-expanded='true'] .i {
+    transform: rotate(180deg);
+}
+.sv-files-pop {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    top: 100%;
+    margin-top: 8px;
+    width: min(600px, calc(100vw - var(--side-w) - 2 * var(--page-x)));
+    max-height: min(420px, 60vh);
+    overflow: auto;
+    background: var(--raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+    padding: 6px;
+}
+.sv-files-pop .eyebrow {
+    padding: 6px 8px 2px;
+    margin: 0;
+}
+.sv-files-pop .fp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: var(--r);
+}
+.sv-files-pop .fp:hover {
+    background: var(--sunken);
+}
+.sv-files-pop .fp .p {
+    font: 12.5px var(--mono);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sv-files-pop .fp .away {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.kt-row .sv-blame,
+.sv-blame {
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+/* ---------------------------------------------------------------- narrower windows */
+@media (max-width: 1280px) {
+    .codecard {
+        --gw: 268px;
+    }
+    .bl-layout {
+        grid-template-columns: minmax(0, 1fr) 360px;
+    }
+}
+/* Below 1100 px the answer comes over the code, from the right: the line asked about stays where it is, its gutter and
+   its start in view, and nothing moves under the pointer. */
+@media (max-width: 1100px) {
+    .bl-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .bl-page .why {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(400px, calc(100% - 48px));
+        z-index: 8;
+        box-shadow: var(--shadow-pop, var(--shadow-2));
+        border-color: var(--line-strong);
+    }
+    .bl-layout.closed .why {
+        display: none;
+    }
+    .codecard {
+        --gw: 232px;
+    }
+    .bl-page .keys.wide-only {
+        display: none;
+    }
+    /* With the answer open over the code, the gutter keeps only the marks: the code beside them stays readable. */
+    .bl-layout:not(.closed) .why {
+        width: min(392px, calc(100% - 210px));
+    }
+    .bl-layout:not(.closed) .codecard {
+        --gw: 44px;
+    }
+    .bl-layout:not(.closed) .g {
+        padding: 0 0 0 12px;
+    }
+    .bl-layout:not(.closed) .g :is(.t, .meta, .dot-nc, .when, .rep),
+    .bl-layout:not(.closed) .ctx :is(.t, .up) {
+        display: none;
+    }
+}
+@media (max-width: 900px) {
+    .codecard {
+        --gw: 180px;
+    }
+    .bl-page .g .when {
+        display: none;
+    }
+}
+/* Narrow: the answer is a sheet from the bottom over the lower part of the code; the line asked about is scrolled into
+   the part above it. */
+@media (max-width: 700px) {
+    .bl-page .why {
+        top: auto;
+        left: 0;
+        width: auto;
+        height: min(66%, 560px);
+        border-radius: 16px 16px var(--r-lg) var(--r-lg);
+    }
+    .bl-layout:not(.closed) .why {
+        width: auto;
+    }
+    .bl-page .why-head {
+        position: relative;
+        padding-top: 12px;
+    }
+    .bl-page .why-head::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 5px;
+        width: 36px;
+        height: 4px;
+        margin-left: -18px;
+        border-radius: 2px;
+        background: var(--line-strong);
+    }
+    .codecard,
+    .bl-layout:not(.closed) .codecard {
+        --gw: 44px;
+    }
+    .bl-page .g {
+        padding: 0 0 0 12px;
+    }
+    .bl-page .g :is(.t, .meta, .dot-nc, .rep) {
+        display: none;
+    }
+    .bl-body .ctx {
+        width: auto;
+        right: 17px;
+    }
+    .bl-page .n {
+        width: 42px;
+        padding-right: 10px;
+    }
+    .bl-tools .pills {
+        order: -1;
+    }
+    .go-file .lbl {
+        display: none;
+    }
+    .pal-item .by {
+        display: none;
+    }
+    .pal-item {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+}

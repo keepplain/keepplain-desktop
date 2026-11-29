@@ -9,7 +9,7 @@
 // undo. Answers are taken by ../search-view.js createSearcher: one question out at a time, the newest waiting, an
 // answer to an older question dropped. Its state is state.search.
 import { agentName, ago, esc, icon, mark, plural } from '../lib/html.js';
-import { render, serve, state } from '../core.js';
+import { render, serve, state, toast } from '../core.js';
 import { indexNote } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
@@ -18,6 +18,7 @@ import { indexState } from '../setup.js';
 import { WHERE, addPage, changedGroups, createSearcher, markedHtml, openAt, outcome, pathParams, queryParams, subagentWhere, whoseTurn } from '../search-view.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
+import { openBlame } from '../blame-link.js';
 import { openTask as openTaskPage } from '../task-link.js';
 import './search.css';
 
@@ -148,7 +149,7 @@ const OPS = { add: 'Created', update: 'Edited', delete: 'Deleted', move: 'Moved'
  * A session that changed one of the files found (paths[].files): what it did to the file, by whom (a subagent by its
  * name), its task, the other files of this name it changed.
  */
-function fileHitHtml(s, t, i) {
+function fileHitHtml(s, t, i, g) {
     const c = s.change;
     const flags = [
         ...(OPS[c.op] ? [`<span class="badge">${OPS[c.op]}</span>`] : []),
@@ -163,10 +164,49 @@ function fileHitHtml(s, t, i) {
     const also = c.also?.length ? `<span class="sr-change small">Also changed ${c.also.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</span>` : '';
     const at = openAt(s);
 
-    return `<button class="sr-hit" data-action="sr-open" data-t="${t}" data-s="${i}" title="Open this session${at.cursor !== null ? ` at turn ${at.cursor + 1}` : ''}">
+    // Blame of the file opened at this session's edit of it, beside the hit (a button is not put in a button).
+    const blame = blameHere(g) ? `<button class="btn xs sr-blame" data-action="sr-blame" data-g="${g}" data-s="${i}" title="Blame the file, this session’s edit of it opened">${icon('blame', 'sm')}Blame</button>` : '';
+
+    return `<div class="sr-hit-row${blame ? ' with-blame' : ''}"><button class="sr-hit" data-action="sr-open" data-t="${t}" data-s="${i}" title="Open this session${at.cursor !== null ? ` at turn ${at.cursor + 1}` : ''}">
         <span class="sr-hit-head">${s.agent ? mark(s.agent, 'xs') : ''}${title}${flags.join('')}<span class="grow"></span><span class="when">${esc(when(s.at))}</span></span>
         ${task}${also}${seen}
-    </button>`;
+    </button>${blame}</div>`;
+}
+
+/**
+ * Whether a file found by its path can be blamed from here: its project's folder is on this computer (the project
+ * searched), or not known yet (all projects searched: the session's own list of files says where, at the click).
+ */
+function blameHere() {
+    const key = sr.answer?.params?.project;
+    const p = key ? projectOf(key) : null;
+
+    return !key || Boolean(p?.here && p.root);
+}
+
+/** The file of group $g on this computer: under the project's folder, or as the session that changed it lists it. */
+async function blameFile(g, s) {
+    const key = sr.answer?.params?.project;
+    const p = key ? projectOf(key) : null;
+    if (p?.here && p.root) return `${String(p.root).replace(/[\\/]+$/, '')}/${g.path}`;
+    if (!s) return null;
+    const r = await serve('sessions.files', { id: s.session_id });
+
+    return r.ok ? (r.result.files.find((f) => f.path === g.path)?.file ?? null) : null;
+}
+
+/** Blame of a file found (the group's Blame), or of it at one session's edit (a hit's Blame). */
+async function blameFromHit(el) {
+    const g = sr.answer?.changed?.groups[Number(el.dataset.g)];
+    if (!g) return;
+    const sessions = g.tasks[0]?.matched_sessions ?? [];
+    const s = el.dataset.s === undefined ? sessions[0] : sessions[Number(el.dataset.s)];
+    el.disabled = true;
+    const file = await blameFile(g, s);
+    el.disabled = false;
+    if (!file) return toast('That file is not on this computer: its project’s folder is elsewhere.', 'bad');
+    sr.scroll = document.querySelector('.main')?.scrollTop ?? 0;
+    openBlame(file, { at: el.dataset.s === undefined ? null : { session: s.session_id, cursor: s.change?.cursor ?? null, subagent: s.change?.subagent ?? null, loose: true }, back: 'search' });
 }
 
 const tasksHtml = (tasks, from = 0) => tasks.map((task, i) => taskHtml(task, from + i)).join('');
@@ -182,7 +222,8 @@ function changedHtml(c) {
     const mono = (p) => `<span class="mono">${esc(p)}</span>`;
     // One file: named in the heading. Files in different places (or found more than the sessions shown): each apart.
     const one = c.groups.length === 1 && !(c.found?.length > 1) ? c.groups[0].path : null;
-    const head = `<p class="eyebrow sr-changed-head">${one ? `Sessions that changed ${mono(one)}` : `Sessions that changed a file named ${mono(c.path)}`}</p>`;
+    const blameOf = (g) => (blameHere() && c.groups[g] ? `<button class="btn soft xs blame-btn" data-action="sr-blame" data-g="${g}" title="Blame this file: the request behind each line">${icon('blame', 'sm')}Blame this file</button>` : '');
+    const head = `<div class="sr-changed-top"><p class="eyebrow sr-changed-head">${one ? `Sessions that changed ${mono(one)}` : `Sessions that changed a file named ${mono(c.path)}`}</p>${one ? blameOf(0) : ''}</div>`;
     if (c.error) return `<section class="sr-changed">${head}<div class="alert bad">${icon('alert', 'sm')}<div class="grow">Could not ask which sessions changed it: ${esc(c.error)}</div></div></section>`;
     if (!c.tasks.length) return `<section class="sr-changed">${head}<p class="small muted">No session ${sr.answer?.params?.project ? 'of this project ' : ''}in the index changed a file with this name or path. A name is matched whole (${mono('app.py')} does not find ${mono('my_app.py')}), a path by its last parts (${mono('src/app.py')}).</p></section>`;
 
@@ -190,12 +231,12 @@ function changedHtml(c) {
     // A file's sessions as one list, and how many more the program did not list.
     const tasks = (g) => {
         const t = `c${k++}`;
-        const rows = (g.tasks[0]?.matched_sessions ?? []).map((s, i) => fileHitHtml(s, t, i)).join('');
+        const rows = (g.tasks[0]?.matched_sessions ?? []).map((s, i) => fileHitHtml(s, t, i, c.groups.indexOf(g))).join('');
         const more = g.more ? `<p class="small faint sr-changed-more">And ${plural(g.more, 'older session')} that changed it, not listed here.</p>` : '';
         return `${rows ? `<div class="list">${rows}</div>` : ''}${more}`;
     };
     const files = c.found && c.found.length > 1 ? `<p class="small muted sr-changed-count">${plural(c.found.length, 'file')} with this name, in different places: each with the sessions that changed it.</p>` : '';
-    const body = one ? tasks(c.groups[0]) : c.groups.map((g) => `<div class="sr-changed-file"><h3 class="sr-changed-path">${mono(g.path)}</h3>${tasks(g)}</div>`).join('');
+    const body = one ? tasks(c.groups[0]) : c.groups.map((g, i) => `<div class="sr-changed-file"><div class="sr-changed-top"><h3 class="sr-changed-path">${mono(g.path)}</h3>${blameOf(i)}</div>${tasks(g)}</div>`).join('');
     const rest = c.rest.length ? `<p class="small faint sr-changed-rest">Found, but no session ${sr.answer?.params?.project ? 'of this project ' : ''}changed it: ${c.rest.map(mono).join(', ')}.</p>` : '';
 
     return `<section class="sr-changed">${head}${files}${body}${rest}</section>`;
@@ -563,6 +604,7 @@ registerScreen({
     actions: {
         click: {
             'sr-open': (el) => openHit(el),
+            'sr-blame': (el) => blameFromHit(el),
             'sr-task': (el) => {
                 const task = opened(el);
                 if (task) openTaskPage(task.id, { view: 'search' });

@@ -115,8 +115,33 @@
     font: inherit;
     text-align: left;
 }
-.sr-hit + .sr-hit {
+.sr-hit + .sr-hit,
+.sr-hit-row + .sr-hit-row {
     border-top: 1px solid var(--line);
+}
+/* A session that changed a file, with Blame beside it (Blame opened at its edit). */
+.sr-hit-row {
+    position: relative;
+}
+.sr-hit-row.with-blame .sr-hit {
+    padding-bottom: calc(var(--s3) + 30px);
+}
+.sr-hit-row > .sr-blame {
+    position: absolute;
+    right: var(--s4);
+    bottom: var(--s3);
+}
+.sr-changed-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s3);
+    justify-content: space-between;
+    margin: 0 0 var(--s3);
+}
+.sr-changed-top > .sr-changed-head,
+.sr-changed-top > .sr-changed-path {
+    margin: 0;
 }
 .sr-hit:hover {
     background: var(--raised);

@@ -5,13 +5,14 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, session, shell } from 'electron';
 import electronUpdater from 'electron-updater';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './src/main/api.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
-import { cloudAnswer, usageAnswer } from './src/main/prefs.mjs';
+import { blameOpened, cloudAnswer, usageAnswer } from './src/main/prefs.mjs';
 import { createServeClient } from './src/main/serve.mjs';
 import { createUpdater } from './src/main/updater.mjs';
 
@@ -90,6 +91,13 @@ function start() {
             return runCli(cli.path, args, { env: await proxied(), ...options, cwd: options.cwd && existsSync(options.cwd) ? options.cwd : app.getPath('home') });
         },
         serve: (method, params, options) => serve.request(method, params, options),
+        // Blame's list of a project's files (git ls-files): git as the person's PATH finds it, in that folder, only read.
+        git: (args, { cwd, timeoutMs }) => new Promise((resolve) => {
+            if (!existsSync(cwd)) return resolve({ ok: false, error: 'The project’s folder is not on this computer.' });
+            execFile('git', args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (error, stdout, stderr) => {
+                resolve(error ? { ok: false, error: String(stderr || error.message).trim().split('\n')[0] } : { ok: true, stdout });
+            });
+        }),
     });
 }
 
@@ -156,6 +164,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
     }
     if (method === 'cloudAnswer' || method === 'setCloudAnswer') return cloudAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'usageAnswer' || method === 'setUsageAnswer') return usageAnswer(method, params, { read: readSettings, write: writeSettings });
+    if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings });
     if (method === 'open') return openLink(params?.url);
     if (method === 'updateState') return updater.state();
     if (method === 'checkUpdates') return updater.check();

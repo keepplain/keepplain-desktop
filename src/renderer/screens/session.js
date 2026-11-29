@@ -31,6 +31,7 @@ import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, findNeedles, hasTu
 import { markTerms } from '../search-view.js';
 import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
 import { openConfirm } from './confirm.js';
+import { openBlame } from '../blame-link.js';
 import { openTask } from '../task-link.js';
 
 /** Pixels drawn above and below the view, so a short scroll finds its turns drawn already. */
@@ -48,7 +49,7 @@ state.session = null;
 const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home', task: 'Task', tasks: 'Tasks', blame: 'Blame' };
 
 /** The screens that take the page for a while and bring the session back as it was: its turns kept, and its place. */
-const KEEPS = ['confirm', 'task'];
+const KEEPS = ['confirm', 'task', 'blame'];
 
 /**
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
@@ -493,6 +494,7 @@ async function loadSession() {
     // Sent from here: the site asked what became of it (builds.changed answers; at most once a minute).
     if (info.session?.sent) refreshBuilds();
     loadLinks(sv);
+    if (info.stats?.files) loadFiles(sv);
     // A search hit or a change in a subagent no call starts (cursor null): its block is in the group after the last
     // turn (the program gives the last turn as the hit's cursor; Blame, the turn of the change, which is no call of it).
     const lead = sv.find?.sub ? sv.subs?.subagents.find((h) => h.id === sv.find.sub.id) : null;
@@ -755,8 +757,74 @@ function blockElement(sv, item) {
         else if (sv.expanded && d.classList.contains('kt-steps')) d.open = true;
     }
     childLines(sv, el, item);
+    blameButtons(sv, el, item);
 
     return el;
+}
+
+/** The words the renderer heads a changed file with (its OPS): the line of a change, as the block draws it. */
+const CHANGE_WORDS = new Set(['new', 'changed', 'deleted', 'moved']);
+
+/**
+ * Blame beside each change of a file the session made itself (its own turns, not a subagent's conversation), when the
+ * file is on this computer (sessions.files gives its whole path): Blame opens at that edit. The n-th line of a file in
+ * the block is the n-th turn of the block that changed it (the renderer draws one line per change, in order).
+ */
+function blameButtons(sv, el, item) {
+    if (!sv.files || item.tail) return;
+    const here = new Map(sv.files.filter((f) => f.file).map((f) => [f.path, f]));
+    if (!here.size) return;
+    const shown = (c) => (c.root ? `${c.root}/${c.path}` : c.path);
+    const turns = [];
+    for (let c = item.from; c < item.to; c++) if (sv.store.turns[c]?.change) turns.push({ cursor: c, change: sv.store.turns[c].change });
+    const seen = new Map();
+    for (const head of el.querySelectorAll('p.kt-row, details.kt-tool > summary')) {
+        if (head.closest('.kt-sa') || !CHANGE_WORDS.has(head.querySelector(':scope > .kt-tn')?.textContent)) continue;
+        const path = head.querySelector(':scope > code')?.textContent ?? '';
+        const nth = seen.get(path) ?? 0;
+        seen.set(path, nth + 1);
+        const turn = turns.filter((t) => shown(t.change) === path)[nth];
+        const file = turn ? here.get(turn.change.path) : null;
+        if (!file || head.querySelector(':scope > .sv-blame')) continue;
+        head.insertAdjacentHTML('beforeend', `<button class="btn xs ghost sv-blame" type="button" data-action="sv-blame" data-path="${esc(turn.change.path)}" data-turn="${turn.cursor}" title="Blame ${esc(turn.change.path)}, this edit opened">${icon('blame', 'sm')}Blame</button>`);
+    }
+}
+
+/** Blame of a file this session changed: at the edit given (a turn's change), or at the session's last edit of it. */
+function blameFromSession(el, event) {
+    event?.preventDefault();
+    event?.stopPropagation();
+    const sv = state.session;
+    const f = sv?.files?.find((x) => x.path === el.dataset.path);
+    if (!f?.file) return toast('That file is not on this computer: its project’s folder is elsewhere.', 'bad');
+    const cursor = el.dataset.turn === undefined ? f.cursor : Number(el.dataset.turn);
+    sv.filesOpen = false;
+    openBlame(f.file, { at: { session: sv.id, cursor, subagent: el.dataset.turn === undefined && !f.by_session ? (f.subagents?.[0]?.id ?? null) : null, loose: el.dataset.turn === undefined }, back: 'session' });
+}
+
+/** The files the session changed (sessions.files), for "N files changed" and the Blame beside each change. */
+async function loadFiles(sv) {
+    const r = await serve('sessions.files', { id: sv.id });
+    if (state.session !== sv) return;
+    sv.files = r.ok ? r.result.files : [];
+    sv.filesError = r.ok ? null : r.code === -32601 ? null : (r.error || 'KeepPlain did not answer.');
+    for (const [key, el] of sv.rendered) {
+        const item = sv.items.find((x) => x.key === key);
+        if (item) blameButtons(sv, el, item);
+    }
+    render();
+}
+
+/** "N files changed" opened: each file with its lines added and removed, and Blame when the file is on this computer. */
+function filesHtml(sv) {
+    if (!sv.filesOpen) return '';
+    const rows = sv.files === undefined || sv.files === null
+        ? '<div class="fp"><span class="spinner"></span><span class="muted small">Listing the files…</span></div>'
+        : sv.files.length
+            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${f.file ? `<button class="btn xs blame-btn" type="button" data-action="sv-blame" data-path="${esc(f.path)}" title="Blame ${esc(f.path)}, this session’s last edit of it opened">${icon('blame', 'sm')}Blame</button>` : '<span class="away">not on this computer</span>'}</div>`).join('')
+            : `<p class="small muted">${esc(sv.filesError ?? 'The index lists no file this session changed.')}</p>`;
+
+    return `<div class="sv-files-pop" role="dialog" aria-label="Files this session changed"><p class="eyebrow">Files this session changed</p>${rows}</div>`;
 }
 
 function gapElement(item) {
@@ -1318,11 +1386,15 @@ function headHtml(sv) {
         // Calls and files changed are the whole session's, its subagents' among them (sessions.get stats, as the site's
         // transcriptStats counts them), and their part said.
         stats.subagent_calls ? `${count(stats.calls ?? 0, 'tool call')}, ${n(stats.subagent_calls)} by subagents` : count(stats.calls ?? 0, 'tool call'),
-        ...(stats.files ? [stats.subagent_files ? `${count(stats.files, 'file changed', 'files changed')}, ${n(stats.subagent_files)} by subagents` : count(stats.files, 'file changed', 'files changed')] : []),
+        ...(stats.files ? [{ files: stats.subagent_files ? `${count(stats.files, 'file changed', 'files changed')}, ${n(stats.subagent_files)} by subagents` : count(stats.files, 'file changed', 'files changed') }] : []),
         ...(stats.subagents ? [count(stats.subagents, 'subagent')] : []),
         count(sv.store.total, 'turn'),
     ];
     const sep = '<span class="sep"></span>';
+    // "N files changed" opens the list of them, each with Blame.
+    const fact = (f) => (typeof f === 'string'
+        ? `<span>${esc(f)}</span>`
+        : `<span class="sv-files-at"><button class="link sv-files-btn" type="button" data-action="sv-files" aria-expanded="${Boolean(sv.filesOpen)}" title="The files it changed, each with Blame">${esc(f.files)}${icon('chevron', 'sm')}</button>${filesHtml(sv)}</span>`);
 
     return `<header class="sv-head">
         <div class="grow">
@@ -1331,7 +1403,7 @@ function headHtml(sv) {
                 ${project ? `${sep}<span class="sv-project" title="${esc(s.project?.root ?? s.cwd ?? '')}">${icon('folder', 'sm')}${esc(project)}</span>` : ''}
                 ${start ? `${sep}<time datetime="${esc(start)}">${esc(when(start))}</time>` : ''}
                 ${span >= 1000 ? `${sep}<span>over ${esc(duration(span))}</span>` : ''}
-                ${facts.map((f) => `${sep}<span>${esc(f)}</span>`).join('')}
+                ${facts.map((f) => `${sep}${fact(f)}`).join('')}
                 ${tokensHtml(sv.info.tokens, sep)}
                 ${s.task?.id ? `${sep}<button class="link clip sv-task" data-action="sv-task" title="Open its task: ${esc(s.task.title ?? '')}">${s.task.title && s.task.title !== title ? `Task: ${esc(s.task.title)}` : 'Its task'}</button>` : ''}
                 ${s.task?.id && s.task_link === 'person' ? `<span class="faint small">(you said so)</span><button class="link small" data-action="sv-withdraw" title="Take back your answer that this session is part of that task: KeepPlain asks again">Take back</button>` : ''}</div>
@@ -1511,6 +1583,13 @@ registerScreen({
         click: {
             'sv-back': () => back(),
             'sv-follow': (el) => followSession(el.dataset.id, el.dataset.turn === undefined ? null : Number(el.dataset.turn)),
+            'sv-files': () => {
+                const sv = state.session;
+                if (!sv) return;
+                sv.filesOpen = !sv.filesOpen;
+                render();
+            },
+            'sv-blame': (el, event) => blameFromSession(el, event),
             'sv-kids': () => {
                 const sv = state.session;
                 if (!sv) return;

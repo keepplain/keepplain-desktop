@@ -136,15 +136,28 @@ export const SERVE_METHODS = {
     /** Where the price table is from; {refresh} asks the site now (answered by the stats.prices notification);
      *  {online} whether the program may ask it at all (the person's decision). */
     'stats.prices': { timeoutMs: 15_000 },
+
+    // Blame (screens/blame.js): two steps, so the code shows at once. -32005 without an index (the second step).
+    /** git blame of a file: its lines and commits, and a ticket for the second step (about a fifth of a second). */
+    'blame.file': { timeoutMs: 60_000 },
+    /** The ticket's second step: the agent's edit behind each line, the request before it, the sessions. */
+    'blame.edits': { timeoutMs: 60_000 },
+    /** The files agents edited lately, the latest first (the file picker's first list). */
+    'changes.recent': {},
+    /** The files one session changed (the Session screen's "N files changed", each with Blame). */
+    'sessions.files': {},
 };
 const SERVE_TIMEOUT_MS = 30_000;
 const SERVE_PARAMS_MAX = 1_000_000;
+/** The most files of one repository Blame's picker is given (a monorepo's more are said, not listed). */
+export const PROJECT_FILES_MAX = 50_000;
 
 /**
- * @param {{run: (args: string[], options?: object) => Promise<object>, serve?: (method: string, params: object, options: object) => Promise<any>, serveMethods?: object, now?: () => number}} deps
- *        run: runCli bound to the program and its environment; serve: a request to `keepplain serve` (createServeClient)
+ * @param {{run: (args: string[], options?: object) => Promise<object>, serve?: (method: string, params: object, options: object) => Promise<any>, git?: (args: string[], options: {cwd: string, timeoutMs: number}) => Promise<{ok: boolean, stdout?: string, error?: string}>, serveMethods?: object, now?: () => number}} deps
+ *        run: runCli bound to the program and its environment; serve: a request to `keepplain serve` (createServeClient);
+ *        git: runs git with these arguments in a folder (Blame's list of a project's files)
  */
-export function createApi({ run, serve = null, serveMethods = SERVE_METHODS, now = Date.now }) {
+export function createApi({ run, serve = null, git = null, serveMethods = SERVE_METHODS, now = Date.now }) {
     /** Sessions the confirmation screen shows: id → {agent, folder, at}. */
     const previewed = new Map();
     let login = null;
@@ -275,15 +288,18 @@ export function createApi({ run, serve = null, serveMethods = SERVE_METHODS, now
             return { ok: true, result: { results: results.map((r) => r.result) }, events: [], error: null, details: null };
         },
         /**
-         * git blame of a file the person picked or dropped here, with the session behind each line; from..to blames those
-         * lines only. keepplain runs git in the file's folder: the code stays on this computer, the commits go to the site.
+         * The files of a project's repository, for Blame's file picker: `git ls-files` in its folder on this computer
+         * (the index's project root), as paths from the repository's root. Only read; nothing leaves the computer. At most
+         * PROJECT_FILES_MAX: more says how many were left out.
          */
-        blame({ file, from = null, to = null } = {}) {
-            if (typeof file !== 'string' || file.length > 1000 || !ABSOLUTE.test(file)) return refuse('That is not a file on this computer.');
-            const lines = from === null && to === null ? null : [from, to];
-            if (lines && !(lines.every((n) => Number.isInteger(n) && n > 0 && n <= 1_000_000) && from <= to)) return refuse('Those are not lines of the file.');
+        async projectFiles({ root } = {}) {
+            if (typeof root !== 'string' || root.length > 1000 || !ABSOLUTE.test(root)) return refuse('That is not a folder on this computer.');
+            if (!git) return refuse('git is not reachable from the app.');
+            const r = await git(['-c', 'core.quotepath=off', 'ls-files', '-z'], { cwd: root, timeoutMs: 20_000 });
+            if (!r.ok) return refuse(r.error || 'git could not list the files.');
+            const all = r.stdout.split('\0').filter(Boolean);
 
-            return run(['blame', file, ...(lines ? ['-L', lines.join(',')] : [])], { cwd: file.slice(0, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1), timeoutMs: 120_000 });
+            return { ok: true, result: { files: all.slice(0, PROJECT_FILES_MAX), more: Math.max(0, all.length - PROJECT_FILES_MAX) }, events: [], error: null, details: null };
         },
         /** keepplain limits: what has been recorded, the fit of it (reads the transcripts), recording on, sending on or off. */
         limitsStatus: ({ agent } = {}) => run(['limits', 'status', ...limitsAgent(agent)]),
