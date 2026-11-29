@@ -11,6 +11,8 @@ const updateListeners = new Set();
 ipcRenderer.on('ct:update', (_event, state) => updateListeners.forEach((cb) => cb(state)));
 const serveListeners = new Set();
 ipcRenderer.on('ct:serve', (_event, message) => serveListeners.forEach((cb) => cb(message)));
+const linkListeners = new Set();
+ipcRenderer.on('ct:link', (_event, link) => linkListeners.forEach((cb) => cb(link)));
 
 contextBridge.exposeInMainWorld('ct', {
     call(method, params = {}, onEvent = null) {
@@ -26,6 +28,10 @@ contextBridge.exposeInMainWorld('ct', {
     onServe(cb) {
         serveListeners.add(cb);
         return () => serveListeners.delete(cb);
+    },
+    /** keepplain://blame?… read by the app ({file, line, to}), as it comes after the page asked for the first (linkReady). */
+    onLink(cb) {
+        linkListeners.add(cb);
     },
     /** Where a file dropped on the window is (the Blame screen): the page itself is not told. */
     pathOf(file) {

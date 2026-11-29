@@ -1,0 +1,112 @@
+// Blame opened from an editor: the address keepplain://blame?file=<whole path, percent-encoded>&line=<n>[&to=<n>]
+// (src/main/link.mjs), as the plugin's `keepplain blame --open file:line` hands it to the system. What is checked is what
+// the requirement says: the address is read strictly (only blame, only file, line and to, each once; the path whole,
+// the lines numbers) and its path given as it was meant (spaces, letters past ASCII, the drive's colon, a plus, E: and F:
+// as they are); anything else is not an address of the app and opens nothing; a second start gives its address to the
+// running app instead of opening a second window; the one the app was started with waits until the page can take it;
+// the app registers as the address's handler only when installed; a long file opens at the part that holds the line.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createLinks, linkIn, parseLink } from '../src/main/link.mjs';
+import { partAt } from '../src/renderer/blame.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const address = (file, line, to) => `keepplain://blame?file=${encodeURIComponent(file)}&line=${line}${to ? `&to=${to}` : ''}`;
+
+test('an address of Blame: the path as it was meant, the line, the range', () => {
+    // Spaces, letters past ASCII, the drive's colon: given back as they were.
+    const file = 'F:\\dev\\мой проект\\src\\a b+c.ts';
+    assert.deepEqual(parseLink(address(file, 12), 'win32'), { file, line: 12, to: 12 });
+    assert.deepEqual(parseLink(address(file, 12, 20), 'win32'), { file, line: 12, to: 20 });
+    // A plus is a plus (percent-encoding, not a form's), and forward slashes stay.
+    assert.equal(parseLink('keepplain://blame?file=E:/dev/a+b.js&line=3', 'win32').file, 'E:/dev/a+b.js');
+    // E:\dev and F:\dev are two places: neither is turned into the other here (blame.file finds the project of each).
+    assert.equal(parseLink(address('E:\\dev\\coders.talk\\app\\X.php', 5), 'win32').file, 'E:\\dev\\coders.talk\\app\\X.php');
+    assert.equal(parseLink(address('F:\\dev\\coders.talk\\app\\X.php', 5), 'win32').file, 'F:\\dev\\coders.talk\\app\\X.php');
+    // The parameters in any order; "keepplain://blame/?…" too; the scheme in any case.
+    assert.deepEqual(parseLink(`keepplain://blame/?line=7&file=${encodeURIComponent('/home/me/x y.py')}`, 'linux'), { file: '/home/me/x y.py', line: 7, to: 7 });
+    assert.deepEqual(parseLink(`KEEPPLAIN://blame?file=${encodeURIComponent('/Users/me/ü.swift')}&line=1`, 'darwin'), { file: '/Users/me/ü.swift', line: 1, to: 1 });
+});
+
+test('anything else is not an address of the app: nothing is opened from it', () => {
+    const ok = address('C:\\x\\a.js', 3);
+    assert.ok(parseLink(ok, 'win32'));
+    const bad = [
+        // another action, another scheme, a fragment, nothing at all
+        'keepplain://open?file=C%3A%5Cx%5Ca.js&line=3', 'keepplain://run?cmd=calc', 'keepplain://blame', 'keepplain://blame?', `${ok}#x`,
+        'https://keepplain.com/blame?file=C%3A%5Cx%5Ca.js&line=3', 'javascript:alert(1)', '', ' ', null, undefined, 42, {},
+        // a parameter not known, given twice, without a value
+        `${ok}&run=calc`, `${ok}&line=4`, `${ok}&file=C%3A%5Cy.js`, `${ok}&to`, 'keepplain://blame?file&line=3',
+        // the line not a number, none, zero, negative, a fraction, too big; a range backwards
+        address('C:\\x\\a.js', 'abc'), address('C:\\x\\a.js', '0'), address('C:\\x\\a.js', '-1'), address('C:\\x\\a.js', '1.5'), address('C:\\x\\a.js', '12a'),
+        address('C:\\x\\a.js', '99999999'), address('C:\\x\\a.js', 'abc', 5), address('C:\\x\\a.js', '0', 5),`keepplain://blame?file=${encodeURIComponent('C:\\x\\a.js')}`, address('C:\\x\\a.js', 9, 3), address('C:\\x\\a.js', 3, 'x'),
+        // the path not whole, a share, a control character, broken percent-encoding, too long
+        address('a.js', 1), address('..\\..\\a.js', 1), address('\\\\server\\share\\a.js', 1), address('C:a.js', 1), address('C:\\x\\a\u0000.js', 1), address('C:\\x\\a\n.js', 1),
+        'keepplain://blame?file=C%3A%5C%E0%A4&line=1', `keepplain://blame?file=C:\\${'a'.repeat(1001)}&line=1`, `keepplain://blame?file=C:\\a.js&line=1&to=2${'&'.repeat(5000)}`,
+    ];
+    for (const text of bad) assert.equal(parseLink(text, 'win32'), null, `not an address: ${String(text).slice(0, 80)}`);
+    // Whose paths are whole: a drive on Windows, the root elsewhere.
+    assert.equal(parseLink(address('/home/me/a.js', 1), 'win32'), null);
+    assert.equal(parseLink(address('C:\\x\\a.js', 1), 'linux'), null);
+});
+
+test('a second start gives its address to the running app; the one it was started with waits for the page', () => {
+    // The address among a command line's arguments, Chromium's switches around it.
+    assert.equal(linkIn(['C:\\KeepPlain\\KeepPlain.exe', '--allow-file-access-from-files', 'keepplain://blame?file=C%3A%5Ca.js&line=2']), 'keepplain://blame?file=C%3A%5Ca.js&line=2');
+    assert.equal(linkIn(['KeepPlain.exe', '--inspect']), null);
+    assert.equal(linkIn(null), null);
+
+    const sent = [];
+    const links = createLinks({ send: (l) => sent.push(l), platform: 'win32' });
+    // Before the page is ready: kept, the last one the person clicked wins; nothing sent yet.
+    assert.equal(links.take(['KeepPlain.exe', address('C:\\x\\a.js', 3)]), true);
+    assert.equal(links.take(address('C:\\x\\b.js', 8, 9)), true);
+    // Not an address: not kept, the earlier one stays.
+    assert.equal(links.take(['KeepPlain.exe', 'keepplain://run?cmd=calc']), false);
+    assert.equal(links.take(['KeepPlain.exe']), false);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(links.ready(), { file: 'C:\\x\\b.js', line: 8, to: 9 });
+    // Given once.
+    assert.equal(links.ready(), null);
+    // From then on, each one as it comes.
+    links.take(['KeepPlain.exe', address('C:\\x\\c.js', 1)]);
+    links.take('keepplain://blame?file=relative.js&line=1');
+    assert.deepEqual(sent, [{ file: 'C:\\x\\c.js', line: 1, to: 1 }]);
+});
+
+test('one app: a second start hands over its command line and quits; the window comes forward; macOS sends its own', () => {
+    const main = readFileSync(join(HERE, '..', 'main.mjs'), 'utf8');
+    assert.match(main, /if \(!app\.requestSingleInstanceLock\(\)\) app\.quit\(\);/);
+    assert.match(main, /app\.on\('second-instance', \(_event, argv\) => \{\s*links\.take\(argv\);\s*toFront\(\);/);
+    assert.match(main, /app\.on\('open-url', \(event, url\) => \{\s*event\.preventDefault\(\);\s*links\.take\(url\);/);
+    // The cold start's own command line.
+    assert.match(main, /links\.take\(process\.argv\);/);
+    // The page asks for the one kept (linkReady) and is sent the rest (ct:link), only once past the welcome.
+    assert.match(main, /if \(method === 'linkReady'\) return links\.ready\(\);/);
+    assert.match(main, /broadcast\('ct:link', link\);/);
+    const app = readFileSync(join(HERE, '..', 'src', 'renderer', 'app.js'), 'utf8');
+    assert.match(app, /startLocal\(\);\s*takeLinks\(\);\s*return;/);
+    assert.match(app, /openBlame\(link\.file, \{ goto: \{ from: link\.line, to: link\.to \?\? link\.line \} \}\)/);
+});
+
+test('the app registers as the handler of keepplain:// only when installed, never a copy run while developing', () => {
+    const main = readFileSync(join(HERE, '..', 'main.mjs'), 'utf8');
+    const calls = main.match(/setAsDefaultProtocolClient\([^)]*\)/g) ?? [];
+    assert.equal(calls.length, 1);
+    assert.match(main, /if \(app\.isPackaged && !app\.isDefaultProtocolClient\(SCHEME\)\) app\.setAsDefaultProtocolClient\(SCHEME\);/);
+    // macOS's Info.plist and Linux's desktop entry get it from the build.
+    const pkg = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
+    assert.deepEqual(pkg.build.protocols, [{ name: 'KeepPlain', schemes: ['keepplain'] }]);
+});
+
+test('a long file opens at the part that holds the line', () => {
+    assert.deepEqual(partAt(1, 12_000, 5000), { from: 1, to: 5000 });
+    assert.deepEqual(partAt(5000, 12_000, 5000), { from: 1, to: 5000 });
+    assert.deepEqual(partAt(5001, 12_000, 5000), { from: 5001, to: 10_000 });
+    assert.deepEqual(partAt(11_999, 12_000, 5000), { from: 10_001, to: 12_000 });
+    // A line past the end: the last part.
+    assert.deepEqual(partAt(99_999, 12_000, 5000), { from: 10_001, to: 12_000 });
+});

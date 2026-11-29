@@ -14,6 +14,7 @@ import { loadCloudAnswer } from './parts/cloud.js';
 import { loadLocal, startLocal } from './parts/local-index.js';
 import { loadBuilds } from './parts/sent.js';
 import { countAction, loadUsage, loadUsageAnswer } from './parts/usage.js';
+import { openBlame } from './blame-link.js';
 import { firstScreen } from './setup.js';
 import { setSizeBase } from './storage-view.js';
 
@@ -60,9 +61,21 @@ async function boot() {
         checkAccount();
         loadCloudAnswer();
         startLocal();
+        takeLinks();
         return;
     }
     render();
+}
+
+/**
+ * keepplain://blame?… from an editor (src/main/link.mjs reads it, strictly, in the main process): Blame on its file,
+ * its lines picked and in view, the panel open. The one the app was started with first, then each as it comes. Only
+ * once the person is past the welcome: there it waits, and the window only comes to the front.
+ */
+function takeLinks() {
+    const open = (link) => link?.file && openBlame(link.file, { goto: { from: link.line, to: link.to ?? link.line } });
+    window.ct.onLink?.(open);
+    call('linkReady').then(open, () => {});
 }
 
 boot();

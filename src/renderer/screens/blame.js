@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, pickItemHtml, pickSections, summaryHtml, whyHtml, withEdits,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, whyHtml, withEdits,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -39,7 +39,7 @@ const PART = 5_000;
  * screen Blame was opened from (session, search); part: {from, to} of a long file; times: ms to the code and to the
  * gutter; opened: the files opened here, kept across runs (main's settings).
  */
-state.blame = { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, mode: 'sessions', sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, times: null, opened: [], seq: 0 };
+state.blame = { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, mode: 'sessions', sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, goto: null, times: null, opened: [], seq: 0 };
 
 /** The DOM of the code and its panel, kept across renders (keepElement), and what it is built from. */
 const view = { el: null, groups: [], byLine: [], labels: new Map(), code: [], drawn: null, now: Date.now(), cols: 0 };
@@ -57,13 +57,14 @@ const join = (root, path) => `${String(root).replace(/[\\/]+$/, '')}/${path}`;
 /**
  * Blame $file: the code as soon as git answers (blame.file), the gutter when the index does (blame.edits). at: an edit
  * to open once it is known (from a session or a search hit: {session, cursor, subagent}); back: where Blame was opened
- * from; part: {from, to} of a long file.
+ * from; part: {from, to} of a long file; goto: {from, to}, lines to pick and show with the panel open (an address from an
+ * editor, keepplain://blame: app.js).
  */
-export async function openBlame(file, { at = null, back = null, part = null } = {}) {
+export async function openBlame(file, { at = null, back = null, part = null, goto = null } = {}) {
     const b = state.blame;
     const seq = ++b.seq;
     // A part of a long file keeps the file's length (said by the first answer that refused it whole).
-    Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, times: null, scrollTop: 0 });
+    Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, goto, times: null, scrollTop: 0 });
     view.groups = [];
     keepElement('bl-body', null);
     view.el = null;
@@ -78,13 +79,28 @@ export async function openBlame(file, { at = null, back = null, part = null } = 
         b.why = r.details?.why ?? (r.code === -32602 ? 'not_whole' : null);
         b.lines = r.details?.lines ?? null;
         b.error = r.code === 'old_program' || r.code === -32601 ? 'old' : friendly(r.error, r.code);
+        // A long file opened at a line: the part that holds it, as the person would pick it.
+        if (b.why === 'too_long' && goto && b.lines && !part) return openBlame(file, { back, goto, part: partAt(goto.from, b.lines, PART) });
         return render();
     }
     b.doc = fileDoc(r.result);
     b.phase = 'ready';
     b.times = { file: Math.round(performance.now() - t0), edits: null };
     render();
+    // The lines asked picked at once (their panel says the gutter is being found), again once it is.
+    if (goto) setTimeout(() => b.seq === seq && pickGoto(), 0);
     askEdits(seq, t0);
+}
+
+/** The lines an address asked for (state.blame.goto), picked, in view, their panel open: those of them the file has. */
+function pickGoto() {
+    const b = state.blame;
+    const d = b.doc;
+    if (!b.goto || !d?.lines.length || !view.el?.isConnected) return;
+    const first = d.lines[0].n;
+    const last = d.lines.at(-1).n;
+    if (b.goto.from > last || b.goto.to < first) return;
+    select(Math.max(first, b.goto.from), Math.min(last, b.goto.to));
 }
 
 /** The second step, unless the person left the file meanwhile (another file, another screen: asked when they come back). */
@@ -98,7 +114,7 @@ async function askEdits(seq, t0 = performance.now()) {
     if (b.seq !== seq || b.doc !== doc) return;
     if (!r.ok) {
         // A ticket kept too long (the person was away more than ten minutes): git blame again, then this.
-        if (r.code === -32002) return openBlame(b.file, { at: b.at, back: b.back, part: b.part });
+        if (r.code === -32002) return openBlame(b.file, { at: b.at, back: b.back, part: b.part, goto: b.goto });
         b.editsError = { code: r.code, text: r.code === -32005 ? null : friendly(r.error, r.code) };
         b.mode = 'git';
         return render();
@@ -120,6 +136,8 @@ async function askEdits(seq, t0 = performance.now()) {
     }
     render();
     if (g) select(g.from, g.to, { focusGroup: true });
+    // Opened at lines (an address): picked now if they were not yet; what the person picked meanwhile stays.
+    else if (b.goto && !b.sel) pickGoto();
     else paintWhy();
 }
 

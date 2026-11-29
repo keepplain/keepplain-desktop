@@ -219,6 +219,24 @@
     background: repeating-linear-gradient(135deg, var(--warn) 0 2px, transparent 2px 4px);
     outline: 1px solid var(--warn-line);
 }
+/* What the snapshots saw, told apart from "no agent edit" (plain grey) and from each other: by hand solid and darker,
+   between turns dashed, during an agent's turns striped. */
+.bl-bar > span.k-hand,
+.bl-legend .k-hand i {
+    background: var(--muted);
+}
+.bl-bar > span.k-between {
+    background: repeating-linear-gradient(90deg, var(--muted) 0 4px, var(--line-strong) 4px 6px);
+}
+.bl-legend .k-between i {
+    background: repeating-linear-gradient(90deg, var(--muted) 0 2px, var(--line-strong) 2px 4px);
+}
+.bl-bar > span.k-during {
+    background: repeating-linear-gradient(135deg, var(--muted) 0 3px, var(--line-strong) 3px 6px);
+}
+.bl-legend .k-during i {
+    background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--line-strong) 2px 4px);
+}
 .bl-legend .pct {
     color: var(--faint);
     white-space: nowrap;

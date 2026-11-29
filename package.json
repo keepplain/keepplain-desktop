@@ -27,6 +27,14 @@
     "build": {
         "appId": "com.keepplain.desktop",
         "productName": "KeepPlain",
+        "protocols": [
+            {
+                "name": "KeepPlain",
+                "schemes": [
+                    "keepplain"
+                ]
+            }
+        ],
         "artifactName": "keepplain-desktop-${version}-${os}-${arch}.${ext}",
         "directories": {
             "output": "out"

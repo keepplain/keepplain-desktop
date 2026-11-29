@@ -261,6 +261,62 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     assert.deepEqual(d.indexing, { status: 'running', done: 5, total: 9 });
 });
 
+/** Step 5: a commit that names no session (C, as a sync script's), its lines found by the snapshots in its time: one
+ *  changed between turns while another session worked (1), one an agent's command wrote (2), one no stretch holds (3);
+ *  and a commit the snapshots saw nothing of (D, line 4). */
+function step5() {
+    const C = 'c'.repeat(40);
+    const D = 'd'.repeat(40);
+    const lines = [1, 2, 3, 4].map((n) => ({ n, commit: n < 4 ? C : D, text: `y${n}` }));
+    const file = fileDoc({ file: 'src/lib/site/transcript-html.js', root: 'F:/app', lines, commits: { [C]: { short: '12b010f', subject: 'chore(sync)', author: 'shevt', author_time: '2026-11-29T10:51:59Z' }, [D]: { short: '1111111', subject: 'Old', author: 'Olga', author_time: '2026-11-01T10:00:00Z' } } });
+    const between = { from: '2026-11-29T00:16:00Z', to: '2026-11-29T00:45:00Z' };
+    const hunks = (n) => [{ header: `@@ -0,0 +${n},1 @@`, old_start: 0, new_start: n, at: n, lines: [`+y${n}`], places: [n] }];
+    const edits = {
+        h: { key: 'h', session: 's9', agent: 'claude-code', title: 'App fixes', cursor: 40, path: 'src/lib/site/transcript-html.js', op: 'update', at: '2026-11-29T00:46:00Z', by: 'person', between, found_by: 'snapshots_before',
+            others: [{ id: 'orch', agent: 'claude-code', title: 'Memory plan review', names: 'path' }], request: { cursor: 40, text: 'Go on with the screen please, all of it', from: 'person', prompt: 4, at: '2026-11-29T00:46:00Z' }, then: null, prompts: 9, said: null, additions: 1, deletions: 0, lines: 1, hunks: hunks(1) },
+        w: { key: 'w', session: 's8', agent: 'claude-code', title: 'Sync the site', cursor: 77, path: 'src/lib/site/transcript-html.js', op: 'update', at: '2026-11-29T10:40:00Z', basis: 'snapshot', by: 'agent', between, found_by: 'snapshots_before', subagents: [],
+            command: { cursor: 76, text: 'Bash {…', command: 'cp ../site/transcript-html.js src/lib/site/transcript-html.js', writes: 'writes' }, request: null, then: null, prompts: 3, said: null, additions: 1, deletions: 0, lines: 1, hunks: hunks(2) },
+    };
+    const lineEdits = [
+        { n: 1, edit: null, none: 'between_turns', hand: 'h', match: 'text', hunk: 0 },
+        { n: 2, edit: 'w', match: 'text', hunk: 0 },
+        { n: 3, edit: null, none: 'no_session' },
+        { n: 4, edit: null, none: 'no_session' },
+    ];
+    return withEdits(file, { lines: lineEdits, edits, kept_since: '2026-10-01T00:00:00Z' });
+}
+
+test('a commit that names no session: its lines found by the git snapshots in its time are said so, apart from an agent’s edit; one they do not hold is not said to be by hand', () => {
+    const d = step5();
+    // Between turns, committed: by hand or the session named, and how it was found.
+    const btw = text(whyHtml(d, { from: 1, to: 1 }));
+    assert.match(btw, /Changed between turns\./);
+    assert.match(btw, /Memory plan review/);
+    assert.match(btw, /12b010f chore\(sync\)/);
+    assert.match(btw, /This session was found by the git snapshots, not by an edit of an agent’s: they saw the file change in its stretch after the commit before 12b010f \(within 7 days\), up to 12b010f\./);
+    assert.doesNotMatch(btw, /[Nn]ot committed/);
+    assert.match(btw, /Then you asked · prompt 4 of 9 · /);
+    // The request after the change was another session's message, not the person's: said as that session's.
+    const sent = step5();
+    sent.edits.h.request = { cursor: 40, text: 'The step is accepted; a new task in the same tree', from: 'session', message: 7, by: 'Memory plan review', by_id: 'local_dec98603', by_session: 'orch', at: '2026-11-29T00:46:00Z' };
+    const sentHtml = whyHtml(sent, { from: 1, to: 1 });
+    assert.match(text(sentHtml), /Then Memory plan review asked · message 7 · /);
+    assert.doesNotMatch(text(sentHtml), /Then you asked/);
+    assert.match(sentHtml, /data-action="bl-open-by" data-id="orch"/);
+    // An agent's command, committed by the script's commit: found by the snapshots, said apart from edits_before.
+    const cmd = text(whyHtml(d, { from: 2, to: 2 }));
+    assert.match(cmd, /This session was found by the git snapshots, not by an edit of an agent’s/);
+    assert.doesNotMatch(cmd, /this session’s agent edited the file after the commit before it/);
+    // A line of that commit no stretch holds: what is known, never "committed by hand".
+    const left = text(whyHtml(d, { from: 3, to: 3 }));
+    assert.match(left, /Commit 12b010f names no session\. The git snapshots saw other lines of this commit change in sessions’ stretches, but none holds this one/);
+    assert.doesNotMatch(left, /committed by hand/);
+    assert.match(left, /and the stretches in that time in which the git snapshots saw the file change\. None of them holds these lines\./);
+    // A commit the snapshots saw nothing of: as before.
+    assert.match(text(whyHtml(d, { from: 4, to: 4 })), /committed by hand, or by a session this computer never had/);
+    assert.match(text(whyHtml(d, { from: 4, to: 4 })), /There are none\./);
+});
+
 test('a range over several edits lists each, to pick one', () => {
     const html = whyHtml(doc(), { from: 3, to: 11 });
     assert.match(text(html), /Lines 3–11 · 3 edits/);

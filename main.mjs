@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './src/main/api.mjs';
+import { SCHEME, createLinks } from './src/main/link.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
 import { blameOpened, cloudAnswer, usageAnswer } from './src/main/prefs.mjs';
@@ -106,6 +107,36 @@ function broadcast(channel, data) {
     BrowserWindow.getAllWindows().forEach((w) => !w.webContents.isDestroyed() && w.webContents.send(channel, data));
 }
 
+/** The app's one window, once made. */
+let mainWindow = null;
+
+/** The window to the front: restored if minimized, shown, focused. */
+function toFront() {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+}
+
+/**
+ * keepplain://blame?… (src/main/link.mjs): from an editor through the system, given to this app on a cold start (its
+ * command line), to the running one by a second start (second-instance: Windows, Linux) or by macOS (open-url). The
+ * page asks for one kept until it can take it (linkReady), and is sent the next as they come.
+ */
+const links = createLinks({
+    send: (link) => {
+        broadcast('ct:link', link);
+        toFront();
+    },
+});
+links.take(process.argv);
+app.on('open-url', (event, url) => {
+    event.preventDefault();
+    links.take(url);
+    toFront();
+});
+
 function createWindow() {
     const { bounds } = readSettings();
     const win = new BrowserWindow({
@@ -166,6 +197,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
     if (method === 'usageAnswer' || method === 'setUsageAnswer') return usageAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings });
     if (method === 'open') return openLink(params?.url);
+    if (method === 'linkReady') return links.ready();
     if (method === 'updateState') return updater.state();
     if (method === 'checkUpdates') return updater.check();
     if (method === 'installUpdate') return updater.install();
@@ -209,11 +241,16 @@ if (process.platform === 'win32' && !process.windowsStore) app.setAppUserModelId
 
 app.whenReady().then(() => {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
-    const win = createWindow();
+    // The system sends keepplain:// to this app: only the installed one registers it, never a copy run while developing
+    // (it would take the address from the installed app, in the person's own system settings). macOS and Linux also
+    // have it from the build (package.json, build.protocols).
+    if (app.isPackaged && !app.isDefaultProtocolClient(SCHEME)) app.setAsDefaultProtocolClient(SCHEME);
+    mainWindow = createWindow();
     updater.schedule();
-    app.on('second-instance', () => {
-        if (win.isMinimized()) win.restore();
-        win.focus();
+    // A second start gives its command line here and quits: an address in it opens Blame, else the window comes forward.
+    app.on('second-instance', (_event, argv) => {
+        links.take(argv);
+        toFront();
     });
 });
 app.on('window-all-closed', () => app.quit());
