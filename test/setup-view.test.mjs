@@ -10,15 +10,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, cloudChoice, cloudQuestionNeeded, comparisonHtml, countParts, firstScreen, indexState, launchAction, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
 
 test('a new person starts at the welcome; one set up before goes straight into the app, and indexing starts by itself', () => {
     assert.equal(firstScreen({ signedIn: false, connected: false }), 'welcome');
-    // Signed in but no agent connected: the welcome again (it connects them).
+    // Signed in but no agent connected: the welcome again (it connects them)...
     assert.equal(firstScreen({ signedIn: true, connected: false }), 'welcome');
+    // ...unless the person went on without them, which turned the index on: the app, not the welcome every time.
+    assert.equal(firstScreen({ signedIn: true, connected: false, indexOn: true }), 'home');
+    assert.equal(firstScreen({ signedIn: false, connected: false, indexOn: true }), 'welcome');
     // Set up before: the app. There is no index step to stop at, whatever the index.
     assert.equal(firstScreen({ signedIn: true, connected: true }), 'home');
 
@@ -43,6 +46,48 @@ test('a new person starts at the welcome; one set up before goes straight into t
     assert.equal(launchAction(index({ enabled: true }), { connecting: true }), 'run');
     assert.equal(launchAction(index({ enabled: true, built: true, run: run({ status: 'stopped', done: 900 }) }), { connecting: true }), 'run');
     assert.equal(launchAction(index({ enabled: true, built: true, sessions: 1994, run: run() }), { connecting: true }), null);
+});
+
+test('connecting on the welcome: each agent asked has what the program said of it, also one it could not add from here', () => {
+    // enable's answer when no agent's command is found (the full check, finding 2): no step at all, the reasons in its
+    // done event's notes, one per agent and starting with its name.
+    const done = { event: 'done', installed: [], failed: [], notes: ['Claude Code: its command is not in PATH. Inside Claude Code: /plugin marketplace add C:\k\plugin, then /plugin install keepplain@keepplain-local.', 'Codex: its command is not in PATH. In a terminal where it is: codex plugin add keepplain@keepplain-local.'] };
+    const outcomes = agentOutcomes(['claude-code', 'codex'], [], done);
+    assert.deepEqual(outcomes.map((o) => [o.agent, o.status]), [['claude-code', 'skipped'], ['codex', 'skipped']]);
+    assert.match(outcomes[0].note, /^Its command is not in PATH\. Inside Claude Code: \/plugin marketplace add/);
+    assert.match(outcomes[1].note, /^Its command is not in PATH\. In a terminal where it is: codex plugin add/);
+
+    // An agent with a step keeps it (a failure with its reason); one the done event says nothing of has status's note.
+    const steps = [{ agent: 'cursor', status: 'failed', message: 'hooks.json could not be written', details: 'EACCES' }];
+    const status = [{ id: 'pi', notes: ['Its command is not in PATH, so its plugins cannot be listed or installed from here.'] }];
+    const mixed = agentOutcomes(['cursor', 'pi', 'antigravity'], steps, { notes: [] }, status);
+    assert.deepEqual(mixed.map((o) => [o.agent, o.status, o.message ?? o.note]), [
+        ['cursor', 'failed', 'hooks.json could not be written'],
+        ['pi', 'skipped', 'Its command is not in PATH, so its plugins cannot be listed or installed from here.'],
+        ['antigravity', 'skipped', null],
+    ]);
+});
+
+test('after an update that changed the index, it is said to be read again until all of it is, with nothing to press', () => {
+    const upgrade = { from: 9, to: 10, at: '2026-11-28T20:00:00.000Z', sessions_before: 2012 };
+    // The first moments: the program emptied the index, its run has not counted yet (the last one is a hook's).
+    const first = index({ enabled: true, built: true, upgrade, run: run({ scope: 'sessions', total: 1, done: 1 }) });
+    assert.equal(rebuilding(first), true);
+    assert.equal(indexState(first), 'going');
+    assert.equal(launchAction(first), null, 'nothing starts it from here: the program does');
+    assert.deepEqual(rebuildProgress(first), { text: 'KeepPlain was updated, and the index is being read again', short: 'Rebuilding the index…', value: null, max: null });
+    // Its run going: how far.
+    const going = index({ enabled: true, built: true, sessions: 640, upgrade, run: run({ status: 'running', upgrade: { from: 9, to: 10 }, total: 2012, done: 640 }) });
+    assert.equal(rebuildProgress(going).text, 'KeepPlain was updated, and the index is being read again: 640 of 2,012 sessions so far');
+    assert.equal(rebuildProgress(going).short, 'Rebuilding 640 of 2,012');
+    // Stopped half way (the computer slept): still being read again (the program goes on), never "Continue".
+    const stopped = index({ enabled: true, built: true, upgrade, run: run({ status: 'stopped', upgrade: { from: 9, to: 10 }, total: 2012, done: 900 }) });
+    assert.equal(indexState(stopped), 'going');
+    assert.equal(launchAction(stopped), null);
+    // Done: upgrade is gone from index.status, and the index is as any other.
+    const done = index({ enabled: true, built: true, sessions: 2012, upgrade: null, run: run({ upgrade: { from: 9, to: 10 } }) });
+    assert.equal(rebuilding(done), false);
+    assert.equal(indexState(done), 'ready');
 });
 
 test('after a restart the app shows the run where it is, never starts it again; one that did not finish is explained', () => {
@@ -126,11 +171,13 @@ test('the comparison: what leaves first, only what is there, no numbers', () => 
     assert.match(comparisonHtml(), /On this computer <span class="faint">\(default\)<\/span>/);
 });
 
-test('only the index and storage methods the app calls get through, none of the statistics', () => {
+test('only the index, storage and statistics methods the app calls get through', () => {
     const index = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('index.'));
     assert.deepEqual(index.sort(), ['index.count', 'index.enable', 'index.run', 'index.status']);
-    // The Storage page (screens/storage.js) calls these three; the Statistics screen is not there yet.
+    // The Storage page (screens/storage.js) calls these three.
     const storage = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('storage.'));
     assert.deepEqual(storage.sort(), ['storage.clear', 'storage.keep', 'storage.usage']);
-    assert.ok(!Object.keys(SERVE_METHODS).some((m) => /^stats\./.test(m)));
+    // The Statistics screen (screens/stats.js) calls these two, and nothing else of stats.*.
+    const stats = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('stats.'));
+    assert.deepEqual(stats.sort(), ['stats.prices', 'stats.usage']);
 });

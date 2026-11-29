@@ -2,17 +2,46 @@
 // for a person set up before the local version, the agents with their switches, the import of past sessions while it
 // goes, and the last session sent.
 import { agentName, ago, alertHtml, esc, icon, mark, plural, LOCALE } from '../lib/html.js';
-import { call, checkAccount, connectedAgents, friendly, loadStatus, onStatus, render, state, toast } from '../core.js';
+import { call, checkAccount, connectedAgents, friendly, loadStatus, onStatus, render, serve, siteHost, state, toast } from '../core.js';
 import { waitingTotal } from '../memory.js';
-import { agentSteps, onAgentEvent, todo } from '../parts/agent-steps.js';
+import { agentSteps, noteHtml, onAgentEvent, todo } from '../parts/agent-steps.js';
 import { answerCloud, cloudCardHtml, loadCloudAnswer } from '../parts/cloud.js';
 import { indexSection } from '../parts/local-index.js';
+import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
+import { loadUsage, loadUsageAnswer, usageQuestionHtml } from '../parts/usage.js';
+import { sentHtml } from '../sent-view.js';
 import { cloudQuestionNeeded } from '../setup.js';
 import { registerScreen } from '../shell.js';
+import { usageLeaves, usageQuestionNeeded } from '../usage-view.js';
 
 /** The agent being switched on or off, with its steps; and whether Stop of the import is under way. */
 state.agentOp = null;
 state.pastBusy = false;
+/** The last session sent, as the index has it (sessions.get: its sent, with what the site says): {id, sent} or null. */
+state.homeSent = null;
+
+/** Reads the last sent session's state on the site (sessions.get), and asks the site again when it is one. */
+async function loadLastSent() {
+    const id = state.status?.last_sent?.session_id;
+    if (!id) return;
+    const r = await serve('sessions.get', { id });
+    // Not in the index (or no index): the card says what keepplain status says, as before.
+    state.homeSent = r.ok && r.result?.session?.sent ? { id, sent: r.result.session.sent } : null;
+    if (state.homeSent) refreshBuilds();
+    render();
+}
+// Another session sent since (keepplain status says), or the app's start: its state read once.
+let lastSentAsked = null;
+onStatus(() => {
+    const id = state.status?.last_sent?.session_id ?? null;
+    if (id && id !== lastSentAsked) {
+        lastSentAsked = id;
+        loadLastSent();
+    }
+});
+onBuildsChanged((ids) => {
+    if (state.view === 'home' && state.homeSent && (!ids.length || ids.includes(state.homeSent.id))) loadLastSent();
+});
 
 function viewHome() {
     const st = state.status;
@@ -20,14 +49,18 @@ function viewHome() {
     const acc = state.account;
     const agents = connectedAgents();
     const user = st.account?.username ?? acc?.username;
-    const signedOut = !st.signed_in || (acc && !acc.ok);
+    // Only the site's no to the saved sign-in asks the person to sign in again; a site that does not answer is said as such.
+    const signedOut = !st.signed_in || Boolean(acc?.expired);
+    const away = st.signed_in && acc?.ok === false && !acc.expired;
     const waiting = waitingTotal(state.memory?.counts);
     const askCloud = cloudQuestionNeeded({ signedIn: st.signed_in, connected: agents.length > 0, saved: state.cloud.saved });
+    // The usage question after the cloud one, once, for an account signed in (the report goes with its sign-in).
+    const askUsage = usageQuestionNeeded({ signedIn: st.signed_in && !acc?.expired, status: state.usage.status, saved: state.usage.saved, cloudAsked: askCloud });
 
     // One thing to press on this screen, the one that matters most now: signing in, then what waits in Memory.
     let lead;
     if (signedOut) lead = 'Sign in again to send sessions and get the rules you keep on the site.';
-    else if (!agents.length) lead = 'No agent is connected: switch one on below so KeepPlain can see its sessions.';
+    else if (!agents.length) lead = 'No agent is connected: switch one on below so KeepPlain works inside it and keeps the index up to date.';
     else lead = `Connected to ${agents.map((a) => esc(a.name)).join(', ')}. ${closedNote(agents)}`;
     const primary = signedOut
         ? `<button class="btn primary" data-action="relogin" ${state.wizard.phase === 'login' ? 'disabled' : ''}>${state.wizard.phase === 'login' ? '<span class="spinner"></span> Waiting…' : 'Sign in'}</button>`
@@ -41,12 +74,14 @@ function viewHome() {
         <header class="page-head"><div class="grow"><h1>${user ? `Hi, @${esc(user)}` : 'Hi there'}</h1><p class="sub">${lead}</p></div>${primary}</header>
         ${signedOut ? `<div class="notice warn">${icon('alert', 'sm')}<div class="grow"><strong>${st.signed_in ? 'Your sign-in has expired' : 'You are not signed in'}</strong> Everything on this computer keeps working. Signing in opens your browser.</div></div>
             ${state.wizard.phase === 'login' && state.wizard.login ? `<div class="code-box">Check that your browser shows <span class="code">${esc(state.wizard.login.user_code)}</span> then press Connect. <button class="link" data-action="cancel-login">Cancel</button></div>` : ''}` : ''}
+        ${away ? `<div class="notice">${icon('cloud', 'sm')}<div class="grow"><strong>${esc(siteHost())} is not answering right now</strong> You are still signed in, and everything on this computer keeps working; sending waits until it answers.<div class="small faint">${esc(acc.error)}</div></div><button class="btn sm" data-action="recheck" ${acc.checking ? 'disabled' : ''}>${acc.checking ? '<span class="spinner"></span> ' : ''}Try again</button></div>` : ''}
         ${askCloud ? cloudCardHtml() : ''}
+        ${askUsage ? usageQuestionHtml() : ''}
         ${waiting && askCloud ? waitingCard(waiting) : ''}
         ${indexSection()}
         ${pastCard(st.past_import)}
         <section class="section">
-            <div class="section-head"><h2>Your agents</h2><span class="small muted">Switch one on to let KeepPlain see its sessions.</span></div>
+            <div class="section-head"><h2>Your agents</h2><span class="small muted">Switch one on to give it your memory and keep its sessions indexed as it works.</span></div>
             <div class="agents">${present.map(agentCard).join('')}</div>
             ${absent.length ? `<p class="small faint absent-line">Not installed here: ${absent.map((a) => `<span class="chip off">${mark(a.id, 'xs off')}${esc(a.name)}</span>`).join('')}</p>` : ''}
         </section>
@@ -66,9 +101,11 @@ function waitingCard(waiting) {
 
 /** What keeps working with the window closed: the agents' own plugin, which the app only sets up. */
 function closedNote(agents) {
+    const one = agents.length === 1;
+
     return agents.some((a) => a.auto !== 'off')
-        ? 'KeepPlain works inside them, also with this window closed; they send sessions on their own.'
-        : 'KeepPlain works inside them, also with this window closed.';
+        ? `KeepPlain works inside ${one ? 'it' : 'them'}, also with this window closed; ${one ? 'it sends' : 'they send'} sessions on ${one ? 'its' : 'their'} own.`
+        : `KeepPlain works inside ${one ? 'it' : 'them'}, also with this window closed.`;
 }
 
 function whatLeaves() {
@@ -76,8 +113,9 @@ function whatLeaves() {
     const text = auto.length
         ? `Sessions from ${auto.map((a) => esc(a.name)).join(', ')} are sent automatically, with secrets hidden first.`
         : 'Only sessions you choose leave this computer, with secrets hidden first.';
+    const usage = usageLeaves(state.usage.status?.on);
 
-    return `${text} <button class="link" data-action="open" data-url="${esc(state.status?.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">What leaves your computer</button>`;
+    return `${text}${usage ? ` ${usage}` : ''} <button class="link" data-action="open" data-url="${esc(state.status?.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">What leaves your computer</button>`;
 }
 
 function agentCard(a) {
@@ -97,17 +135,11 @@ function agentCard(a) {
     return `<div class="agent ${a.present ? '' : 'absent'}">
         <div class="row">${mark(a.id, a.present ? '' : 'off')}<div class="grow"><div class="name">${esc(a.name)}</div><div class="state">${line}</div></div>
             <label class="switch" title="${on ? 'Disconnect' : 'Connect'} ${esc(a.name)}"><input type="checkbox" aria-label="${esc(a.name)}" data-action="toggle-agent" data-agent="${esc(a.id)}" ${on ? 'checked' : ''} ${canSwitch ? '' : 'disabled'}><span></span></label></div>
-        ${note && a.present ? noteHtml(a, note) : ''}
+        ${note && a.present ? noteHtml(note) : ''}
         ${op ? agentSteps(op.steps.filter((s) => s.status === 'failed')) + alertHtml('bad', op.error) + (op.todo.length ? alertHtml('warn', op.todo.join(' ')) : '') : ''}
     </div>`;
 }
 
-/** An agent's note: its first sentence, and the rest (often a command and a long path) a click away. */
-function noteHtml(a, note) {
-    const [first, ...rest] = String(note).split(/(?<=\.)\s+/);
-
-    return `<div class="agent-note">${icon('alert', 'sm')}<div class="grow">${esc(first)}${rest.length ? `<details><summary>How to add it by hand</summary><p class="breakable">${esc(rest.join(' '))}</p></details>` : ''}</div></div>`;
-}
 
 /** The import of past sessions while it goes (keepplain import-past): how far, why it waits, and Stop. */
 function pastCard(p) {
@@ -132,7 +164,7 @@ async function stopPast() {
     render();
     const r = await call('pastStop');
     state.pastBusy = false;
-    if (!r.ok) toast(friendly(r.error), 'bad');
+    if (!r.ok) toast(friendly(r.error, r.code), 'bad');
     await loadStatus({ quiet: true });
 }
 
@@ -166,10 +198,14 @@ function lastSentCard(last) {
             <button class="btn" data-action="go" data-view="sessions">${icon('send', 'sm')}Send a session</button></div>`;
     }
     const where = last.space?.type === 'team' ? `the ${esc(last.space.name)} team` : last.space?.type === 'personal' ? 'your private drafts' : null;
+    // What the site says of it now (the index has it): its state and what can be done with it.
+    const known = state.homeSent?.id === last.session_id ? state.homeSent.sent : null;
+    const title = known?.build?.title;
 
-    return `<div class="card row-card">${mark(last.agent ?? 'claude-code')}<div class="grow"><strong>Last sent ${esc(ago(last.at))}</strong>
-        <div class="small muted">${esc(agentName(last.agent ?? 'claude-code'))} session${where ? ` to ${where}` : ''}${last.how === 'auto' ? ', automatically' : last.how === 'past' ? ', imported from before KeepPlain' : ''}</div></div>
-        ${last.url ? `<button class="btn" data-action="open" data-url="${esc(last.url)}">Open draft ${icon('out', 'sm')}</button>` : ''}</div>`;
+    return `<div class="card row-card sent-card">${mark(last.agent ?? 'claude-code')}<div class="grow"><strong>Last sent ${esc(ago(last.at))}${title ? `: ${esc(title)}` : ''}</strong>
+        <div class="small muted">${esc(agentName(last.agent ?? 'claude-code'))} session${where ? ` to ${where}` : ''}${last.how === 'auto' ? ', automatically' : last.how === 'past' ? ', imported from before KeepPlain' : ''}</div>
+        ${known ? sentHtml(known, { builds: state.builds, host: siteHost(), place: 'card' }) : ''}</div>
+        ${!known && last.url ? `<button class="btn" data-action="open" data-url="${esc(last.url)}">Open draft ${icon('out', 'sm')}</button>` : ''}</div>`;
 }
 
 async function toggleAgent(id, on) {
@@ -178,7 +214,7 @@ async function toggleAgent(id, on) {
     render();
     const r = await call('setAgent', { agent: id, on }, (e) => onAgentEvent(e, op.steps));
     const last = r.events.at(-1);
-    if (!r.ok) op.error = friendly(r.error);
+    if (!r.ok) op.error = friendly(r.error, r.code);
     op.todo = on ? todo(last) : [];
     op.finished = true;
     const worked = !op.error && !op.steps.some((s) => s.status === 'failed');
@@ -207,7 +243,7 @@ async function relogin() {
     });
     w.phase = 'idle';
     if (r.ok) toast('Signed in');
-    else if (!r.cancelled) toast(friendly(r.error), 'bad');
+    else if (!r.cancelled) toast(friendly(r.error, r.code), 'bad');
     await loadStatus({ quiet: true });
     await checkAccount();
 }
@@ -221,10 +257,14 @@ registerScreen({
     enter() {
         if (state.status?.signed_in && !state.account) checkAccount();
         if (state.cloud.saved === undefined && state.status?.signed_in) loadCloudAnswer();
+        if (state.status?.signed_in && state.usage.saved === undefined) loadUsageAnswer();
+        if (state.usage.status === undefined) loadUsage();
+        loadLastSent();
     },
     actions: {
         click: {
             relogin,
+            recheck: () => checkAccount(),
             'past-stop': stopPast,
             'cloud-save': () => answerCloud(),
             'cloud-later': () => answerCloud('later'),

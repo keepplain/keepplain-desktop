@@ -98,8 +98,31 @@ const NONE = {
     unknown: ['Sessions not looked up', 'Sign in, or check the connection, to see the sessions behind this commit.'],
 };
 
+/**
+ * The sessions of this computer's index behind a commit (here: screens/blame.js, lookHere), each opened on the Session
+ * screen at the turn that changed the file when the index says which: {loading, found: [{id, title, agent, cursor, own}],
+ * missing: [id], error}. missing: a session the commit names that the index does not have.
+ */
+export function hereHtml(here, commit) {
+    if (!here) return '';
+    if (here.loading) {
+        const named = commit?.local ? `<div class="what">${esc(commit.local.title || commit.local.first_prompt || 'A session on this computer')}</div>` : '';
+        return `<div class="bl-session ${agentClass(commit?.local?.agent)}"><i></i><div class="grow">${named}<div class="small muted"><span class="spinner"></span> Looking in this computer’s index…</div></div></div>`;
+    }
+    const found = here.found.map((s) => `<div class="bl-session ${agentClass(s.agent)}"><i></i><div class="grow">
+            <div class="what">${esc(s.title || 'Untitled session')}</div>
+            <div class="small muted">${esc(NAMES[s.agent] ?? s.agent ?? 'Agent')} · ${s.cursor === null ? 'named by the commit; the index does not say at which turn, so it opens at the start' : s.own === false ? 'it saw this change' : s.subagent ? 'a subagent of it made this change' : 'it made this change'}</div>
+            <button class="link small" data-action="blame-open-session" data-id="${esc(s.id)}"${s.cursor === null ? '' : ` data-turn="${Number(s.cursor)}"`}${commit?.path ? ` data-path="${esc(commit.path)}"` : ''}${s.subagent ? ` data-sub="${esc(s.subagent)}"` : ''}>${s.cursor === null ? 'Open the session' : 'Open at the turn'}</button></div></div>`);
+    const missing = here.missing.map((id) => `<div class="bl-session ag-none"><i></i><div class="grow">
+            <div class="what">Not in this computer’s index</div>
+            <div class="small muted">The commit names session <code>${esc(id.slice(0, 8))}</code>, which KeepPlain has not read here: it ran on another computer, or its agent removed it.</div></div></div>`);
+    const error = here.error ? `<p class="small faint">${esc(here.error)}</p>` : '';
+
+    return [...found, ...missing].join('') + error;
+}
+
 /** The panel of one commit: what git says of it, and the sessions behind it with a way to each. */
-export function panelHtml(sha, data) {
+export function panelHtml(sha, data, here = null) {
     const c = data.commits[sha];
     if (!c) return '';
     const lines = data.lines.filter((l) => l.commit === sha).length;
@@ -111,15 +134,19 @@ export function panelHtml(sha, data) {
     const closed = (c.closed ?? []).map((s) => `<div class="bl-session ${agentClass(s.agent)}"><i></i><div class="grow">
             <div class="what">${esc(s.author ?? 'A teammate')}’s session${s.team ? ` in ${esc(s.team)}` : ''}</div><div class="small muted">${esc(NAMES[s.agent] ?? s.agent ?? 'Agent')} · its transcript is for the team’s owners and admins.</div>
             ${s.url ? `<button class="link small" data-action="open" data-url="${esc(s.url)}">Open its page</button>` : ''}</div></div>`);
-    const local = c.local ? [`<div class="bl-session ${agentClass(c.local.agent)}"><i></i><div class="grow">
+    // Without the index's answer (a program before serve), the session the commit names as blame found it here.
+    const local = c.local && !here ? [`<div class="bl-session ${agentClass(c.local.agent)}"><i></i><div class="grow">
             <div class="what">${esc(c.local.title || c.local.first_prompt || 'A session on this computer')}</div>
             <div class="small muted">${esc(NAMES[c.local.agent] ?? c.local.agent)} · on this computer${c.local.sent === false ? ', not sent to KeepPlain' : ''}. Send it from Sessions to keep it with the commit.</div></div></div>`] : [];
     const found = [...sessions, ...closed, ...local];
-    const none = !found.length ? NONE[c.none] ?? null : null;
+    const inIndex = hereHtml(here, c);
+    const none = !found.length && !inIndex ? NONE[c.none] ?? null : null;
+    const sent = c.local?.sent === false ? ' · not sent to KeepPlain' : '';
 
     return `<aside class="bl-panel card">
         <div class="row"><div class="grow">${head}</div><button class="btn ghost icon" data-action="blame-close" title="Close">×</button></div>
-        ${found.length ? `<p class="eyebrow group">${found.length === 1 ? 'Session' : `${found.length} sessions`}</p>${found.join('')}` : ''}
+        ${found.length ? `<p class="eyebrow group">${found.length === 1 ? 'Session' : `${found.length} sessions`}${inIndex ? ' on keepplain.com' : ''}</p>${found.join('')}` : ''}
+        ${inIndex ? `<p class="eyebrow group">On this computer${esc(sent)}</p>${inIndex}` : ''}
         ${none ? `<div class="bl-none"><strong>${esc(none[0])}</strong><p class="small muted">${esc(none[1])}</p></div>` : ''}
     </aside>`;
 }

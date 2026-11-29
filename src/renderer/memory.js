@@ -9,6 +9,7 @@ addIcons({
     pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    pencil: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
 });
 
 export const KINDS = { fact: 'Fact', decision: 'Decision', procedure: 'Procedure', preference: 'Preference' };
@@ -19,6 +20,7 @@ export const QUOTE_STATES = {
     not_found: { label: 'Not found in the session', cls: 'warn' },
     agent_said: { label: 'As the agent quoted it', cls: '' },
     person_said: { label: 'Your words', cls: '' },
+    others_said: { label: 'Found only in someone else’s words', cls: 'warn' },
 };
 
 /** How a step of a record's history was taken (history[].way, confirmed_by). */
@@ -50,6 +52,8 @@ const EVENTS = {
     superseded: 'Replaced',
     restored: 'In force again',
     unconfirmed: 'Confirmation taken back',
+    unaccepted: 'Accept undone: back in the inbox',
+    edited: 'Text edited',
     crowded_out: 'Left the inbox: too many were waiting',
     expired: 'Expired without a decision',
     corrected: 'An agent was corrected on it',
@@ -148,6 +152,19 @@ export function mergeInbox(prev, inbox) {
     return { order, items };
 }
 
+/**
+ * The kept inbox with an item put back where it stood ($place: {key, at}, its index in the order before it left): an
+ * Accept undone brings its record back to the inbox, and mergeInbox would add it at the end, as one that came meanwhile.
+ * Without $place, or with a key the inbox does not hold (decided elsewhere since), the inbox as it is.
+ */
+export function putBack(kept, place) {
+    if (!kept || !place || !kept.order.includes(place.key)) return kept;
+    const order = kept.order.filter((k) => k !== place.key);
+    order.splice(Math.max(0, Math.min(place.at, order.length)), 0, place.key);
+
+    return { ...kept, order };
+}
+
 /** The kept inbox by area (project, stack, every project), each area where its first item is: [{key, label, items}]. */
 export function groupInbox(kept) {
     const groups = [];
@@ -182,12 +199,53 @@ export function decisionOutcome(r) {
         case -32003: return { kind: 'stale', record: r.details?.record ?? null, text };
         case -32002: return { kind: 'gone', why: 'missing', record: null, text };
         case -32004:
-            if (['not_confirmed', 'not_site'].includes(r.details?.why)) return { kind: 'failed', text };
+            // Said as the program says it: the person did something since (not_last: the accept cannot be undone).
+            if (['not_confirmed', 'not_site', 'not_last'].includes(r.details?.why)) return { kind: 'failed', text };
             return { kind: 'gone', why: r.details?.why ?? null, record: r.details?.record ?? null, text };
         case -32001: return { kind: 'refused', text, variables: r.details?.variables ?? [] };
         case 'old_program': return { kind: 'old', text };
         default: return { kind: 'failed', text };
     }
+}
+
+/**
+ * Whether the Accept of a record in force can still be undone (memory.unaccept: back to the inbox as it was): the
+ * person's last step on it is its confirmation (the agents' and KeepPlain's steps may follow). Not for a record the
+ * person added (never confirmed), nor once they pinned, edited, cleared a mark of it or anything else. Needs its
+ * history (memory.get); without one, false.
+ */
+export function canUnaccept(record) {
+    if (record?.status !== 'active' || record.source === 'person' || !record.history?.length) return false;
+    const last = record.history.findLast((s) => s.by === 'person');
+
+    return last?.event === 'confirmed';
+}
+
+/**
+ * What a refused memory.edit means for the person's text being edited, from serve()'s answer:
+ *   stale      the record changed while they edited (an agent rewrote the candidate): its text and version now, to show
+ *              beside what they typed, which is kept (-32003)
+ *   invalid    the text did not pass the checks every record's text goes through: the program's sentence (-32602)
+ *   unchanged  it says that already (-32004 unchanged)
+ *   gone       not a record this applies to any more: archived, replaced, or no such record (-32004, -32002)
+ *   other      decisionOutcome's (refused, old, failed)
+ */
+export function editOutcome(r) {
+    const text = r?.error || 'KeepPlain could not save the text.';
+    if (r?.code === -32003) return { kind: 'stale', record: r.details?.record ?? null, text };
+    if (r?.code === -32602) return { kind: 'invalid', text };
+    if (r?.code === -32004 && r.details?.why === 'unchanged') return { kind: 'unchanged', text };
+
+    return decisionOutcome(r);
+}
+
+/** That the person rewrote the record's text, and when (Record.edited_at), or ''. */
+export function editedHtml(record, { long = false } = {}) {
+    if (!record?.edited_at) return '';
+    const when = new Date(record.edited_at).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (!long) return `<span class="badge mm-edited" title="You rewrote its text ${esc(when)}">${icon('pencil', 'sm')}Edited by you</span>`;
+
+    return `<p class="mm-edited-line small muted">${icon('pencil', 'sm')}<span>Text edited by you, ${esc(when)}. What it said before is in its history.</span></p>`;
 }
 
 /** What the screen says when a record was decided somewhere else meanwhile. */
@@ -239,12 +297,16 @@ export function confirmedBadge(record) {
     return `<span class="badge mm-way">${what} ${esc(WAYS[way] ?? way)}</span>`;
 }
 
-/** The person's words a record came from, with whether the session holds them. */
-export function quoteHtml(record) {
+/**
+ * The person's words a record came from, with whether the session holds them. $edited: its text is (or is being)
+ * rewritten by the person, so the quote says where the record came from, not who wrote what it says now.
+ */
+export function quoteHtml(record, { edited = false } = {}) {
     if (!record.quote) return '';
     const state = QUOTE_STATES[record.quote_state] ?? null;
+    const note = edited ? '<span class="small faint">Where the record came from: the words it was made of. Its text is yours.</span>' : '';
 
-    return `<figure class="mm-quote"><blockquote>“${esc(record.quote)}”</blockquote>${state ? `<figcaption><span class="badge ${state.cls}">${esc(state.label)}</span></figcaption>` : ''}</figure>`;
+    return `<figure class="mm-quote"><blockquote>“${esc(record.quote)}”</blockquote>${state || note ? `<figcaption>${state ? `<span class="badge ${state.cls}">${esc(state.label)}</span>` : ''}${note}</figcaption>` : ''}</figure>`;
 }
 
 const reasonHtml = (record) => (record.reason ? `<p class="mm-why"><span class="mm-label">Why</span>${esc(record.reason)}</p>` : '');
@@ -258,23 +320,49 @@ function actionsHtml(item, { busy }) {
     if (item.type === 'flagged') return btn('mm-clear-check', 'Clear the mark', 'primary', 'check') + btn('mm-archive', 'Archive', '', 'archive');
     if (item.type === 'request') return btn('mm-archive', 'Archive', 'primary', 'archive') + btn('mm-keep', 'Keep it');
 
-    return btn('mm-accept', item.type === 'replacement' ? 'Accept the change' : 'Accept', 'primary', 'check') + btn('mm-reject', 'Reject', '', 'x') + btn('mm-skip', 'Skip', 'ghost');
+    return btn('mm-accept', item.type === 'replacement' ? 'Accept the change' : 'Accept', 'primary', 'check') + btn('mm-reject', 'Reject', '', 'x') + btn('mm-skip', 'Skip', 'ghost') + btn('mm-edit', 'Edit', 'ghost', 'pencil');
+}
+
+/**
+ * The text of a record being edited (state.memory.edit: {text, problem, stale, busy}): the field, what the program said
+ * of the text, and, when an agent rewrote the record meanwhile, what it says now beside what the person typed (kept).
+ * $accept: the item is a candidate of the inbox, "Accept with this text" in one step. Ctrl+Enter saves, Escape leaves.
+ */
+export function editHtml(edit, { accept = false, busy = null } = {}) {
+    const dis = busy || edit.busy ? 'disabled' : '';
+    const spin = (action) => (busy?.action === action ? '<span class="spinner"></span>' : '');
+    const stale = edit.stale
+        ? `<div class="alert warn mm-changed">${icon('alert', 'sm')}<div class="grow"><strong>Changed while you were editing.</strong> It says now: <q>${esc(edit.stale.text)}</q> Your text is kept below: saving puts yours in its place.</div></div>`
+        : '';
+    const problem = edit.problem ? `<p class="mm-err" role="alert">${icon('alert', 'sm')}${esc(edit.problem)}</p>` : '';
+
+    return `<div class="mm-edit">${stale}
+        <label class="mm-field wide"><span class="mm-label">Text <span class="faint">(one or two lines in English, so every agent reads it)</span></span>
+            <textarea id="mm-edit-text" class="mm-textarea${edit.problem ? ' bad' : ''}" rows="3" data-action="mm-edit-input" spellcheck="true" aria-invalid="${Boolean(edit.problem)}">${esc(edit.text)}</textarea></label>${problem}
+        <div class="row mt-s">${accept ? `<button class="btn primary" data-action="mm-edit-accept" ${dis}>${spin('mm-edit-accept') || icon('check', 'sm')}Accept with this text</button>` : ''}
+            <button class="btn ${accept ? '' : 'primary'}" data-action="mm-edit-save" ${dis}>${spin('mm-edit-save') || icon('pencil', 'sm')}Save the text</button>
+            <button class="btn ghost" data-action="mm-edit-cancel" ${edit.busy ? 'disabled' : ''}>Cancel</button><span class="small faint">Ctrl+Enter saves · Esc cancels</span></div>
+    </div>`;
 }
 
 /**
  * One item of the inbox. $allowed false: this KeepPlain takes no decisions, and the buttons give way to a word on why
  * (the page says the rest above). $busy: the decision out now ({key, action}), or null.
  */
-export function itemHtml(item, { allowed = true, busy = null } = {}) {
+export function itemHtml(item, { allowed = true, busy = null, edit = null } = {}) {
     const r = item.record;
+    // This item's text is being edited (edit.key): the field in place of the text, its own buttons in place of the item's.
+    const editing = edit && edit.key === item.key && !item.gone && allowed;
     const tags = [];
+    if (r.edited_at) tags.push(editedHtml(r));
     if (item.type === 'replacement') tags.push('<span class="badge accent">Replaces a record</span>');
     if (item.type === 'flagged') tags.push(`<span class="badge warn">${icon('alert', 'sm')}Check</span>`);
     if (item.type === 'request') tags.push(`<span class="badge warn">${icon('archive', 'sm')}Archive?</span>`);
     if (item.type === 'flagged' || item.type === 'request') tags.push(confirmedBadge(r));
 
     let body = '';
-    if (item.changed) {
+    // While its text is edited, a rewrite meanwhile is said beside the field (editHtml), once.
+    if (item.changed && !(editing && edit.stale)) {
         body += `<div class="alert warn mm-changed">${icon('alert', 'sm')}<div class="grow"><strong>Changed while you were reading.</strong> It said: <s>${esc(item.changed.was)}</s> Read what it says now and decide again.</div></div>`;
     }
     if (item.type === 'replacement') {
@@ -283,17 +371,18 @@ export function itemHtml(item, { allowed = true, busy = null } = {}) {
             <p class="mm-old">${esc(old.text)}</p><p class="small faint m0">Switches off if you accept the change.</p></div>
             <div class="mm-label mm-new">Proposed instead</div>`;
     }
-    body += `<p class="mm-text">${esc(r.text)}</p>${reasonHtml(r)}`;
+    body += editing ? `${editHtml(edit, { accept: item.type === 'candidate' || item.type === 'replacement', busy })}${reasonHtml(r)}` : `<p class="mm-text">${esc(r.text)}</p>${reasonHtml(r)}`;
     if (item.type === 'flagged') body += `<p class="mm-note">${icon('alert', 'sm')}<span>Not given to your agents until you decide: ${esc(r.check?.reason ?? 'something it depends on changed')}.</span></p>`;
     if (item.type === 'request') {
         const q = r.request ?? {};
         body += `<p class="mm-note">${icon('archive', 'sm')}<span>An agent asks to archive it${q.reason ? `: ${esc(q.reason)}` : '.'}${q.session_id ? ` <span class="faint">Session <code title="${esc(q.session_id)}">${esc(short(q.session_id))}</code>${q.at ? `, ${esc(ago(q.at))}` : ''}.</span>` : ''} It is still given to your agents until you decide.</span></p>`;
     }
-    if (item.type === 'candidate' || item.type === 'replacement') body += quoteHtml(r);
+    if (item.type === 'candidate' || item.type === 'replacement') body += quoteHtml(r, { edited: Boolean(r.edited_at) });
 
     let foot;
     if (item.gone) foot = `<p class="mm-gone">${icon('check', 'sm')}<span>Decided somewhere else meanwhile, perhaps in an agent's chat or the terminal.</span><button class="link" data-action="mm-dismiss" data-key="${esc(item.key)}">Dismiss</button></p>`;
     else if (!allowed) foot = `<p class="mm-noact">${icon('lock', 'sm')}<span>Decisions are off in this window (see above).</span></p>`;
+    else if (editing) foot = '';
     else foot = `<div class="mm-acts">${actionsHtml(item, { busy })}${item.skipped ? '<span class="small faint">Skipped: it waits at the end of the inbox next time.</span>' : ''}</div>`;
     const skipped = r.deferred_at && !item.skipped ? `<span class="small faint">Skipped ${esc(ago(r.deferred_at))}</span>` : '';
 

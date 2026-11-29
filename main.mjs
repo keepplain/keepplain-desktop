@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './src/main/api.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
-import { cloudAnswer } from './src/main/prefs.mjs';
+import { cloudAnswer, usageAnswer } from './src/main/prefs.mjs';
 import { createServeClient } from './src/main/serve.mjs';
 import { createUpdater } from './src/main/updater.mjs';
 
@@ -155,6 +155,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
         return { file: r.filePaths[0] };
     }
     if (method === 'cloudAnswer' || method === 'setCloudAnswer') return cloudAnswer(method, params, { read: readSettings, write: writeSettings });
+    if (method === 'usageAnswer' || method === 'setUsageAnswer') return usageAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'open') return openLink(params?.url);
     if (method === 'updateState') return updater.state();
     if (method === 'checkUpdates') return updater.check();

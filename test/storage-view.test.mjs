@@ -132,6 +132,10 @@ test('storage.pruned is told as it is: what left, busy (the run applies it), err
     const busy = prunedText({ removed: 0, keep_days: 90, busy: true });
     assert.equal(busy.kind, 'later');
     assert.match(busy.text, /Indexing is running, so it takes the older sessions out itself when it is done/);
+    // Then the run's own, at its end (by_run): what it took out, instead of "when it is done".
+    const byRun = prunedText({ removed: 41, keep_days: 90, by_run: true });
+    assert.deepEqual(byRun, { kind: 'ok', text: 'Indexing is done, and it took 41 sessions older than 90 days out of the index.' });
+    assert.match(prunedText({ removed: 0, keep_days: 90, by_run: true }).text, /no session in the index is older than 90 days/);
     const error = prunedText({ removed: 0, keep_days: 90, error: 'keepplain index prune stopped (1).' });
     assert.equal(error.kind, 'bad');
     assert.match(error.text, /set to 90 days, but taking the older sessions out failed: keepplain index prune stopped \(1\)\./);

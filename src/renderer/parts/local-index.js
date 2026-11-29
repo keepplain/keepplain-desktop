@@ -9,9 +9,9 @@
 // (indexStatusHtml, with its details on a click), on Home (indexSection), and on the screens that read it (indexNote).
 // Words and pieces: ../setup.js. Its state is state.local.
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
-import { call, render, serve, state } from '../core.js';
+import { call, connectedAgents, render, serve, state } from '../core.js';
 import { registerActions, setSideStatus } from '../shell.js';
-import { countParts, indexState, launchAction, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { countParts, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -72,7 +72,8 @@ export async function loadLocal() {
     loc.loading = true;
     render();
     if (!loc.hello) {
-        const h = await serve('serve.hello');
+        // The app's version goes with it: the usage report's "app", kept by the program only while the reports are on.
+        const h = await serve('serve.hello', state.init?.app ? { app: state.init.app } : {});
         if (!h.ok) {
             Object.assign(loc, { problem: problemOf(h), loading: false });
             render();
@@ -188,6 +189,10 @@ window.ct.onServe?.(({ method, params } = {}) => {
 
 /* ---------- HTML ---------- */
 
+/** After an update of the program that changed the index's schema (setup.js rebuilding): why, and what that means. */
+const REBUILD_WHY = 'The update changed how the index is kept, so it is read again from your agents’ own files, the oldest first, in the background. Until it is done the lists hold only what is read so far; they fill in by themselves when it is. A session whose file its agent has removed since is not read back. None of them is sent.';
+const REBUILD_LISTS = 'Until it is done, this shows only what is read so far: it fills in by itself when it is.';
+
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 const plural = (value, word) => `${n(value)} ${word}${Number(value) === 1 ? '' : 's'}`;
 
@@ -201,6 +206,11 @@ export function indexLine() {
     if (loc.problem?.kind === 'old') return { kind: 'warn', text: 'Index needs a newer KeepPlain', action: ['ix-update', 'Check for updates'] };
     if (loc.problem) return { kind: 'bad', text: 'KeepPlain did not answer', action: ['ix-retry', 'Try again'] };
     if (!st) return null;
+    // Read again after an update: said so, with no button (the program goes on by itself until all of it is read).
+    if (rebuilding(st)) {
+        const p = rebuildProgress(st);
+        return { kind: 'going', text: p.short, value: p.value, max: p.max };
+    }
     if (s === 'going' || loc.busy) return { kind: 'going', ...(runShort(st.run) ?? { text: 'Indexing…' }) };
     if (loc.error) return { kind: 'bad', text: 'Indexing did not start', action: ['ix-run', 'Try again'] };
     if (!st.enabled && loc.hello?.allowed === false && !st.built) return { kind: 'warn', text: 'Index is off in this window' };
@@ -220,13 +230,16 @@ function detailsHtml(line) {
         body = `<p>The keepplain program on this computer is from before the local index. Everything else works as before; the index starts once KeepPlain is updated (restart the app after it updates, or run <code>keepplain update</code>).</p>`;
     } else if (loc.problem) {
         body = alertHtml('bad', loc.problem.text);
+    } else if (line.kind === 'going' && rebuilding(st)) {
+        body = `<p>${esc(rebuildProgress(st).text)}.</p>
+            <p class="muted">${esc(REBUILD_WHY)}</p>`;
     } else if (line.kind === 'going') {
         const p = runProgress(st.run);
         body = `<p>${esc(p.text)}.</p>
-            <p class="muted">It runs in the background, also when KeepPlain is closed. Your sessions are read and kept on this computer; nothing is sent.</p>`;
+            <p class="muted">It runs in the background, also when KeepPlain is closed. Your sessions are read and kept on this computer; none of them is sent.</p>`;
     } else if (line.kind === 'done') {
         const failed = Number(loc.finished?.run?.failed) ? ` ${plural(loc.finished.run.failed, 'session')} could not be read.` : '';
-        body = `<p>${plural(st.sessions, 'session')} in ${plural(st.tasks, 'task')}, on this computer. Your agents keep it up to date as they work.${esc(failed)}</p>`;
+        body = `<p>${plural(st.sessions, 'session')} in ${plural(st.tasks, 'task')}, on this computer. ${connectedAgents().length ? 'Your agents keep it up to date as they work.' : 'No agent is connected: index again from Home to add new sessions.'}${esc(failed)}</p>`;
     } else if (line.text === 'Index is off in this window') {
         body = `<p>This KeepPlain was started from an agent's environment. Turning the index on changes what every agent's hooks do, so it is yours to decide, and an agent could otherwise do it for you.</p>
             <p class="muted">Open KeepPlain on its own, not from an agent's terminal: indexing then starts by itself.</p>`;
@@ -282,14 +295,24 @@ export function indexSection() {
     const agents = (st.agents ?? []).map((a) => ({ id: a.agent, n: Number(a.sessions ?? a.n ?? 0) })).filter((a) => a.id && a.n > 0);
     let status;
     let action = '';
-    if (going) {
+    if (going && rebuilding(st)) {
+        status = `<span class="spinner"></span> ${esc(rebuildProgress(st).text)}. ${esc(REBUILD_WHY)}`;
+    } else if (going) {
         const p = runProgress(st.run);
         status = `<span class="spinner"></span> ${esc(p.text)}. It goes on in the background, also when KeepPlain is closed.`;
     } else if (s === 'ready' && emptied(st) && Number(loc.count?.waiting ?? 0)) {
         // Cleared on the Storage page: nothing reads it back by itself.
         status = `The index is empty: ${plural(loc.count.waiting, 'session')} your agents keep can be read back. Until then your agents add each session as it ends.`;
         action = `<button class="btn" data-action="ix-run" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}Read my sessions back</button>`;
-    } else if (s === 'ready') status = Number(st.sessions) ? `${icon('check', 'sm')} Read and kept up to date by your agents as they work. Nothing is sent.` : 'Nothing to read yet: your agents add each session here as it ends. Nothing is sent.';
+    } else if (s === 'ready' && !connectedAgents().length) {
+        // Read all the same, from the agents' own files; with no agent's hooks nothing adds a session as it ends.
+        status = `${Number(st.sessions) ? `${icon('check', 'sm')} Read on this computer. ` : ''}No agent is connected, so new sessions are added only when you index again. None of them is sent.`;
+        action = `<button class="btn" data-action="ix-run" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}Index again</button>`;
+    } else if (s === 'ready') {
+        // The index sends nothing; an agent that sends its sessions to the cloud is Home's lead to say.
+        const quiet = connectedAgents().every((a) => a.auto === 'off') ? ' None of them is sent.' : '';
+        status = Number(st.sessions) ? `${icon('check', 'sm')} Read and kept up to date by your agents as they work.${quiet}` : `Nothing to read yet: your agents add each session here as it ends.${quiet}`;
+    }
     else if (s === 'off') {
         const refused = loc.hello?.allowed === false;
         status = refused ? 'The index is off. Open KeepPlain on its own, not from an agent’s terminal, to turn it on.' : 'The index is off: your agents’ sessions are not read on this computer.';
@@ -306,7 +329,7 @@ export function indexSection() {
         <div class="card-head"><div class="grow"><h2>${icon('disk', 'sm')}On this computer</h2><p class="small muted">${status}</p></div>${action}</div>
         <div class="stats">${stat(n(going ? Math.max(Number(st.sessions ?? 0), Number(st.run?.indexed ?? 0)) : st.sessions), going ? 'sessions so far' : 'sessions')}${stat(n(st.tasks), 'tasks')}${agents.length ? `<div class="stat agents-stat"><span class="marks">${agents.map((a) => `<span title="${esc(agentName(a.id))}: ${plural(a.n, 'session')}">${mark(a.id, 'xs')}</span>`).join('')}</span><span>${agents.length === 1 ? esc(agentName(agents[0].id)) : `${agents.length} agents`}</span></div>` : ''}</div>
         ${going && st.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
-        ${st.built ? `<p class="small muted here-space">The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button></p>` : ''}
+        ${st.built ? `<p class="small muted here-space">The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button> · <button class="link" data-action="go" data-view="stats">Tokens and cost</button></p>` : ''}
     </section>`;
 }
 
@@ -314,9 +337,13 @@ export function indexSection() {
  * A screen that reads the index while a run goes: one line saying so, under its title. what: what on that screen fills
  * in as the run goes.
  */
-export function indexNote(what) {
+export function indexNote(what, { rebuild = REBUILD_LISTS } = {}) {
     const st = loc.status;
     if (indexState(st) !== 'going') return '';
+    // After an update: the lists hold only what is read so far (rebuild: what that means on this screen).
+    if (rebuilding(st)) {
+        return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(rebuildProgress(st).text)}.</strong> ${esc(rebuild)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
+    }
     const p = runShort(st.run);
 
     return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(p.text)}${p.text.endsWith('…') ? '' : '.'}</strong> ${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;

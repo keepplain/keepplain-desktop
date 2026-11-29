@@ -8,13 +8,22 @@ export const call = (method, params = {}, onEvent = null) => window.ct.call(meth
  * A method of `keepplain serve` (src/main/serve.mjs): {ok, result} or {ok: false, error, code}. Only the methods
  * src/main/api.mjs lists (SERVE_METHODS) get through.
  */
-export const serve = (method, params = {}) => call('serve', { method, params });
+export const serve = (method, params = {}) =>
+    call('serve', { method, params }).then((r) => {
+        // A method the program does not have: it is older than this app needs (counted once: parts/usage.js).
+        if (r && !r.ok && r.code === -32601 && method !== 'usage.count') serveOutdated?.(method);
+        return r;
+    });
+let serveOutdated = null;
+/** Who hears that the program lacked a method the app asked for. */
+export const onServeOutdated = (fn) => (serveOutdated = fn);
 
 /**
  * The welcome's state as it starts (screens/welcome.js; Home's sign-in uses phase and login too). phase: idle, login,
- * connect, done (connecting failed: try again), cloud (the last question).
+ * connect, done (no agent was connected: what each said, then try again or go on without them), cloud (the last
+ * question). asked: the agents connect was asked for; agents: their steps; done: enable's done event.
  */
-export const freshWizard = () => ({ phase: 'idle', back: false, login: null, loginError: null, agents: [], error: null, done: null, username: null });
+export const freshWizard = () => ({ phase: 'idle', back: false, login: null, loginError: null, asked: [], agents: [], error: null, done: null, username: null });
 
 export const state = {
     view: 'boot',
@@ -40,14 +49,32 @@ export const setRenderer = (fn) => (draw = fn);
 export const connectedAgents = () => (state.status?.agents ?? []).filter((a) => a.connected);
 export const siteHost = () => (state.status?.site ? new URL(state.status.site).host : 'keepplain.com');
 
-/** The CLI's words, said for someone who has not read its manual. */
-export function friendly(error) {
+/**
+ * What a failure is: the program's code ({"error", "code"}, cli.mjs runCli; the serve's codes are numbers and are not
+ * these), else, from a program before codes, read from its sentence. not_connected, unauthorized, offline (the site not
+ * reached: also network_denied, proxy_refused), unavailable (the site answered 5xx), rate_limited, or null.
+ */
+export function failureKind(error, code = null) {
+    if (typeof code === 'string' && code) return ['network_denied', 'proxy_refused'].includes(code) ? 'offline' : code;
     const text = String(error ?? '');
-    if (/not connected to .* yet/i.test(text)) return 'You are not signed in yet. Sign in from Home first.';
-    if (/token was not accepted/i.test(text)) return 'Your sign-in has expired. Sign in again from Home.';
-    if (/Could not reach|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(text)) return `Can't reach ${siteHost()}. Check your internet connection and try again.`;
+    if (/not connected to .* yet/i.test(text)) return 'not_connected';
+    if (/token was not accepted/i.test(text)) return 'unauthorized';
+    if (/Could not reach|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(text)) return 'offline';
+    if (/Too many requests/i.test(text)) return 'rate_limited';
+
+    return null;
+}
+
+/** The CLI's words, said for someone who has not read its manual; code: what the failure is (failureKind). */
+export function friendly(error, code = null) {
+    const text = String(error ?? '');
+    const kind = failureKind(error, code);
+    if (kind === 'not_connected') return 'You are not signed in yet. Sign in from Home first.';
+    if (kind === 'unauthorized') return 'Your sign-in has expired. Sign in again from Home.';
+    if (kind === 'offline') return `Can't reach ${siteHost()}. Check your internet connection and try again.`;
+    if (kind === 'unavailable') return `${siteHost()} is not answering right now. Try again in a while.`;
     if (/nothing to send yet/i.test(text)) return 'This session has no prompts yet, so there is nothing to send.';
-    if (/Too many requests/i.test(text)) return text.replace('Too many requests.', 'KeepPlain is busy.');
+    if (kind === 'rate_limited') return text.replace('Too many requests.', 'KeepPlain is busy.');
 
     return text;
 }
@@ -92,21 +119,31 @@ export async function loadStatus({ quiet = false } = {}) {
     if (r.ok) {
         state.status = r.result;
         state.statusError = null;
-    } else state.statusError = friendly(r.error);
+    } else state.statusError = friendly(r.error, r.code);
     render();
     afterStatus.forEach((fn) => fn());
 
     return r.ok;
 }
 
-/** Whether the saved sign-in still works: asked in the background. */
+/** The site said no to the saved sign-in (its 401, code unauthorized): the only answer that means it expired. */
+export const signInRejected = (error, code = null) => failureKind(error, code) === 'unauthorized';
+
+/**
+ * Whether the saved sign-in still works: asked in the background. state.account: {ok: true, username}; or {ok: false,
+ * expired, error}: expired only when the site said no to it. A site that did not answer (no network, a timeout, its own
+ * failure) says nothing of the sign-in: it is kept, the person is not asked to sign in again (expired false), and
+ * everything on this computer works as before.
+ */
 export async function checkAccount() {
     if (!state.status?.signed_in) {
         state.account = null;
         return render();
     }
+    state.account = { ...(state.account ?? {}), checking: true };
+    render();
     const r = await call('whoami');
-    state.account = r.ok ? { ok: true, username: r.result.username } : { ok: false, error: friendly(r.error) };
+    state.account = r.ok ? { ok: true, username: r.result.username } : { ok: false, expired: signInRejected(r.error, r.code), error: friendly(r.error, r.code) };
     render();
 }
 
@@ -118,6 +155,6 @@ export async function loadSessions({ quiet = false } = {}) {
     const r = await call('sessions', { folder: s.folder });
     s.loading = false;
     if (r.ok) s.list = r.result.sessions;
-    else s.error = friendly(r.error);
+    else s.error = friendly(r.error, r.code);
     render();
 }

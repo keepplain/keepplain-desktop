@@ -1,0 +1,332 @@
+/* The Statistics screen (screens/stats.js): the period's bar, the days as columns, the rows of models, agents and
+   projects with their share, a model's price. Everything else is the design system's (style.css). */
+
+.stx-listprice {
+    margin-bottom: var(--s5);
+}
+.stx-listprice p {
+    color: var(--fg);
+}
+.stx-bar {
+    flex-wrap: wrap;
+    gap: var(--s3);
+    margin-bottom: var(--s4);
+}
+.stx-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.stx-chip {
+    padding: 3px 4px 3px 10px;
+    font-weight: 500;
+}
+.stx-x {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--muted);
+}
+.stx-x:hover {
+    background: var(--sunken);
+    color: var(--fg);
+}
+.pills.sm button {
+    height: 24px;
+    font-size: var(--fs-sm);
+    padding: 0 var(--s2);
+}
+
+/* The period's totals. */
+.stx-totals .stats {
+    margin-top: 0;
+}
+.stx-cost strong {
+    color: var(--accent-text);
+}
+/* The design system's .stat span is the label under the figure: not the parts of the figure itself. */
+.stx-totals .stat strong span {
+    font-size: inherit;
+    color: inherit;
+}
+.stx-totals .stat strong .stx-plus {
+    color: var(--warn);
+}
+.stx-totals .stat strong .stx-noprice {
+    color: var(--muted);
+}
+.stx-plus {
+    margin-left: 2px;
+    color: var(--warn);
+    cursor: help;
+}
+.stx-noprice {
+    color: var(--muted);
+    font-style: italic;
+    font-weight: 500;
+}
+.stx-incomplete {
+    margin: var(--s3) 0 0;
+}
+/* Of which subagents: under the totals, and a short line under a model. */
+.stx-subs {
+    display: flex;
+    gap: var(--s2);
+    align-items: flex-start;
+    margin: var(--s3) 0 0;
+}
+.stx-subs .i {
+    flex: none;
+    margin-top: 2px;
+}
+.stx-item .stx-subs {
+    margin: 2px 0 0;
+}
+.stx-incomplete .i,
+.stx-item .warn-text .i {
+    vertical-align: -2px;
+}
+
+/* The days: one column each, its fill the day's share of the highest. */
+.stx-chart {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    height: 160px;
+    margin: var(--s3) 0 var(--s1);
+    padding-bottom: 1px;
+    border-bottom: 1px solid var(--line-strong);
+}
+.stx-day {
+    flex: 1 1 0;
+    min-width: 1px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 3px 3px 0 0;
+}
+.stx-day > span {
+    flex: 0 1 0;
+}
+.stx-day .stx-fill {
+    background: var(--accent);
+    border-radius: 2px 2px 0 0;
+    min-height: 0;
+}
+.stx-day:hover .stx-fill {
+    background: var(--accent-hover);
+}
+.stx-day:hover {
+    background: var(--sunken);
+}
+.stx-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: var(--s3);
+}
+
+/* Two cards side by side where there is room. */
+.stx-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 0 var(--s4);
+}
+
+/* Rows with a share: a name, the tokens, the cost, a thin bar under them. */
+.stx-list,
+.stx-rows {
+    display: flex;
+    flex-direction: column;
+}
+.stx-list.stx-scroll {
+    max-height: 340px;
+    overflow-y: auto;
+    padding-right: var(--s2);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+.stx-list.stx-scroll:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.stx-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px 96px auto;
+    align-items: center;
+    column-gap: var(--s3);
+    padding: 6px 0 4px;
+    font-size: 13px;
+}
+.stx-rows .stx-row {
+    grid-template-columns: minmax(0, 1fr) 64px 52px;
+}
+.stx-agents .stx-row,
+.stx-projects .stx-row {
+    grid-template-columns: minmax(0, 1fr) 64px 96px;
+}
+.stx-list > .stx-row + .stx-row,
+.stx-rows > .stx-row + .stx-row,
+.stx-item + .stx-item {
+    border-top: 1px solid var(--line);
+}
+.stx-row.on,
+.stx-item.on {
+    background: var(--accent-soft);
+}
+.stx-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    text-align: left;
+}
+.stx-name > span:not(.mark) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+button.stx-pick {
+    border: 0;
+    background: none;
+    padding: 2px 4px;
+    margin-left: -4px;
+    border-radius: var(--r-sm);
+    color: var(--fg);
+    font: inherit;
+}
+button.stx-pick:hover {
+    background: var(--sunken);
+    color: var(--accent-text);
+}
+.stx-item .stx-name {
+    flex-wrap: wrap;
+    column-gap: var(--s2);
+}
+.stx-num,
+.stx-usd,
+.stx-pct {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.stx-usd {
+    font-weight: 500;
+}
+.stx-mini {
+    grid-column: 1 / -1;
+    display: flex;
+    height: 3px;
+    margin-top: 4px;
+    border-radius: var(--r-pill);
+    overflow: hidden;
+    background: var(--sunken);
+}
+.stx-mini > span {
+    flex: 0 1 0;
+}
+.stx-mini > span:first-child {
+    background: var(--accent-line);
+}
+.stx-item {
+    padding: 2px 0 6px;
+}
+.stx-item > p {
+    margin-top: 4px;
+}
+.stx-pricebtn .i {
+    margin-left: 2px;
+}
+.stx-pricebtn[aria-expanded='true'] .i {
+    transform: rotate(180deg);
+}
+.stx-price-box {
+    margin: var(--s2) 0 var(--s2);
+    padding: var(--s3) var(--s4);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+}
+dl.stx-price {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+    gap: var(--s2) var(--s4);
+    margin: var(--s2) 0 var(--s3);
+}
+dl.stx-price dt {
+    font: 500 11px/1.6 var(--mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+dl.stx-price dd {
+    margin: 0 0 var(--s1);
+    font-variant-numeric: tabular-nums;
+}
+.stx-more {
+    margin-top: var(--s2);
+    font-size: var(--fs-sm);
+}
+
+/* The kinds of tokens: each its own colour. */
+.stx-dot {
+    display: inline-block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--line-strong);
+}
+.stx-k-input {
+    background: var(--accent);
+}
+.stx-k-cache_write_5m {
+    background: var(--warn-line);
+}
+/* Each kind its own hue: brown, yellow, red, pink, green, grey (warn and accent are nearly one brown in the light theme). */
+.stx-k-cache_write_1h {
+    background: var(--danger);
+}
+.stx-k-cache_write_unknown {
+    background: var(--danger-line);
+}
+.stx-k-cache_read {
+    background: var(--ok);
+}
+.stx-k-output {
+    background: var(--muted);
+}
+
+.stx-family {
+    margin-left: var(--s1);
+    flex: none;
+}
+.stx-recount {
+    margin-bottom: var(--s4);
+}
+
+/* Where the prices are from. */
+.stx-source h2 .i {
+    color: var(--accent-text);
+}
+.stx-online {
+    margin-top: var(--s4);
+    padding-top: var(--s4);
+    border-top: 1px solid var(--line);
+}
+.stx-notes ul {
+    margin: var(--s1) 0 0;
+    padding-left: 18px;
+}
+
+@media (max-width: 700px) {
+    .stx-row {
+        grid-template-columns: minmax(0, 1fr) 56px 84px;
+    }
+    .stx-pricebtn {
+        grid-column: 1 / -1;
+        justify-self: start;
+    }
+}

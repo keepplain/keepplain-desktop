@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import {
-    addProblem, confirmedBadge, decisionOutcome, groupInbox, historyHtml, inboxItems, itemHtml, memoryEmpty, mergeInbox, NOT_INDEXED, projectLabel, sessionLink, siteHtml,
-    sourceTurn, waitingTotal,
+    addProblem, canUnaccept, confirmedBadge, decisionOutcome, editHtml, editOutcome, editedHtml, groupInbox, historyHtml, inboxItems, itemHtml, memoryEmpty, mergeInbox, NOT_INDEXED,
+    projectLabel, putBack, quoteHtml, sessionLink, siteHtml, sourceTurn, waitingTotal,
 } from '../src/renderer/memory.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -175,6 +175,96 @@ test('the way to the source turn: to the turn the index bound the quote to; none
     const history = historyHtml({ history: [{ at: '2026-11-27T09:13:17Z', event: 'proposed', version: 1, by: 'agent', way: 'mcp', session_id: 'shop-s1' }] }, new Set(['shop-s1']));
     assert.doesNotMatch(history, /mm-open-session/);
     assert.match(history, new RegExp(NOT_INDEXED));
+});
+
+test('the Undo of an Accept: offered while the confirmation is the person\'s last step on it, and the record back where it stood', () => {
+    const step = (event, by = 'person', way = 'app') => ({ at: '2026-11-29T10:00:00Z', event, version: 1, by, way });
+    const accepted = record({ status: 'active', confirmed_by: 'app', history: [step('proposed', 'agent', 'mcp'), step('confirmed')] });
+    assert.equal(canUnaccept(accepted), true);
+    // Confirmed in the terminal or the chat: the same Undo, whichever way.
+    assert.equal(canUnaccept({ ...accepted, history: [step('proposed', 'agent', 'mcp'), step('confirmed', 'person', 'chat')] }), true);
+    // The agents' and KeepPlain's own steps after it leave it the person's last step.
+    assert.equal(canUnaccept({ ...accepted, history: [...accepted.history, step('verified', 'system', null), step('shown', 'agent', 'mcp')] }), true);
+    // Anything the person did since: no Undo (take back and archive are left).
+    for (const since of ['pinned', 'edited', 'check_cleared', 'archive_declined']) assert.equal(canUnaccept({ ...accepted, history: [...accepted.history, step(since)] }), false, since);
+    assert.equal(canUnaccept(record({ status: 'active', source: 'person', confirmed_by: 'app', history: [step('added')] })), false);
+    assert.equal(canUnaccept(record({ history: [step('proposed', 'agent', 'mcp')] })), false);
+    assert.equal(canUnaccept({ ...accepted, history: undefined }), false);
+    // The program refuses all the same (it changed meanwhile): its own sentence, not "decided elsewhere".
+    const notLast = decisionOutcome({ ok: false, code: -32004, error: '#3 was changed after it was accepted, so the accept cannot be undone: take it back or archive it instead.', details: { why: 'not_last' } });
+    assert.deepEqual(notLast, { kind: 'failed', text: '#3 was changed after it was accepted, so the accept cannot be undone: take it back or archive it instead.' });
+    // Back in the inbox: where it stood, not after what came meanwhile.
+    const shown = mergeInbox(null, INBOX);
+    const at = shown.order.indexOf('c3');
+    const without = { order: shown.order.filter((k) => k !== 'c3'), items: new Map([...shown.items].filter(([k]) => k !== 'c3')) };
+    const back = putBack(mergeInbox(without, INBOX), { key: 'c3', at });
+    assert.equal(keys(back), keys(shown));
+    assert.deepEqual(groupInbox(back)[0].items.map((i) => i.key), ['c1', 'c3', 'f2']);
+    assert.equal(keys(putBack(shown, { key: 'c99', at: 0 })), keys(shown));
+    assert.equal(keys(putBack(shown, null)), keys(shown));
+});
+
+test('the person rewrites a record\'s text: in place of the text, Accept with it in one move, the program\'s words on a text that does not pass', () => {
+    const [c1, , , c7] = inboxItems(INBOX);
+    const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    assert.match(itemHtml(c1), /data-action="mm-edit" data-key="c1"/);
+    const edit = { key: 'c1', id: 1, version: 1, base: c1.record.text, text: 'Tests run only in Docker Compose.', problem: null, stale: null, busy: false };
+    const editing = itemHtml(c1, { edit });
+    assert.match(editing, /<textarea id="mm-edit-text"[^>]*>Tests run only in Docker Compose\.<\/textarea>/);
+    assert.match(plain(editing), /Accept with this text Save the text Cancel Ctrl\+Enter saves · Esc cancels/);
+    // The item's own buttons wait: the field's are the ones.
+    assert.doesNotMatch(editing, /data-action="mm-(accept|reject|skip|edit)"/);
+    // The quote stays: where the record came from.
+    assert.match(editing, /“тесты только в докере”/);
+    // A replacement too; another item, one decided elsewhere, or a window that decides nothing: no field.
+    assert.match(itemHtml(c7, { edit: { ...edit, key: 'c7' } }), /mm-edit-accept/);
+    assert.doesNotMatch(itemHtml(c7, { edit }), /mm-edit-text/);
+    assert.doesNotMatch(itemHtml({ ...c1, gone: true }, { edit }), /mm-edit-text/);
+    assert.doesNotMatch(itemHtml(c1, { edit, allowed: false }), /mm-edit-text/);
+    // On a record in force only Save: it stays in force.
+    assert.doesNotMatch(editHtml(edit), /mm-edit-accept/);
+    // The program's sentence beside the field, as it says it.
+    const sentence = 'The text holds a link. A record of the memory holds none: say what it is about in words.';
+    const bad = editHtml({ ...edit, problem: sentence });
+    assert.match(bad, /aria-invalid="true"/);
+    assert.match(bad, /<p class="mm-err" role="alert">.*The text holds a link\. A record of the memory holds none: say what it is about in words\.<\/p>/);
+    assert.deepEqual(editOutcome({ ok: false, code: -32602, error: sentence }), { kind: 'invalid', text: sentence });
+    assert.deepEqual(editOutcome({ ok: false, code: -32004, error: '#1 says that already.', details: { why: 'unchanged' } }), { kind: 'unchanged', text: '#1 says that already.' });
+    assert.equal(editOutcome({ ok: false, code: -32004, error: '#1 is in the archive.', details: { why: 'archived' } }).kind, 'gone');
+    assert.equal(editOutcome({ ok: false, code: -32001, error: 'Started from an agent\'s environment.', details: { variables: ['CLAUDECODE'] } }).kind, 'refused');
+    // Nothing typed is drawn as HTML.
+    assert.doesNotMatch(editHtml({ ...edit, text: '</textarea><img src=x>', problem: '<b>', stale: { text: '<i>' } }), /<img|<b>|<i>/);
+});
+
+test('an agent rewrote the record while the person edited: what it says now, beside what they typed, which is kept', () => {
+    const now = record({ id: 1, version: 2, text: 'Tests run only in Docker, with the db service up.' });
+    const o = editOutcome({ ok: false, code: -32003, error: '#1 changed since it was shown (it is version 2 now): show it again and decide on what it says now.', details: { record: now } });
+    assert.equal(o.kind, 'stale');
+    assert.deepEqual([o.record.version, o.record.text], [2, 'Tests run only in Docker, with the db service up.']);
+    const html = editHtml({ key: 'c1', id: 1, version: 2, base: now.text, text: 'My own words.', problem: null, stale: { text: now.text }, busy: false }, { accept: true });
+    assert.match(html, /Changed while you were editing\..*It says now: <q>Tests run only in Docker, with the db service up\.<\/q>/);
+    assert.match(html, />My own words\.<\/textarea>/);
+});
+
+test('a text the person rewrote says so: when, that the old one is in its history, and that the quote is where it came from', () => {
+    const edited = record({ status: 'active', version: 2, edited_at: '2026-11-29T10:05:00Z', quote_state: 'verified', text: 'Tests run in Docker Compose.' });
+    assert.match(editedHtml(edited), /Edited by you/);
+    assert.match(editedHtml(edited, { long: true }), /Text edited by you, .*What it said before is in its history\./);
+    assert.equal(editedHtml(record({})), '');
+    const quote = quoteHtml(edited, { edited: true });
+    assert.match(quote, /Found in the session/);
+    assert.match(quote, /Where the record came from: the words it was made of\. Its text is yours\./);
+    assert.doesNotMatch(quoteHtml(record({})), /Its text is yours/);
+    assert.match(itemHtml(inboxItems({ candidates: [{ ...edited, status: 'candidate' }] })[0]), /Edited by you.*Its text is yours/s);
+    // The history: the text before, as the program noted it, and the Undo of an Accept, in words.
+    const history = historyHtml({ history: [
+        { at: '2026-11-29T10:05:00Z', event: 'edited', version: 2, by: 'person', way: 'app', text: 'Tests run in Docker Compose.', note: 'was: Tests run only in Docker.' },
+        { at: '2026-11-29T10:06:00Z', event: 'unaccepted', version: 2, by: 'person', way: 'app' },
+    ] });
+    assert.match(history, /Text edited<\/strong>.*was: Tests run only in Docker\./s);
+    assert.match(history, /Accept undone: back in the inbox/);
+    // Found only in what someone else wrote: said so, not "found".
+    assert.match(quoteHtml(record({ quote_state: 'others_said' })), /Found only in someone else’s words/);
 });
 
 test('the bridge lets through exactly the memory methods the screen calls', () => {

@@ -9,7 +9,7 @@ import { registerScreen } from '../shell.js';
 state.limits = { agent: 'claude', status: null, fit: null, loading: false, fitting: false, error: null, busy: false };
 
 const NEWER_CLI = 'This needs a newer KeepPlain command line. Restart the app after it updates, or run keepplain update.';
-const limitsError = (r) => (/Unknown command "limits"|keepplain limits install \| status|share \[on/.test(r.error ?? '') ? NEWER_CLI : friendly(r.error));
+const limitsError = (r) => (/Unknown command "limits"|keepplain limits install \| status|share \[on/.test(r.error ?? '') ? NEWER_CLI : friendly(r.error, r.code));
 
 /** What has been recorded, then the fit of it: the fit reads every transcript since the first sample, so it comes second. */
 async function loadLimits() {
@@ -84,7 +84,7 @@ function viewLimits() {
     if (!st.installed) {
         return page(`${head}<div class="card"><h2>Measure your plan</h2>
             <p class="small muted">Anthropic publishes no token counts for Pro, Max or Ultra. After every answer Claude Code knows how much of the five-hour and the weekly window is used; KeepPlain keeps that next to the tokens of the same minutes, on this computer, and works out what one percent is worth.</p>
-            <p class="small muted">It records in the Claude app through the KeepPlain plugin, and in the terminal through Claude Code's status line (yours keeps showing what it showed). Nothing leaves this computer unless you turn on sending.</p>
+            <p class="small muted">It records in the Claude app through the KeepPlain plugin, and in the terminal through Claude Code's status line (yours keeps showing what it showed). None of it leaves this computer unless you turn on sending.</p>
             <div class="card-foot"><button class="btn primary" data-action="limits-install" ${l.busy ? 'disabled' : ''}>${icon('gauge', 'sm')}Start recording</button></div></div>`);
     }
     const since = st.first ? new Date(st.first).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' }) : null;

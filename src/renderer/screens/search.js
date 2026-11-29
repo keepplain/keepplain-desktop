@@ -11,8 +11,11 @@
 import { agentName, ago, esc, icon, mark, plural } from '../lib/html.js';
 import { render, serve, state } from '../core.js';
 import { indexNote } from '../parts/local-index.js';
+import { countAction } from '../parts/usage.js';
+import { distinctNames } from '../projects.js';
+import { startedWords } from '../session-tree.js';
 import { indexState } from '../setup.js';
-import { WHERE, addPage, createSearcher, markedHtml, openAt, outcome, queryParams, whoseTurn } from '../search-view.js';
+import { WHERE, addPage, changedGroups, createSearcher, markedHtml, openAt, outcome, pathParams, queryParams, subagentWhere, whoseTurn } from '../search-view.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
 import { openTask as openTaskPage } from '../task-link.js';
@@ -28,7 +31,10 @@ state.search = {
     /** The project searched (its key), or null: all projects. Taken from Sessions' choice the first time. */
     project: undefined,
     projects: null,
-    /** The answer shown: {params, status, words_matched, next_cursor, tasks, peek?}, or null. */
+    /**
+     * The answer shown: {params, status, words_matched, next_cursor, tasks, peek?, changed}, or null. changed: when the
+     * query names a file (pathOf), the sessions that changed it ({path, tasks, error}), else null.
+     */
     answer: null,
     /** What stands instead of results: null, or {kind: noindex|old|failed, text}. */
     problem: null,
@@ -43,6 +49,9 @@ state.search = {
 };
 const sr = state.search;
 const searcher = createSearcher((params) => serve('search.query', params));
+// The sessions that changed a file the query names: asked beside the words, by a searcher of its own (one question out
+// at a time each, the newest counting).
+const changes = createSearcher((params) => serve('search.query', params));
 
 /* ---------- the kept part: field, project, results ---------- */
 
@@ -77,7 +86,8 @@ const here = () => (sr.project ? projectName(projectOf(sr.project)) : null);
 
 function paintProjects() {
     const list = sr.projects ?? [];
-    const options = ['<option value="">All projects</option>', ...list.map((p) => `<option value="${esc(p.key)}">${esc(projectName(p))} (${esc(p.sessions)})</option>`)];
+    const labels = distinctNames(list, 'a project without a name');
+    const options = ['<option value="">All projects</option>', ...list.map((p) => `<option value="${esc(p.key)}">${esc(labels.get(p.key))} (${esc(p.sessions)})</option>`)];
     dom.select.innerHTML = options.join('');
     dom.select.value = sr.project ?? '';
     dom.select.disabled = !list.length;
@@ -92,7 +102,13 @@ function hitHtml(task, s, t, i) {
     const whose = whoseTurn(ex);
     const flags = [
         `<span class="badge">${esc(WHERE[s.in] ?? s.in)}</span>`,
+        // Words a subagent's conversation has: whose and where, as the program asks (serve.mjs: search.query).
+        ...(ex?.subagent ? [`<span class="badge sr-sub">${esc(subagentWhere(ex.subagent))}</span>`] : []),
+        // A change a subagent made: by its name (the program's subagent_description).
+        ...(!ex && s.change?.subagent ? [`<span class="badge sr-sub">${esc(s.change.subagent_description ? `Subagent · ${s.change.subagent_description}` : 'Made by a subagent')}</span>`] : []),
         ...(whose?.other ? [`<span class="badge accent sr-from">${icon('users', 'sm')}${esc(whose.label)}</span>`] : []),
+        // A hit in a session another one started: whose it is (the program's started_by).
+        ...(s.started_by ? [`<span class="badge sr-started" title="${esc(startedWords(s.started_by))}">${icon('link', 'sm')}${esc(startedWords(s.started_by))}</span>`] : []),
         ...(s.rejected ? [`<span class="badge warn" title="${esc(s.rejected.note ?? '')}">Later found wrong</span>`] : []),
         ...(s.superseded ? [`<span class="badge warn" title="${esc(s.superseded.reason ?? '')}">Changed again later</span>`] : []),
     ];
@@ -126,7 +142,64 @@ function taskHtml(task, t) {
     </section>`;
 }
 
+const OPS = { add: 'Created', update: 'Edited', delete: 'Deleted', move: 'Moved' };
+
+/**
+ * A session that changed one of the files found (paths[].files): what it did to the file, by whom (a subagent by its
+ * name), its task, the other files of this name it changed.
+ */
+function fileHitHtml(s, t, i) {
+    const c = s.change;
+    const flags = [
+        ...(OPS[c.op] ? [`<span class="badge">${OPS[c.op]}</span>`] : []),
+        ...(c.subagent ? [`<span class="badge sr-sub">${esc(c.subagent_description ? `Subagent · ${c.subagent_description}` : 'Made by a subagent')}</span>`] : []),
+        ...(s.started_by ? [`<span class="badge sr-started" title="${esc(startedWords(s.started_by))}">${icon('link', 'sm')}${esc(startedWords(s.started_by))}</span>`] : []),
+        ...(s.rejected ? [`<span class="badge warn" title="${esc(s.rejected.note ?? '')}">Later found wrong</span>`] : []),
+        ...(s.superseded ? [`<span class="badge warn" title="${esc(s.superseded.reason ?? '')}">Changed again later</span>`] : []),
+    ];
+    const title = `<span class="what">${esc(s.title || 'Untitled session')}</span>`;
+    const task = s.task?.title && s.task.title !== s.title ? `<span class="small muted sr-hit-task">Task: ${esc(s.task.title)}</span>` : '';
+    const seen = c.own === false ? '<span class="small faint">Seen, not made here</span>' : '';
+    const also = c.also?.length ? `<span class="sr-change small">Also changed ${c.also.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</span>` : '';
+    const at = openAt(s);
+
+    return `<button class="sr-hit" data-action="sr-open" data-t="${t}" data-s="${i}" title="Open this session${at.cursor !== null ? ` at turn ${at.cursor + 1}` : ''}">
+        <span class="sr-hit-head">${s.agent ? mark(s.agent, 'xs') : ''}${title}${flags.join('')}<span class="grow"></span><span class="when">${esc(when(s.at))}</span></span>
+        ${task}${also}${seen}
+    </button>`;
+}
+
 const tasksHtml = (tasks, from = 0) => tasks.map((task, i) => taskHtml(task, from + i)).join('');
+
+/**
+ * The sessions that changed the file the query names, above what the words found: by its path, each at the turn that
+ * changed it (a subagent's change marked so, opened at its block). A name or the end of a path that names files in
+ * different places shows each file apart, with the sessions that changed it. The keys of its results are c0, c1… in the
+ * order drawn.
+ */
+function changedHtml(c) {
+    if (!c) return '';
+    const mono = (p) => `<span class="mono">${esc(p)}</span>`;
+    // One file: named in the heading. Files in different places (or found more than the sessions shown): each apart.
+    const one = c.groups.length === 1 && !(c.found?.length > 1) ? c.groups[0].path : null;
+    const head = `<p class="eyebrow sr-changed-head">${one ? `Sessions that changed ${mono(one)}` : `Sessions that changed a file named ${mono(c.path)}`}</p>`;
+    if (c.error) return `<section class="sr-changed">${head}<div class="alert bad">${icon('alert', 'sm')}<div class="grow">Could not ask which sessions changed it: ${esc(c.error)}</div></div></section>`;
+    if (!c.tasks.length) return `<section class="sr-changed">${head}<p class="small muted">No session ${sr.answer?.params?.project ? 'of this project ' : ''}in the index changed a file with this name or path. A name is matched whole (${mono('app.py')} does not find ${mono('my_app.py')}), a path by its last parts (${mono('src/app.py')}).</p></section>`;
+
+    let k = 0;
+    // A file's sessions as one list, and how many more the program did not list.
+    const tasks = (g) => {
+        const t = `c${k++}`;
+        const rows = (g.tasks[0]?.matched_sessions ?? []).map((s, i) => fileHitHtml(s, t, i)).join('');
+        const more = g.more ? `<p class="small faint sr-changed-more">And ${plural(g.more, 'older session')} that changed it, not listed here.</p>` : '';
+        return `${rows ? `<div class="list">${rows}</div>` : ''}${more}`;
+    };
+    const files = c.found && c.found.length > 1 ? `<p class="small muted sr-changed-count">${plural(c.found.length, 'file')} with this name, in different places: each with the sessions that changed it.</p>` : '';
+    const body = one ? tasks(c.groups[0]) : c.groups.map((g) => `<div class="sr-changed-file"><h3 class="sr-changed-path">${mono(g.path)}</h3>${tasks(g)}</div>`).join('');
+    const rest = c.rest.length ? `<p class="small faint sr-changed-rest">Found, but no session ${sr.answer?.params?.project ? 'of this project ' : ''}changed it: ${c.rest.map(mono).join(', ')}.</p>` : '';
+
+    return `<section class="sr-changed">${head}${files}${body}${rest}</section>`;
+}
 
 function emptyHtml(ic, title, text, actions = '') {
     return `<div class="empty-state">${icon(ic)}<h2>${title}</h2><p class="muted">${text}</p>${actions}</div>`;
@@ -136,7 +209,7 @@ function introHtml() {
     return emptyHtml(
         'search',
         'Find your earlier work',
-        'Type what you remember of it: words of a prompt or a reply, an error, a file or a class (“matcher” finds TaskMatcher). Russian or English, any form of a word. Everything is searched on this computer; nothing leaves it.',
+        'Type what you remember of it: words of a prompt or a reply, an error, a file or a class (“matcher” finds TaskMatcher). Russian or English, any form of a word. Everything is searched on this computer; what you search for never leaves it.',
         `<p class="small faint sr-keys"><span class="kbd">↑</span> <span class="kbd">↓</span> move · <span class="kbd">Enter</span> open · <span class="kbd">Esc</span> clear · <span class="kbd">Ctrl</span> <span class="kbd">K</span> search from any screen</p>`,
     );
 }
@@ -150,7 +223,7 @@ function problemHtml(p) {
             going ? 'Your sessions are being indexed' : 'Your sessions are not indexed yet',
             going
                 ? 'Search starts as soon as the first sessions are read, and finds more as indexing goes on: in the background, also when KeepPlain is closed.'
-                : `Search reads the index of your agents’ sessions on this computer. It is built here, from your agents’ folders, and nothing leaves this computer.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
+                : `Search reads the index of your agents’ sessions on this computer. It is built here, from your agents’ folders, and none of it leaves this computer.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
             going
                 ? '<button class="btn" data-action="ix-toggle">See how far it is</button>'
                 : `<div class="row">${refused ? '' : '<button class="btn primary" data-action="ix-index">Index my sessions</button>'}<button class="btn ghost" data-action="go" data-view="home">The index on Home</button></div>`,
@@ -168,15 +241,20 @@ function problemHtml(p) {
 function setProblem(problem) {
     sr.problem = problem;
     render();
+    paint();
 }
+
+/** A failure of the search itself (serve stopped, say) stands under the field, which keeps what was typed. */
+const failedHere = () => sr.problem?.kind === 'failed';
 
 /** The results area, the line above it and the one below, from the state. */
 function paint() {
-    if (!dom || sr.problem) return;
+    if (!dom || (sr.problem && !failedHere())) return;
     const a = sr.answer;
     let status = '';
     let html;
-    if (!a) html = sr.asking || queryParams({ query: sr.query, project: sr.project }) ? '' : introHtml();
+    if (failedHere()) html = problemHtml(sr.problem);
+    else if (!a) html = sr.asking || queryParams({ query: sr.query, project: sr.project }) ? '' : introHtml();
     else {
         const o = outcome(a, a.params);
         const where = a.params.project ? esc(here()) : 'all projects';
@@ -189,7 +267,7 @@ function paint() {
                 peek === false ? '' : `<button class="btn primary" data-action="sr-everywhere">Search all projects</button>`,
             );
         } else if (o.kind === 'none') {
-            html = emptyHtml('search', 'Nothing found', `No session in ${where} has these words. Try fewer words, or another one for the same thing.`);
+            html = emptyHtml('search', a.changed?.tasks.length ? 'No other words found' : 'Nothing found', `No session in ${where} has these words. Try fewer words, or another one for the same thing.`);
         } else {
             const what = o.kind === 'recent' ? `Latest tasks in ${where}` : o.kind === 'common' ? `These words are too common to search by: the latest tasks in ${where}` : `Best matches in ${where}`;
             status = `<span class="sr-what">${what}</span>`;
@@ -198,7 +276,7 @@ function paint() {
         }
     }
     dom.status.innerHTML = status;
-    dom.results.innerHTML = html;
+    dom.results.innerHTML = (failedHere() || !a ? '' : changedHtml(a.changed)) + html;
     paintMore();
 }
 
@@ -221,27 +299,48 @@ function spinner(on) {
 
 let searchingTimer = 0;
 
+/**
+ * One search for the usage report (search, or search_empty when nothing was found): the answer the person stays on, not
+ * each one drawn while they type. Never what was searched for.
+ */
+let countTimer = 0;
+const COUNT_AFTER_MS = 2000;
+function countSearch(result) {
+    clearTimeout(countTimer);
+    countTimer = setTimeout(() => countAction(result.tasks?.length ? 'search' : 'search_empty'), COUNT_AFTER_MS);
+}
+
 /** Asks for what the field and the project say now; draws the answer unless a newer question came meanwhile. */
 async function ask() {
     const params = queryParams({ query: sr.query, project: sr.project });
     clearTimeout(searchingTimer);
     if (!params) {
         searcher.drop();
+        changes.drop();
         Object.assign(sr, { answer: null, asking: false, moreError: null });
         spinner(false);
         return paint();
     }
     sr.asking = true;
     searchingTimer = setTimeout(() => spinner(true), SEARCHING_AFTER_MS);
-    const r = await searcher.ask(params);
-    if (!r) return;
+    // A query that names a file: the sessions that changed it too, asked beside the words; drawn together.
+    const byPath = pathParams({ query: sr.query, project: sr.project });
+    if (!byPath) changes.drop();
+    const [r, c] = await Promise.all([searcher.ask(params), byPath ? changes.ask(byPath) : null]);
+    if (!r || (byPath && !c)) return;
     clearTimeout(searchingTimer);
     spinner(false);
     sr.asking = false;
     sr.moreError = null;
     if (!r.ok) return failed(r);
-    sr.answer = { ...r.result, params };
+    let changed = null;
+    if (byPath) {
+        const by = changedGroups(c.ok ? c.result : null, byPath.paths[0]);
+        changed = { path: byPath.paths[0], ...by, tasks: by.groups.flatMap((g) => g.tasks), error: c.ok ? null : c.error || 'KeepPlain did not answer.' };
+    }
+    sr.answer = { ...r.result, params, changed };
     if (sr.problem) setProblem(null);
+    countSearch({ tasks: [...(r.result.tasks ?? []), ...(changed?.tasks ?? [])] });
     paint();
     if (dom) document.querySelector('.main')?.scrollTo({ top: 0 });
     const first = sr.enter ? items()[0] : null;
@@ -313,11 +412,12 @@ async function loadProjects() {
 /* ---------- opening a result ---------- */
 
 function opened(el) {
-    const t = Number(el.dataset.t);
+    const t = el.dataset.t;
     sr.opened = { t, s: el.dataset.s === undefined ? null : Number(el.dataset.s) };
     sr.scroll = document.querySelector('.main')?.scrollTop ?? 0;
 
-    return sr.answer?.tasks[t];
+    // c<n>: a session that changed the file the query names; <n>: one the words found.
+    return t.startsWith('c') ? sr.answer?.changed?.tasks[Number(t.slice(1))] : sr.answer?.tasks[Number(t)];
 }
 
 function openHit(el) {
@@ -326,7 +426,10 @@ function openHit(el) {
     if (!s) return;
     const at = openAt(s);
     // The turn opens showing what was found in it: its excerpt's place, the words searched (screens/session.js reveal).
-    const find = { text: s.excerpt?.text ?? '', query: sr.answer?.params?.query ?? '', path: s.excerpt ? null : (s.change?.path ?? null) };
+    // In a subagent's conversation: its block opened at the turn of it the words are in.
+    // A change a subagent made (change.subagent): its block opened at that file's line.
+    const sub = s.excerpt?.subagent ? { id: s.excerpt.subagent.id, cursor: s.excerpt.subagent.cursor } : !s.excerpt && s.change?.subagent ? { id: s.change.subagent, cursor: null } : null;
+    const find = { text: s.excerpt?.text ?? '', query: sr.answer?.params?.query ?? '', path: s.excerpt ? null : (s.change?.path ?? null), sub };
     openSession(at.id, { cursor: at.cursor, back: 'search', find });
 }
 
@@ -407,6 +510,12 @@ document.addEventListener('scroll', (event) => {
 const RETRY_WHILE_INDEXING_MS = 3000;
 let retriedAt = 0;
 window.ct.onServe?.(({ method, params } = {}) => {
+    // The index read again after an update, all of it now: what is shown was found in part of it, and is asked again.
+    if (method === 'index.finished' && params?.run?.upgrade && params.run.status === 'done' && !sr.problem) {
+        if (state.view === 'search') loadProjects().then((ok) => ok && ask());
+        else sr.projects = null;
+        return;
+    }
     if (!['index.progress', 'index.finished'].includes(method) || sr.problem?.kind !== 'noindex' || state.view !== 'search') return;
     if (method === 'index.finished' ? params?.run?.status !== 'done' : Date.now() - retriedAt < RETRY_WHILE_INDEXING_MS) return;
     retriedAt = Date.now();
@@ -418,7 +527,7 @@ window.ct.onServe?.(({ method, params } = {}) => {
 function viewSearch() {
     return `<div class="page sr-page">
         <header class="page-head"><div class="grow"><h1>Search</h1><p class="sub">Your work in every session on this computer: what you asked, what the agents said, ran and changed. Open a result to read the session at that turn.</p></div></header>
-        ${sr.problem ? problemHtml(sr.problem) : `${indexNote('Results may be incomplete until it is done.')}<div data-keep="search-body"></div>`}
+        ${sr.problem && !failedHere() ? problemHtml(sr.problem) : `${indexNote('Results may be incomplete until it is done.')}<div data-keep="search-body"></div>`}
     </div>`;
 }
 

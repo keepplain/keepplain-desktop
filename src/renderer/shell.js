@@ -145,7 +145,8 @@ function sidebar() {
     const tabs = [...screens.values()].filter((s) => s.nav);
     const active = current()?.navAs ?? state.view;
     const user = state.status?.account?.username;
-    const expired = state.account && !state.account.ok;
+    const expired = Boolean(state.account?.expired);
+    const away = state.account?.ok === false && !expired;
 
     return `<aside class="side">
         <div class="side-brand">${brand(20)}</div>
@@ -158,15 +159,30 @@ function sidebar() {
             ${sideStatus()}
             ${updateBadge()}
             <button class="side-foot" data-action="go" data-view="settings" title="${user ? `@${esc(user)}: account and settings` : 'Not signed in: settings'}"><span class="avatar">${esc((user ?? '?').charAt(0).toUpperCase())}</span><span class="who"><span class="who-name">${user ? `@${esc(user)}` : 'Not signed in'}</span>
-                <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : esc(siteHost())}</span></span>
+                <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : away ? 'Site not answering' : esc(siteHost())}</span></span>
                 ${state.loading ? '<span class="spinner"></span>' : ''}</button>
         </div>
     </aside>`;
 }
 
+/** Who hears of each screen as it is shown (the usage report's counts: parts/usage.js). */
+const viewListeners = [];
+export const onViewShown = (fn) => viewListeners.push(fn);
+let shownView = null;
+
 function render() {
     const root = document.getElementById('app');
     if (state.view === 'boot') return;
+    if (state.view !== shownView) {
+        shownView = state.view;
+        for (const fn of viewListeners) {
+            try {
+                fn(shownView);
+            } catch {
+                // a listener never stops the page from being drawn
+            }
+        }
+    }
     const screen = current();
     // Keep the focus and the caret where the person was typing.
     const active = document.activeElement?.id;

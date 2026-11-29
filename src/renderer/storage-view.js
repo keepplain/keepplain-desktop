@@ -279,11 +279,16 @@ export function keepConfirm(option) {
 
 /**
  * storage.pruned for the person: {kind: ok | later | bad, text}. busy: an index run held the index and applies the time
- * itself; error: applying it failed (the time is set all the same).
+ * itself; by_run: that run did, at its end (removed: what it took out); error: applying it failed (the time is set all
+ * the same).
  */
 export function prunedText(p) {
     const label = keepLabel(p?.keep_days ?? null);
     if (p?.error) return { kind: 'bad', text: `The keeping time is set to ${label}, but taking the older sessions out failed: ${p.error}` };
+    if (p?.by_run) {
+        const removed = Number(p.removed ?? 0);
+        return { kind: 'ok', text: removed ? `Indexing is done, and it took ${sessions(removed)} older than ${label} out of the index.` : `Indexing is done: no session in the index is older than ${label}.` };
+    }
     if (p?.busy) return { kind: 'later', text: `The keeping time is set to ${label}. Indexing is running, so it takes the older sessions out itself when it is done.` };
     const removed = Number(p?.removed ?? 0);
     const took = Number(p?.ms) ? ` in ${Math.max(1, Math.round(p.ms / 1000))} s` : '';

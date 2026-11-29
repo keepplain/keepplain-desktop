@@ -1,0 +1,268 @@
+// The Statistics screen (screens/stats.js) as words and plain data, from what `keepplain serve`'s stats.usage and
+// stats.prices answer (the plugin's scripts/local/serve.mjs, "Statistics: tokens and cost"): the periods and what they
+// ask for, tokens and dollars written one way, the kinds of tokens, a model's price in words, where the price table is
+// from, the notes a figure carries, and the days of a period with the empty ones in their places. The figures are list
+// prices, never what the person paid: every text here keeps to that. No DOM: test/stats-view.test.mjs checks it.
+
+const n = (value) => Number(value ?? 0).toLocaleString('en-US');
+
+/* ---------- periods ---------- */
+
+/** The periods offered, the last 7, 30 and 90 of the person's days (today among them), and everything the index has. */
+export const PERIODS = [
+    { id: '7', days: 7, label: '7 days' },
+    { id: '30', days: 30, label: '30 days' },
+    { id: '90', days: 90, label: '90 days' },
+    { id: 'all', days: null, label: 'All time' },
+];
+
+/** This computer's time zone, the one its days are counted in. */
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * stats.usage's params for a period and the filters: since is the start of the first of the last N days on this
+ * computer's clock (tz is this computer's zone, so the program's days are the same days).
+ */
+export function usageParams({ period = '30', model = null, agent = null, project = null } = {}, { now = new Date(), tz = localZone() } = {}) {
+    const p = { tz };
+    const days = PERIODS.find((x) => x.id === period)?.days ?? null;
+    if (days) {
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+        p.since = start.toISOString();
+    }
+    if (model) p.model = model;
+    if (agent) p.agent = agent;
+    if (project) p.project = project;
+
+    return p;
+}
+
+/* ---------- numbers ---------- */
+
+/** Tokens short: "55.4B", "841.9M", "4.2K", "512". */
+export function tokens(value) {
+    const v = Math.max(0, Number(value) || 0);
+    for (const [unit, size] of [['B', 1e9], ['M', 1e6], ['K', 1e3]]) {
+        if (v >= size * 0.9995) {
+            const x = v / size;
+            return `${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, '')}${unit}`;
+        }
+    }
+
+    return String(v);
+}
+export const tokensFull = (value) => `${n(value)} token${Number(value) === 1 ? '' : 's'}`;
+
+/** Dollars: "$27,866.28", "<$0.01", "$0"; null (no price) is not a sum and has no text here. */
+export function money(usd) {
+    if (usd === null || usd === undefined) return null;
+    const v = Number(usd);
+    if (v > 0 && v < 0.005) return '<$0.01';
+
+    return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * A Spend's cost for the person: {text, incomplete, note}. No priced token at all: "No price" (never $0). Some tokens
+ * without a price: the dollars are a part, said so with how many tokens are not in them.
+ */
+export function costOf(spend) {
+    const unpriced = Number(spend?.unpriced ?? 0);
+    const usd = spend?.usd ?? null;
+    if (usd === null) return { text: unpriced || Number(spend?.tokens) ? 'No price' : money(0), incomplete: unpriced > 0, note: unpriced ? `${tokens(unpriced)} tokens of models the price table does not have` : '' };
+    if (!unpriced) return { text: money(usd), incomplete: false, note: '' };
+
+    return { text: money(usd), incomplete: true, note: `Without ${tokensFull(unpriced)} of models the price table does not have` };
+}
+
+/**
+ * The part of a Spend (stats.usage's total, a model) Claude Code's subagents spent ({tokens, usd}: usd 0 with none,
+ * null when none of it is priced): {tokens, cost, share} to say "of which subagents", or null when they spent none
+ * (or a program before 28.11.2026 does not tell). Their tokens are their session's, in its cost.
+ */
+export function subagentsPart(spend) {
+    const sub = spend?.subagents;
+    const t = Number(sub?.tokens ?? 0);
+    if (!t) return null;
+    const all = Number(spend.tokens ?? 0);
+
+    return { tokens: t, cost: sub.usd === null || sub.usd === undefined ? null : money(sub.usd), share: all ? t / all : 0 };
+}
+
+/* ---------- kinds of tokens ---------- */
+
+/**
+ * The kinds of tokens of a Spend, as rows {id, label, value, hint}: what was not read from the cache, the cache written
+ * (for five minutes and an hour apart, where the agent said; the rest of no stated lifetime), read from it, the output.
+ */
+export function kinds(spend) {
+    const s = spend ?? {};
+    const write = Number(s.cache_write ?? 0);
+    const w5 = Number(s.cache_write_5m ?? 0);
+    const w1 = Number(s.cache_write_1h ?? 0);
+    const unknown = Math.max(0, write - w5 - w1);
+    const rows = [
+        { id: 'input', label: 'Input', value: Number(s.input ?? 0), hint: 'Prompt tokens not read from the cache.' },
+        { id: 'cache_write_5m', label: 'Cache write, 5 minutes', value: w5, hint: 'Put in the cache to be kept five minutes.' },
+        { id: 'cache_write_1h', label: 'Cache write, 1 hour', value: w1, hint: 'Put in the cache to be kept an hour: it costs more to write.' },
+    ];
+    if (unknown) rows.push({ id: 'cache_write_unknown', label: 'Cache write, lifetime not stated', value: unknown, hint: 'The agent did not say how long (Codex, Pi): priced as five minutes.' });
+    rows.push(
+        { id: 'cache_read', label: 'Cache read', value: Number(s.cache_read ?? 0), hint: 'Prompt tokens read back from the cache: the cheapest kind.' },
+        { id: 'output', label: 'Output', value: Number(s.output ?? 0), hint: 'What the model wrote, its thinking included.' },
+    );
+    const total = rows.reduce((sum, r) => sum + r.value, 0);
+
+    return rows.map((r) => ({ ...r, share: total ? r.value / total : 0 }));
+}
+
+/* ---------- notes ---------- */
+
+/** What a figure could not know, in words. */
+export const NOTES = {
+    cache_ttl_unknown: 'Some cache was written without saying for how long: it is priced as five minutes, where an hour costs more.',
+    long_context_unknown: 'This model costs more above a prompt length, but the agent’s counts do not say which calls passed it: all of them are priced at the lower rates.',
+    long_threshold_changed: 'The price table moved this model’s long-prompt threshold, and the session’s file is gone, so it cannot be counted again: priced as it was counted.',
+};
+export const noteText = (note) => NOTES[note] ?? `KeepPlain notes: ${note}.`;
+
+/** Every note of a Spend and the lists' Spends, once each. */
+export function allNotes(usage) {
+    const seen = new Set(usage?.total?.notes ?? []);
+    for (const list of [usage?.days, usage?.models, usage?.agents, usage?.projects]) for (const x of list ?? []) for (const note of x.notes ?? []) seen.add(note);
+
+    return [...seen];
+}
+
+/* ---------- a model's price ---------- */
+
+const rate = (v) => (v === null || v === undefined ? 'not sold' : `$${Number(v).toLocaleString('en-US', { maximumFractionDigits: 4 })}`);
+
+/**
+ * A model's price in words, dollars per million tokens: {rows: [[label, value]], long: {above, rows}|null, entry} or null
+ * without a price. A cache price the provider does not sell is said so (the table's null).
+ */
+export function priceRows(model) {
+    const p = model?.price;
+    if (!p) return null;
+    const rowsOf = (x) => [
+        ['Input', rate(x.input)],
+        ['Output', rate(x.output)],
+        ['Cache read', rate(x.cache_read)],
+        ['Cache write, 5 minutes', rate(x.cache_write_5m)],
+        ['Cache write, 1 hour', rate(x.cache_write_1h)],
+    ];
+
+    return { rows: rowsOf(p), long: p.long ? { above: Number(p.long.above), rows: rowsOf(p.long) } : null, entry: model.price_entry ?? model.price_key ?? null };
+}
+
+/**
+ * Whether the model is priced by another entry of the table than its own name (its family's): words for it, or ''.
+ * price_entry is the entry that applied (newer programs; null: no price), price_key the model as the table names it.
+ */
+export function familyNote(model) {
+    if (!model?.price) return '';
+    const entry = familyOf(model);
+    if (!entry) return '';
+
+    return `The price table has no price of its own for ${model.price_key}: it is priced as its family, ${entry}. Its real price may differ.`;
+}
+/** The family's entry a model is priced by, or null when it has its own (or no price, or the program does not say). */
+export const familyOf = (model) => (model?.price && model.price_entry && model.price_key && model.price_entry !== model.price_key ? model.price_entry : null);
+
+/**
+ * stats.usage's recount_waiting for the person, or '' when none waits: sessions counted at another long-prompt threshold
+ * than the table's now, priced by the old split until a run of everything counts them again.
+ */
+export function recountText(waiting) {
+    const n2 = Number(waiting ?? 0);
+    if (!n2) return '';
+
+    return `${n(n2)} session${n2 === 1 ? ' was' : 's were'} counted at another long-prompt threshold than the price table has now: until ${n2 === 1 ? 'it is' : 'they are'} counted again, ${n2 === 1 ? 'its' : 'their'} cost uses the old split between the lower and the higher rates. Indexing every session counts ${n2 === 1 ? 'it' : 'them'} again (minutes for hundreds of sessions).`;
+}
+
+/** The models whose calls went past their long-prompt threshold, with those tokens: "Haiku 5.5 (58.7M)". */
+export const longModels = (models) => (models ?? []).filter((m) => Number(m.long_tokens) > 0).map((m) => `${m.name ?? m.model} (${tokens(m.long_tokens)})`);
+
+/* ---------- where the prices are from ---------- */
+
+const when = (value, locale) => {
+    if (value === null || value === undefined) return null;
+    const d = new Date(typeof value === 'number' ? value : Date.parse(value));
+    return Number.isFinite(d.getTime()) ? d.toLocaleString(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+};
+const dateOf = (value, locale) => {
+    const d = new Date(typeof value === 'number' ? value : Date.parse(value));
+    return Number.isFinite(d.getTime()) ? d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : String(value ?? '');
+};
+/** Words ended as a sentence: a full stop unless they end in one already (the program's error may end in "?"). */
+const sentence = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
+const hostOf = (url) => {
+    try {
+        return new URL(url).host;
+    } catch {
+        return url ?? 'KeepPlain’s site';
+    }
+};
+
+/**
+ * PriceSource for the person: {kind: site | saved | built_in, title, detail}. Where the table is from, of when, when it
+ * was last checked, and why it is not the site's now.
+ */
+export function sourceText(prices, { locale = 'en-GB', url = null } = {}) {
+    const p = prices ?? {};
+    const version = p.version ? dateOf(p.version, locale) : 'an unknown date';
+    // Where the table came from, and the failure as it was: the address asked and what went wrong (PriceSource.failed;
+    // an older program gives failed_at alone, said without an address).
+    const from = hostOf(p.site ?? url);
+    const asked = hostOf(url ?? p.site);
+    const failure = p.failed ? `${hostOf(p.failed.site)} did not answer on ${when(p.failed.at, locale)}: ${String(p.failed.error ?? 'no reason given').trim()}` : p.failed_at ? `Asking the site for prices last failed on ${when(p.failed_at, locale)}` : null;
+    if (p.from === 'site') {
+        return { kind: 'site', title: `Prices: KeepPlain’s table of ${version}`, detail: `From ${from}, checked ${when(p.checked_at ?? p.fetched_at, locale) ?? 'just now'}.` };
+    }
+    if (p.from === 'saved') {
+        const elsewhere = p.site && url && asked !== from ? `It came from ${from}; this KeepPlain asks ${asked}, which has not sent one yet` : null;
+        const why = p.online === false ? 'Asking the site is off' : failure ?? elsewhere ?? 'The site has not been asked since';
+        return { kind: 'saved', title: `Prices: the table saved on ${when(p.fetched_at, locale) ?? 'an earlier day'} (of ${version})`, detail: `${sentence(why)} The costs use the table ${from} last sent${p.checked_at ? `, last checked ${when(p.checked_at, locale)}` : ''}.` };
+    }
+    const why = p.online === false ? 'Asking the site is off' : failure ?? `${asked} has not been reached yet`;
+
+    return { kind: 'built_in', title: `Prices: the program’s own table of ${version}`, detail: `${sentence(why)} The costs use the table that came with KeepPlain: it may be older than the providers’ prices.` };
+}
+
+/** The stats.prices notification after "Check now", for the person: {kind: ok | warn, text}. */
+export function checkedText(note, { locale = 'en-GB' } = {}) {
+    const a = note?.asked ?? {};
+    const version = note?.prices?.version ? dateOf(note.prices.version, locale) : null;
+    if (a.status === 'failed' || a.error) return { kind: 'warn', text: `The site did not answer${a.error ? ` (${a.error})` : ''}. The costs stay at the table you have.` };
+    if (a.asked === false) return { kind: 'warn', text: a.why === 'no_site' ? 'There is no site to ask.' : 'The site was not asked: asking is off.' };
+    const moved = note?.thresholds_changed ? ' A model’s long-prompt threshold moved: its sessions are counted again at the next indexing.' : '';
+    if (a.changed) return { kind: 'ok', text: `A new price table${version ? ` of ${version}` : ''} came: the costs are counted with it.${moved}` };
+
+    return { kind: 'ok', text: `The table${version ? ` of ${version}` : ''} is current.${moved}` };
+}
+
+/* ---------- days ---------- */
+
+const shift = (date, by) => {
+    const d = new Date(`${date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + by);
+    return d.toISOString().slice(0, 10);
+};
+/** "YYYY-MM-DD" of a moment in a time zone. */
+export const dayIn = (moment, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment);
+
+/**
+ * The days of the period one by one, the empty ones in their places (stats.usage leaves them out): from the period's
+ * first day (or the first with tokens) to today (or the last with tokens).
+ */
+export function fillDays(days, { first = null, last = null } = {}) {
+    const by = new Map((days ?? []).map((d) => [d.date, d]));
+    const from = first ?? days?.[0]?.date;
+    const to = last ?? days?.at(-1)?.date;
+    if (!from || !to || from > to) return [];
+    const out = [];
+    for (let d = from; d <= to && out.length < 3700; d = shift(d, 1)) out.push(by.get(d) ?? { date: d, tokens: 0, usd: 0, unpriced: 0, empty: true });
+
+    return out;
+}

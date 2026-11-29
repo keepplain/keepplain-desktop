@@ -61,6 +61,143 @@
 .ix-project select.select {
     width: 220px;
 }
+
+/* The tree: a row is a treegrid row (it takes the keys), its cells the session and Send…; children sit indented under
+   the session that started them, with a line down the left; the chevron folds them. */
+.ix-row[role='row'] {
+    position: relative;
+    outline: none;
+}
+.ix-row[role='row']:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    border-radius: var(--r-md);
+}
+.ix-row > .ix-cell {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+.ix-row > .ix-cell:first-child {
+    flex: 1;
+    overflow: hidden;
+}
+/* A narrow window: what does not fit the line is cut, never drawn under Send…. */
+.ix-row .ix-open .meta {
+    overflow: hidden;
+}
+.ix-row .ix-open .meta > span {
+    flex-shrink: 0;
+}
+.ix-row .ix-open .meta > span:first-child:not(.ix-started) {
+    flex-shrink: 1;
+    min-width: 6ch;
+}
+.ix-row > .ix-cell > .btn {
+    flex: none;
+    color: var(--muted);
+}
+.ix-row > .ix-cell > .btn:hover:not(:disabled) {
+    color: var(--fg);
+}
+.ix-fold {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-left: var(--s2);
+    display: grid;
+    place-items: center;
+    border-radius: var(--r);
+    color: var(--muted);
+    cursor: pointer;
+}
+.ix-fold:hover {
+    background: var(--sunken);
+    color: var(--fg);
+}
+.ix-fold.none {
+    cursor: default;
+    visibility: hidden;
+}
+.ix-fold .i {
+    transform: rotate(-90deg);
+    transition: transform 0.12s;
+}
+.ix-row.open > .ix-cell > .ix-fold .i {
+    transform: none;
+}
+.ix-row .ix-open {
+    padding-left: var(--s2);
+}
+.ix-row.lvl-1 {
+    padding-left: 28px;
+}
+.ix-row.lvl-2 {
+    padding-left: 56px;
+}
+.ix-row.lvl-3 {
+    padding-left: 84px;
+}
+.ix-row.lvl-1::before,
+.ix-row.lvl-2::before,
+.ix-row.lvl-3::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 22px;
+    border-left: 1px solid var(--line);
+}
+.ix-row.lvl-2::before {
+    left: 50px;
+}
+.ix-row.lvl-3::before {
+    left: 78px;
+}
+.ix-started {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    max-width: 36ch;
+    color: var(--accent-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ix-started .i {
+    flex: none;
+}
+.ix-kids-line {
+    margin-top: 2px;
+}
+.ix-kids {
+    color: var(--fg);
+    font-weight: 500;
+}
+/* Around a session found: shown so it is seen where that one lives, but not what was asked for. */
+.ix-dim .ix-open .what,
+.ix-dim .ix-open .meta,
+.ix-dim .ix-open .mark {
+    opacity: 0.55;
+}
+@media (max-width: 700px) {
+    .ix-row.lvl-1 {
+        padding-left: 16px;
+    }
+    .ix-row.lvl-2,
+    .ix-row.lvl-3 {
+        padding-left: 32px;
+    }
+    .ix-row.lvl-1::before {
+        left: 12px;
+    }
+    .ix-row.lvl-2::before,
+    .ix-row.lvl-3::before {
+        left: 28px;
+    }
+    .ix-fold {
+        margin-left: 2px;
+    }
+}
 .ix-problem {
     display: flex;
     gap: var(--s4);

@@ -3,12 +3,13 @@
 import { alertHtml, esc } from '../lib/html.js';
 import { call, connectedAgents, freshWizard, friendly, loadStatus, render, siteHost, state, toast, updateLine } from '../core.js';
 import { registerScreen } from '../shell.js';
+import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { loadStorage, storageCard } from './storage.js';
 
 state.settings = { busy: null, input: '' };
 
 const SEND_MODES = [
-    { mode: 'off', title: 'Ask me each time', text: 'Nothing leaves until you pick a session and press Send.', tag: 'Recommended' },
+    { mode: 'off', title: 'Ask me each time', text: 'No session leaves until you pick it and press Send.', tag: 'Recommended' },
     { mode: 'on', title: 'Send automatically', text: 'Sessions go to your private drafts as you work, with secrets hidden first. Nothing is published.' },
     { mode: 'team', title: 'Only team projects', text: 'Only sessions in repositories of teams that ask for it go, to the team. Everything else stays here.' },
 ];
@@ -32,7 +33,7 @@ function viewSettings() {
 
         <div class="card">
             <h2>When to send sessions to the cloud</h2>
-            <p class="small muted">Your sessions are indexed and kept on this computer either way.</p>
+            <p class="small muted">${state.local?.status?.enabled && !state.local.problem ? 'Your sessions are indexed and kept on this computer either way.' : 'Your sessions stay on this computer either way; this says only whether they also go to the cloud.'}</p>
             ${agents.length ? '' : '<p class="small muted">Connect an agent on Home first.</p>'}
             ${SEND_MODES.map(
                 (c) => `<label class="option"><input type="radio" name="auto" value="${c.mode}" data-action="auto" ${mode === c.mode ? 'checked' : ''} ${!agents.length || set.busy ? 'disabled' : ''}>
@@ -51,6 +52,8 @@ function viewSettings() {
                 <div class="small muted">When a session used ideas from the library, your agent offers once to share it. It never sends anything itself.</div></div>
                 <label class="switch"><input type="checkbox" aria-label="Suggest sharing" data-action="nudge" ${st.nudge ? 'checked' : ''} ${set.busy ? 'disabled' : ''}><span></span></label></div>
         </div>
+
+        ${usageSettingsHtml()}
 
         ${storageCard()}
 
@@ -90,7 +93,7 @@ async function setting(name, work, done) {
     const r = await work();
     set.busy = null;
     await loadStatus({ quiet: true });
-    toast(r.ok ? done : friendly(r.error), r.ok ? '' : 'bad');
+    toast(r.ok ? done : friendly(r.error, r.code), r.ok ? '' : 'bad');
 
     return r;
 }
@@ -122,7 +125,11 @@ registerScreen({
     nav: { label: 'Settings', icon: 'gear' },
     view: viewSettings,
     // The storage card's sizes (storage.usage answers in about a tenth of a second).
-    enter: () => loadStorage({ quiet: true }),
+    // And whether the usage reports are on (read again: the terminal may have changed it), with what is shown of them.
+    enter: () => {
+        loadStorage({ quiet: true });
+        loadUsage().then(() => (state.usage.open ? loadPreview() : null));
+    },
     actions: {
         click: {
             'remove-word': (el) => saveWords(state.status.privacy.words.filter((w) => w !== el.dataset.word)),

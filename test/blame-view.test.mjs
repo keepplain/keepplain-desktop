@@ -65,6 +65,30 @@ test('the panel of a commit: its sessions with a way to each, or why there is no
     assert.equal(panelHtml('f'.repeat(40), data), '');
 });
 
+test('a commit’s sessions in this computer’s index open on the Session screen, at the turn that changed the file; one it lacks is said', () => {
+    // The full check, finding 3: the panel named the session the commit's Agent-Session line names, with no way to it.
+    const commit = { ...data.commits[C], path: 'src/billing/export.ts', none: 'unknown', local: { id: 'local-1', agent: 'claude-code', title: 'Export', sent: null } };
+    const local = { ...data, commits: { ...data.commits, [C]: commit } };
+    const here = {
+        loading: false,
+        found: [{ id: 'local-1', title: 'Export <csv>', agent: 'claude-code', cursor: 500, own: true }, { id: 'local-2', title: 'Named only', agent: 'codex', cursor: null, own: null }],
+        missing: ['efaf2f8e-5c2e-4b03-a437-770a3507a228'],
+        error: null,
+    };
+    const html = panelHtml(C, local, here);
+    assert.match(html, /On this computer/);
+    assert.match(html, /Export &lt;csv&gt;/);
+    assert.match(html, /data-action="blame-open-session" data-id="local-1" data-turn="500" data-path="src\/billing\/export\.ts">Open at the turn/);
+    // The index does not say at which turn: the session opens at its start, and the panel says so.
+    assert.match(html, /data-action="blame-open-session" data-id="local-2" data-path="[^"]*">Open the session/);
+    assert.match(html, /opens at the start/);
+    assert.match(html, /Not in this computer’s index[\s\S]*efaf2f8e/);
+    // Not "No agent session found" while the index has one.
+    assert.doesNotMatch(html, /No agent session found|Sessions not looked up/);
+    // While the index is asked: the session the commit names, and that it is being looked for.
+    assert.match(panelHtml(C, local, { loading: true, found: [], missing: [], error: null }), /Export[\s\S]*Looking in this computer’s index/);
+});
+
 test('the lines by agent and the sessions of the file', () => {
     const bar = summaryHtml(data);
     assert.match(bar, /class="ag-claude-code" data-grow="2"/);

@@ -15,20 +15,34 @@ export function onAgentEvent(e, list) {
     render();
 }
 
+function stepHtml(s) {
+    const name = agentName(s.agent);
+    const verb = s.off ? ['Disconnecting', 'disconnected', 'disconnect'] : ['Adding KeepPlain to', 'ready', 'add KeepPlain to'];
+    const text = s.status === 'running' ? `${verb[0]} ${name}…` : s.status === 'done' ? `${name} ${verb[1]}` : `Could not ${verb[2]} ${name}`;
+    const ico = s.status === 'running' ? '<span class="spinner"></span>' : icon(s.status === 'done' ? 'check' : 'x', 'sm');
+
+    return `<li class="${s.status}"><span class="ico">${ico}</span><div class="grow">${esc(text)}
+        ${s.message ? `<div class="faint small">${esc(s.message)}</div>` : ''}
+        ${s.details ? `<details><summary>What ${esc(name)} said</summary><pre>${esc(s.details)}</pre></details>` : ''}</div></li>`;
+}
+
 export function agentSteps(list) {
+    return list.length ? `<ul class="mini">${list.map(stepHtml).join('')}</ul>` : '';
+}
+
+/** An agent's note: its first sentence, and the rest (often a command and a long path) a click away. */
+export function noteHtml(note) {
+    const [first, ...rest] = String(note).split(/(?<=\.)\s+/);
+
+    return `<div class="agent-note">${icon('alert', 'sm')}<div class="grow">${esc(first)}${rest.length ? `<details><summary>How to add it by hand</summary><p class="breakable">${esc(rest.join(' '))}</p></details>` : ''}</div></div>`;
+}
+
+/** The outcomes (setup.js, agentOutcomes) as the welcome shows them when no agent was connected: one line each, with what it said. */
+export function outcomesHtml(list) {
     if (!list.length) return '';
 
-    return `<ul class="mini">${list
-        .map((s) => {
-            const name = agentName(s.agent);
-            const verb = s.off ? ['Disconnecting', 'disconnected', 'disconnect'] : ['Adding KeepPlain to', 'ready', 'add KeepPlain to'];
-            const text = s.status === 'running' ? `${verb[0]} ${name}…` : s.status === 'done' ? `${name} ${verb[1]}` : `Could not ${verb[2]} ${name}`;
-            const ico = s.status === 'running' ? '<span class="spinner"></span>' : icon(s.status === 'done' ? 'check' : 'x', 'sm');
-
-            return `<li class="${s.status}"><span class="ico">${ico}</span><div class="grow">${esc(text)}
-                ${s.message ? `<div class="faint small">${esc(s.message)}</div>` : ''}
-                ${s.details ? `<details><summary>What ${esc(name)} said</summary><pre>${esc(s.details)}</pre></details>` : ''}</div></li>`;
-        })
+    return `<ul class="mini outcomes">${list
+        .map((o) => (o.status === 'skipped' ? `<li class="skipped"><span class="ico">${icon('x', 'sm')}</span><div class="grow">Not added to ${esc(o.name)}${o.note ? noteHtml(o.note) : ''}</div></li>` : stepHtml(o)))
         .join('')}</ul>`;
 }
 

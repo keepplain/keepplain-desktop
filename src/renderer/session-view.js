@@ -44,9 +44,11 @@ export const hasTurn = (store, cursor) => store.ranges.some(([from, to]) => from
 /**
  * The list to draw: {kind: 'block', from, to, key} for the blocks of each range, {kind: 'gap', from, to, key} for each
  * stretch between them. A block's key stays while its turns do; a run of tool turns cut by a part's end (serve does not
- * cut one shorter than 400 turns past its limit) grows into one block once the next part comes.
+ * cut one shorter than 400 turns past its limit) grows into one block once the next part comes. tail: the session has
+ * subagents no call starts; once its last turn is read (or it has none), they come last, as one block after it
+ * ({kind: 'block', tail: true, from: total, to: total + 1, key: 'tail'}: a place after the last turn, no turn of it).
  */
-export function itemsOf(store) {
+export function itemsOf(store, { tail = false } = {}) {
     const items = [];
     let at = 0;
     for (const [from, to] of store.ranges) {
@@ -55,6 +57,7 @@ export function itemsOf(store) {
         at = to;
     }
     if (at < store.total) items.push({ kind: 'gap', from: at, to: store.total, key: `gap:${at}` });
+    else if (tail) items.push({ kind: 'block', tail: true, from: store.total, to: store.total + 1, key: 'tail' });
 
     return items;
 }
@@ -146,6 +149,9 @@ export function guessBlock(turns) {
     return (first.role === 'user' ? 92 : 56) + shown * 22;
 }
 
+/** How tall the group of subagents no call starts is guessed before it is drawn: its line and a folded block or two. */
+const TAIL_GUESS = 160;
+
 /**
  * Where each item starts, from the heights measured so far (by key) and guesses for the rest: blocks by guessBlock,
  * scaled by how the measured ones compare with their guesses; gaps by the measured height of a turn on average.
@@ -164,7 +170,8 @@ export function layoutOf(items, store, measured, guesses = new Map()) {
         return g;
     };
     for (const item of items) {
-        if (item.kind !== 'block') continue;
+        // The group after the last turn has no turns: it says nothing of how tall turns are.
+        if (item.kind !== 'block' || item.tail) continue;
         const h = measured.get(item.key);
         if (h === undefined) continue;
         guessed += guess(item);
@@ -176,7 +183,7 @@ export function layoutOf(items, store, measured, guesses = new Map()) {
     const offsets = new Array(items.length + 1);
     offsets[0] = 0;
     items.forEach((item, i) => {
-        const h = item.kind === 'gap' ? (item.to - item.from) * perTurn : (measured.get(item.key) ?? guess(item) * scale);
+        const h = item.kind === 'gap' ? (item.to - item.from) * perTurn : (measured.get(item.key) ?? (item.tail ? TAIL_GUESS : guess(item) * scale));
         offsets[i + 1] = offsets[i] + h;
     });
 
@@ -242,6 +249,20 @@ export function anchorTop(items, offsets, anchor) {
 }
 
 /* ---------- a search hit, found again in the turn drawn ---------- */
+
+/**
+ * Which change of $path in a block the turn at $cursor is: 0 for the block's first change of that file, -1 when none
+ * is there up to it. A change is told on the reply that follows its call (turn.change), and the block draws each one
+ * as a "changed <path>" line in that call, in order: the n-th such line of the file is this change. turns: the
+ * session's turns by cursor; from: the block's first.
+ */
+export function changeNth(turns, from, cursor, path) {
+    if (!path) return -1;
+    let n = 0;
+    for (let c = from; c <= cursor; c++) if (turns[c]?.change?.path === path) n++;
+
+    return n - 1;
+}
 
 /** The shortest piece of an excerpt worth looking for, and the longest (a window around the words). */
 const NEEDLE_MIN = 8;

@@ -17,6 +17,9 @@ import { LOCALE, addIcons, agentName, ago, alertHtml, esc, icon, mark, plural } 
 import { mountLists, redrawList, refreshLists, virtualList } from '../lib/vlist.js';
 import { render, serve, state, toast } from '../core.js';
 import { indexNote } from '../parts/local-index.js';
+import { countAction } from '../parts/usage.js';
+import { distinctNames } from '../projects.js';
+import { startedWords } from '../session-tree.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { LINKS, THRESHOLDS, UNDO_METHOD, createDoubts, createPages, decideOutcome, lastActive, likeness, scoreText, sureness, withdrawOutcome } from '../tasks-view.js';
@@ -94,6 +97,30 @@ function sizeOf(s) {
     return parts.join(', ');
 }
 
+/**
+ * The keys go through a list one row at a time: the row (or doubt) the arrows are on is the list's one stop for Tab,
+ * with its buttons; the others are reached by the arrows (keydown, focusRow), so Tab leaves the list at once and
+ * reaches the sidebar, instead of passing every row drawn (rowHtml and doubtHtml draw it so; focusin moves it).
+ */
+
+/** The row (or doubt) $el becomes the list's stop for Tab, the one before it no longer. */
+function makeStop(el) {
+    const i = Number(el.dataset.i);
+    for (const old of dom.content.querySelectorAll('.tk-row[tabindex="0"], .tk-doubt[data-stop]')) if (old !== el) setStop(old, false);
+    setStop(el, true);
+    tk.sel[tk.tab] = i;
+}
+
+function setStop(el, on) {
+    if (el.classList.contains('tk-row')) return el.setAttribute('tabindex', on ? '0' : '-1');
+    el.toggleAttribute('data-stop', on);
+    el.setAttribute('tabindex', on ? '0' : '-1');
+    for (const b of el.querySelectorAll('button')) {
+        if (on) b.removeAttribute('tabindex');
+        else b.setAttribute('tabindex', '-1');
+    }
+}
+
 function rowHtml(task, i) {
     if (!task) return `<div class="skeleton tk-skel" data-i="${i}" tabindex="-1" aria-label="Reading…"></div>`;
     const project = !tk.project && task.project ? `<span class="tk-proj">${esc(projectName(task.project) ?? 'A project')}</span>${sep}` : '';
@@ -101,7 +128,7 @@ function rowHtml(task, i) {
     const latestLine = task.sessions > 1 && latest?.title && latest.title !== task.title ? `${sep}<span class="tk-latest" title="Its latest session">${esc(latest.title)}</span>` : '';
     const doubt = task.doubts ? `<span class="badge tk-unsure" title="The grouping was unsure about ${plural(task.doubts, 'session')} of it">${icon('alert', 'sm')}${task.doubts === 1 ? 'unsure' : `${task.doubts} unsure`}</span>` : '';
 
-    return `<button class="tk-row" data-action="tk-open" data-i="${i}" data-id="${esc(task.id)}" title="${esc(task.title)}">
+    return `<button class="tk-row" data-action="tk-open" data-i="${i}" data-id="${esc(task.id)}" title="${esc(task.title)}" tabindex="${i === tk.sel.all ? 0 : -1}">
         ${marks(task.agents)}
         <span class="grow"><span class="what">${esc(task.title)}</span>
             <span class="meta">${project}<span>${esc(plural(task.sessions, 'session'))}</span>${sep}<span>${esc(task.agents.map(agentName).join(', '))}</span>${latestLine}</span></span>
@@ -110,10 +137,10 @@ function rowHtml(task, i) {
 }
 
 /** A session as a line to open: in a doubt's sides and its candidate's latest sessions. */
-function sessionButton(s, { cls = 'tk-item', size = true } = {}) {
+function sessionButton(s, { cls = 'tk-item', size = true, tab = '' } = {}) {
     const project = s.project ? projectName(s.project) : null;
 
-    return `<button class="${cls}" data-action="tk-open-session" data-id="${esc(s.id)}" title="Open ${esc(titleOf(s))}">
+    return `<button class="${cls}" data-action="tk-open-session" data-id="${esc(s.id)}" title="Open ${esc(titleOf(s))}" ${tab}>
         ${mark(s.agent, 'xs')}<span class="grow"><span class="what">${esc(titleOf(s))}</span>
         <span class="meta"><span>${esc(s.agent_name ?? agentName(s.agent))}</span>${project && cls === 'tk-item' ? `${sep}<span class="tk-proj">${esc(project)}</span>` : ''}${sep}<span class="when" title="${esc(dateTime(s.at))}">${esc(when(s.at))}</span>${size ? `${sep}<span>${esc(sizeOf(s))}</span>` : ''}</span></span>
     </button>`;
@@ -138,24 +165,27 @@ function doubtHtml(d, i, page = null) {
     const own = d.task && d.task.sessions > 1 ? `Now a task of its own with ${plural(d.task.sessions, 'session')}.` : 'Now a task of its own.';
     const out = tk.busy === s.id;
     const dis = tk.busy || !allowed() ? 'disabled' : '';
+    // In the list of doubts, only the one the arrows are on is a stop for Tab (stop): a task's page lists a few, all of them.
+    const here = page === null && i === tk.sel.doubts;
+    const tab = page === null && !here ? 'tabindex="-1"' : '';
     const candidate = c
-        ? `<button class="tk-item tk-cand" data-action="tk-open-task" data-id="${esc(c.id)}" title="Open the task ${esc(c.title)}">
+        ? `<button class="tk-item tk-cand" data-action="tk-open-task" data-id="${esc(c.id)}" title="Open the task ${esc(c.title)}" ${tab}>
                 ${marks(c.agents)}<span class="grow"><span class="what">${esc(c.title)}</span>
                 <span class="meta"><span>${esc(plural(c.sessions, 'session'))}</span>${sep}<span class="when">${esc(when(c.recent?.[0]?.at ?? c.updated_at))}</span></span></span>${icon('arrow', 'sm')}
             </button>
-            ${c.recent?.length ? `<ul class="tk-recent" aria-label="Its latest sessions">${c.recent.map((r) => `<li>${sessionButton(r, { cls: 'tk-mini', size: false })}</li>`).join('')}</ul>` : ''}`
+            ${c.recent?.length ? `<ul class="tk-recent" aria-label="Its latest sessions">${c.recent.map((r) => `<li>${sessionButton(r, { cls: 'tk-mini', size: false, tab })}</li>`).join('')}</ul>` : ''}`
         : '<p class="small muted">That task is gone from the index.</p>';
 
-    return `<article class="card tk-doubt" data-sid="${esc(s.id)}" data-i="${i}" tabindex="-1" aria-label="Is ${esc(titleOf(s))} part of ${esc(c?.title ?? 'another task')}?">
+    return `<article class="card tk-doubt" data-sid="${esc(s.id)}" data-i="${i}" tabindex="${here ? 0 : -1}" ${here ? 'data-stop' : ''} aria-label="Is ${esc(titleOf(s))} part of ${esc(c?.title ?? 'another task')}?">
         <p class="tk-q">${question}</p>
         <div class="tk-pair">
-            <section class="tk-side"><p class="eyebrow">The session</p>${sessionButton(s)}<p class="small faint tk-own">${esc(own)}</p></section>
+            <section class="tk-side"><p class="eyebrow">The session</p>${sessionButton(s, { tab })}<p class="small faint tk-own">${esc(own)}</p></section>
             <section class="tk-side"><p class="eyebrow">May belong to</p>${candidate}</section>
         </div>
         <p class="small muted tk-why"><span class="tk-score" title="KeepPlain joins a session to a task by itself from ${scoreText(THRESHOLDS.join)}, and keeps it apart under ${scoreText(THRESHOLDS.apart)}">Score ${esc(scoreText(d.score))}: ${esc(sure.text)}</span>${facts.length ? `${sep}${facts.join(sep)}` : ''}</p>
         <div class="tk-acts">
-            <button class="btn soft" data-action="tk-same" data-sid="${esc(s.id)}" ${dis}>${out && tk.notice?.same === true ? '<span class="spinner"></span>' : icon('check', 'sm')}The same task <span class="kbd">Y</span></button>
-            <button class="btn" data-action="tk-apart" data-sid="${esc(s.id)}" ${dis}>${out && tk.notice?.same === false ? '<span class="spinner"></span>' : icon('x', 'sm')}No, separate <span class="kbd">N</span></button>
+            <button class="btn soft" data-action="tk-same" data-sid="${esc(s.id)}" ${dis} ${tab}>${out && tk.notice?.same === true ? '<span class="spinner"></span>' : icon('check', 'sm')}The same task <span class="kbd">Y</span></button>
+            <button class="btn" data-action="tk-apart" data-sid="${esc(s.id)}" ${dis} ${tab}>${out && tk.notice?.same === false ? '<span class="spinner"></span>' : icon('x', 'sm')}No, separate <span class="kbd">N</span></button>
         </div>
     </article>`;
 }
@@ -218,7 +248,9 @@ function paintBar() {
     dom.pills.innerHTML = `<button role="tab" class="${tk.tab === 'all' ? 'on' : ''}" aria-selected="${tk.tab === 'all'}" data-action="tk-tab" data-tab="all">All tasks${total !== null ? ` <span class="tk-n">${n(total)}</span>` : ''}</button>
         <button role="tab" class="${tk.tab === 'doubts' ? 'on' : ''}" aria-selected="${tk.tab === 'doubts'}" data-action="tk-tab" data-tab="doubts">Waiting for you${waiting ? ` <span class="mm-pill-n">${n(waiting)}</span>` : ''}</button>`;
     const list = tk.projects ?? [];
-    dom.select.innerHTML = ['<option value="">All projects</option>', ...list.filter((p) => p.tasks).map((p) => `<option value="${esc(p.key)}">${esc(projectName(p) ?? 'A project without a name')} (${n(p.tasks)})</option>`)].join('');
+    const shown = list.filter((p) => p.tasks);
+    const labels = distinctNames(shown);
+    dom.select.innerHTML = ['<option value="">All projects</option>', ...shown.map((p) => `<option value="${esc(p.key)}">${esc(labels.get(p.key))} (${n(p.tasks)})</option>`)].join('');
     dom.select.value = tk.project ?? '';
     dom.select.disabled = !list.length;
 }
@@ -503,6 +535,7 @@ async function answer(d, same) {
     const r = await serve('tasks.decide', { session: sid, task: d.candidate.id, same });
     tk.busy = null;
     const o = decideOutcome(r, asked, { indexing: going() });
+    if (r.ok) countAction('task_answer');
     // Kept for later (an index run held the index): the index still has the question until that run groups again, so
     // it stays out of the list until then (index.finished), not shown as waiting while the answer is given.
     if (o.kind === 'ok' || o.kind === 'gone') tk.doubts.settle(sid);
@@ -678,6 +711,13 @@ function keydown(event) {
     }
 }
 
+// The row or doubt the keys (or a click) land on is the list's stop for Tab from then on.
+document.addEventListener('focusin', (event) => {
+    if (state.view !== 'tasks' || !dom?.content.contains(event.target)) return;
+    const el = event.target.closest?.(tk.tab === 'all' ? '.tk-row' : '.tk-doubt');
+    if (el) makeStop(el);
+});
+
 /* ---------- going to a task, a session, and back ---------- */
 
 /** Leaves the list for $open(), remembering where it was and what the keys were on. */
@@ -713,7 +753,7 @@ function problemHtml(p) {
             going() ? 'Your sessions are being indexed' : 'Your sessions are not indexed yet',
             going()
                 ? 'Tasks show up when the first indexing is done: the sessions it reads are grouped at its end. It goes on in the background, also when KeepPlain is closed.'
-                : `Tasks are made from the index of your agents’ sessions on this computer: it is built here, from your agents’ folders, and nothing leaves this computer.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
+                : `Tasks are made from the index of your agents’ sessions on this computer: it is built here, from your agents’ folders, and none of it leaves this computer.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
             going()
                 ? '<button class="btn" data-action="ix-toggle">See how far it is</button>'
                 : `<div class="row">${refused ? '' : '<button class="btn primary" data-action="ix-index">Index my sessions</button>'}<button class="btn ghost" data-action="go" data-view="home">The index on Home</button></div>`,
@@ -913,12 +953,15 @@ function sessionRow(s, i, task) {
         ? `<button class="btn sm ghost" data-action="tk-withdraw" data-sid="${esc(s.id)}" ${tk.busy ? 'disabled' : ''} title="You said this session is part of this task: take that answer back, and KeepPlain asks again">${icon('undo', 'sm')}Take back my answer</button>`
         : '';
     const unsure = s.doubt ? `${sep}<span class="badge tk-unsure" title="May belong to ${esc(s.doubt.title ?? 'another task')}">${icon('alert', 'sm')}unsure</span>` : '';
+    // A session another one started: whose it is.
+    const by = startedWords(s.started_by);
+    const started = by ? `${sep}<span class="ix-started" title="${esc(by)}">${icon('link', 'sm')}${esc(by)}</span>` : '';
 
     return `<div class="session ix-row tk-srow">
         <button class="ix-open tk-sopen" data-action="tk-open-session" data-id="${esc(s.id)}" data-i="${i}" title="Open ${esc(titleOf(s))}">
             ${mark(s.agent, 'sm')}
             <span class="grow"><span class="what">${esc(titleOf(s))}</span>
-                <span class="meta"><span class="when" title="${esc(dateTime(s.at))}">${esc(dateTime(s.started_at ?? s.at))}</span>${sep}<span>${esc(sizeOf(s))}</span>${joined && task.sessions > 1 ? `${sep}<span class="tk-joined">${esc(joined)}</span>` : ''}${unsure}</span></span>
+                <span class="meta"><span class="when" title="${esc(dateTime(s.at))}">${esc(dateTime(s.started_at ?? s.at))}</span>${sep}<span>${esc(sizeOf(s))}</span>${joined && task.sessions > 1 ? `${sep}<span class="tk-joined">${esc(joined)}</span>` : ''}${started}${unsure}</span></span>
         </button>${notHere}
     </div>`;
 }

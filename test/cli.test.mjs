@@ -42,6 +42,7 @@ test('runCli: events as they come, the result, and {"error"} as a failure with i
             console.log(JSON.stringify({ event: 'done', installed: [] }));
         }
         if (args[0] === 'send') { console.log(JSON.stringify({ error: 'Nothing prepared to send.' })); process.exit(1); }
+        if (args[0] === 'whoami') { console.log(JSON.stringify({ error: 'The saved token was not accepted.', code: 'unauthorized', status: 401 })); process.exit(1); }
         if (args[0] === 'crash') { console.error('Segmentation fault'); process.exit(139); }
         if (args[0] === 'privacy') { let t = ''; process.stdin.on('data', (c) => (t += c)).on('end', () => console.log(JSON.stringify({ words: JSON.parse(t) }))); }
     `);
@@ -57,6 +58,12 @@ test('runCli: events as they come, the result, and {"error"} as a failure with i
     const send = await fake.run(['send']);
     assert.equal(send.ok, false);
     assert.equal(send.error, 'Nothing prepared to send.');
+    // A program before failure codes: the sentence alone.
+    assert.equal(send.code, null);
+
+    // What the failure is, beside its sentence: the app tells "signed out" from "offline" by it.
+    const whoami = await fake.run(['whoami']);
+    assert.deepEqual({ ok: whoami.ok, code: whoami.code, status: whoami.status }, { ok: false, code: 'unauthorized', status: 401 });
 
     const crash = await fake.run(['crash']);
     assert.equal(crash.ok, false);

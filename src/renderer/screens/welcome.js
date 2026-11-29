@@ -6,10 +6,10 @@
 // uses it too); the index's is state.local (parts/local-index.js), the cloud answer's state.cloud (parts/cloud.js).
 import { alertHtml, brand, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, friendly, loadStatus, render, siteHost, state } from '../core.js';
-import { agentSteps, onAgentEvent, todo } from '../parts/agent-steps.js';
+import { agentSteps, onAgentEvent, outcomesHtml, todo } from '../parts/agent-steps.js';
 import { answerCloud, cloudOptionsHtml, resetCloudChoice } from '../parts/cloud.js';
 import { indexBrief, startLocal } from '../parts/local-index.js';
-import { comparisonHtml } from '../setup.js';
+import { agentOutcomes, comparisonHtml } from '../setup.js';
 import { go, registerScreen } from '../shell.js';
 
 const STEPS = ['Sign in', 'Connect your agents', 'Cloud sync'];
@@ -28,22 +28,27 @@ async function getStarted() {
     });
     if (!signed.ok) {
         w.phase = 'idle';
-        w.loginError = signed.cancelled ? null : friendly(signed.error);
+        w.loginError = signed.cancelled ? null : friendly(signed.error, signed.code);
         return render();
     }
     w.username = signed.events.find((e) => e.event === 'connected')?.username;
+    await connectAgents();
+}
 
+/** The second step: enable for every agent found. Again after it connected none: the sign-in stays as it is. */
+async function connectAgents() {
+    const w = state.wizard;
     const agents = (state.status?.agents ?? []).filter((a) => a.present).map((a) => a.id);
     if (!agents.length) {
         w.phase = 'idle';
         w.error = 'No coding agent was found on this computer. Install Claude Code, Codex, Cursor, Pi or Antigravity, then try again.';
         return render();
     }
-    w.phase = 'connect';
+    Object.assign(w, { phase: 'connect', asked: agents, agents: [], error: null, done: null });
     render();
     // Nothing of the past is sent from here: whether sessions go to the cloud is the last step's question.
     const r = await call('connect', { agents, importPast: false }, (e) => onAgentEvent(e, w.agents));
-    if (!r.ok) w.error = friendly(r.error);
+    if (!r.ok) w.error = friendly(r.error, r.code);
     else w.done = r.events.at(-1) ?? null;
     await loadStatus({ quiet: true });
     // With an agent connected: its sessions are indexed here from now on (the button said so), and the last question.
@@ -55,9 +60,20 @@ async function getStarted() {
         startLocal({ connecting: true });
         return;
     }
-    // With none, the welcome says why and offers to try again.
+    // With none, the welcome says what each agent said, and offers to try again or to go on without them.
     w.phase = 'done';
     render();
+}
+
+/**
+ * On without a connected agent: the index of this computer's sessions turned on and read all the same (it reads the
+ * agents' own files, and with it on the app opens on Home next time: setup.js, firstScreen), then Home. The cloud
+ * question waits until an agent is connected (Home asks it then): sessions go to the cloud from the agent's plugin.
+ */
+function goOnWithout() {
+    startLocal({ connecting: true });
+    state.wizard = { ...state.wizard, phase: 'idle', back: false };
+    go('home');
 }
 
 /** The answer, kept; then the app. */
@@ -101,7 +117,7 @@ function introHtml(w) {
         <div class="step-actions">
             <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.loginError || w.error ? 'Try again' : 'Get started'}${icon('arrow', 'sm')}</button>
         </div>
-        ${state.statusError && !found.length ? '' : `<p class="promise">${icon('lock', 'sm')}<span>${found.length ? `Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. Nothing is sent.` : 'Install a coding agent first: Claude Code, Codex, Cursor, Pi or Antigravity.'}</span></p>`}`;
+        ${state.statusError && !found.length ? '' : `<p class="promise">${icon('lock', 'sm')}<span>${found.length ? `Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. The sessions are not sent.` : 'Install a coding agent first: Claude Code, Codex, Cursor, Pi or Antigravity.'}</span></p>`}`;
 }
 
 function loginHtml(w) {
@@ -115,13 +131,40 @@ function loginHtml(w) {
 }
 
 function connectHtml(w) {
-    const failed = w.phase === 'done';
+    if (w.phase === 'done') return notConnectedHtml(w);
 
-    return `<h1>${failed ? 'Your agents are not connected yet' : 'Connecting your agents'}</h1>
-        <p class="lead">${failed ? 'KeepPlain could not be added to any of them. What each one said is below.' : `Signed in as <strong>@${esc(w.username ?? '')}</strong>. KeepPlain is added to each agent as a small plugin.`}</p>
+    return `<h1>Connecting your agents</h1>
+        <p class="lead">Signed in as <strong>@${esc(w.username ?? '')}</strong>. KeepPlain is added to each agent as a small plugin.</p>
         ${w.agents.length ? agentSteps(w.agents) : '<p class="muted small"><span class="spinner"></span> Starting…</p>'}
+        <p class="promise">${icon('disk', 'sm')}<span>Next, their sessions are indexed on this computer. They are not sent.</span></p>`;
+}
+
+/**
+ * No agent connected: what the program said of each (a step that failed, or a note: one it cannot add from here, say
+ * its command is not in PATH, has no step at all), what works without them and what does not, and the two ways on.
+ */
+function notConnectedHtml(w) {
+    const outcomes = agentOutcomes(w.asked ?? [], w.agents, w.done, state.status?.agents ?? []);
+    const general = (w.done?.notes ?? []).filter((n) => !outcomes.some((o) => n.startsWith(`${o.name}: `)) && !/^Not signed in/.test(n));
+    const line = (ok, text) => `<li class="${ok ? 'done' : 'failed'}"><span class="ico">${icon(ok ? 'check' : 'x', 'sm')}</span><div class="grow">${text}</div></li>`;
+
+    return `<h1>Your agents are not connected yet</h1>
+        <p class="lead">${w.error ? 'KeepPlain could not be added to them.' : 'KeepPlain could not be added to any of them from here. What each one said is below.'}</p>
         ${alertHtml('bad', w.error)}
-        ${failed ? '<div class="step-actions"><button class="btn primary lg" data-action="get-started">Try again</button></div>' : `<p class="promise">${icon('disk', 'sm')}<span>Next, their sessions are indexed on this computer. Nothing is sent.</span></p>`}`;
+        ${w.error ? '' : outcomesHtml(outcomes)}
+        ${general.map((n) => `<p class="small muted">${esc(n)}</p>`).join('')}
+        <div class="without">
+            <h2>You can go on without them</h2>
+            <ul class="mini">
+                ${line(true, 'Their sessions are still indexed on this computer: KeepPlain reads the files your agents keep. Sessions, Tasks, Search and Statistics work. None of them is sent.')}
+                ${line(false, 'Your memory and your rules do not reach your agents, and they cannot look up your past work: KeepPlain’s plugin in the agent is what does that.')}
+                ${line(false, 'New sessions are not added by themselves as an agent finishes them: index again from Home.')}
+                ${line(false, 'Whether sessions also go to the cloud is asked once an agent is connected: its plugin is what sends them.')}
+            </ul>
+            <p class="small muted">Connect an agent any time from Home, once it can be added (the steps above say how).</p>
+        </div>
+        <div class="step-actions"><button class="btn primary lg" data-action="go-on-without">Go on without them${icon('arrow', 'sm')}</button>
+            <button class="btn lg" data-action="connect-again">Try again</button></div>`;
 }
 
 function cloudHtml(w) {
@@ -164,6 +207,8 @@ registerScreen({
         click: {
             'get-started': getStarted,
             'cloud-answer': finish,
+            'connect-again': connectAgents,
+            'go-on-without': goOnWithout,
             // Sessions first, the question later: it stays unanswered, and Home asks it once more.
             'cloud-try': () => {
                 state.wizard = { ...state.wizard, phase: 'idle', back: false };

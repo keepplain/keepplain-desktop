@@ -7,6 +7,7 @@ import './memory.js';
 import './sessions.js';
 import './tasks.js';
 import './search.js';
+import './stats.js';
 import './session.js';
 import './confirm.js';
 import './blame.js';

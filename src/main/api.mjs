@@ -49,8 +49,14 @@ export const SERVE_METHODS = {
     'memory.defer': {},
     'memory.acceptSite': {},
     'memory.takeBack': {},
+    /** The Undo of an Accept: back in the inbox as it was (memory.takeBack archives instead). */
+    'memory.unaccept': {},
+    /** The person's own text for a record, at the version shown. */
+    'memory.edit': {},
     'memory.archive': {},
     'memory.declineArchive': {},
+    /** A record out of the archive, back to what it was (the Undo of Reject, Archive and Take back). */
+    'memory.restore': {},
     'memory.clearCheck': {},
     'memory.pin': {},
     'memory.add': {},
@@ -81,6 +87,8 @@ export const SERVE_METHODS = {
     'sessions.get': {},
     /** A part of a session's turns, from a turn on or before one. */
     'sessions.turns': {},
+    /** A part of one subagent's conversation (a block opened on the Session screen). */
+    'sessions.subagent': {},
 
     // The index of this computer's sessions, the welcome's step (parts/local-index.js). Each answers at once: a count
     // and a run go on in processes of their own and are told by notifications (index.counted, index.progress,
@@ -101,6 +109,33 @@ export const SERVE_METHODS = {
     'storage.clear': { timeoutMs: 5 * 60_000 },
     /** How long the index keeps sessions, and what each choice takes out now; with {days}, the person's decision. */
     'storage.keep': {},
+
+    // The daily usage report (usage.js): only with the person's consent; the program sends it, not the app.
+    /** Whether the reports are on, for which account, when the next send is. */
+    'usage.status': {},
+    /** One screen shown or one action taken here (nothing is counted without the consent). */
+    'usage.count': {},
+    /** What goes next, today's so far, the last week's, and a note for each key (a few seconds the first time). */
+    'usage.preview': { timeoutMs: 20_000 },
+    /** What became of the last week's reports. */
+    'usage.sent': {},
+    /** The person's decision: the reports on or off. */
+    'usage.consent': {},
+    /** The person's decision: off, and the site asked to delete what this computer sent. */
+    'usage.forget': { timeoutMs: 20_000 },
+
+    // What became of the sessions sent (parts/sent.js): SessionItem.sent carries each one's Build.
+    /** Whether the site could be asked, and when it last was. */
+    'builds.status': {},
+    /** The site asked now (at most once a minute): answered by the builds.changed notification. */
+    'builds.refresh': {},
+
+    // Statistics (screens/stats.js). -32005 until the first index run is done.
+    /** The tokens and their cost at list prices for a period, by day, model, agent and project at once (≈0.1 s). */
+    'stats.usage': { timeoutMs: 15_000 },
+    /** Where the price table is from; {refresh} asks the site now (answered by the stats.prices notification);
+     *  {online} whether the program may ask it at all (the person's decision). */
+    'stats.prices': { timeoutMs: 15_000 },
 };
 const SERVE_TIMEOUT_MS = 30_000;
 const SERVE_PARAMS_MAX = 1_000_000;

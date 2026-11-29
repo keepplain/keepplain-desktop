@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderTurns } from '../src/renderer/lib/site/transcript-html.js';
 import { visibleRange } from '../src/renderer/lib/vlist.js';
-import { addPart, anchorAt, anchorTop, emptyTurns, gapPart, hasTurn, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, viewTopKeeping } from '../src/renderer/session-view.js';
+import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, gapPart, hasTurn, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, viewTopKeeping } from '../src/renderer/session-view.js';
 
 const user = (text, extra = {}) => ({ role: 'user', text, at: null, flags: [], ...extra });
 const said = (text) => ({ role: 'assistant', text, at: null, flags: [] });
@@ -228,4 +228,23 @@ test('in a session another one runs, prompts and messages each keep their own nu
     // The list's place for a view: the messages count, j and k go along both.
     assert.equal(promptAt(list, 5), 1);
     assert.equal(list[promptAt(list, 12)].kind, 'message');
+});
+
+test('a turn that changed a file is the change drawn in its place: the n-th "changed" line of that file in its block', () => {
+    // Blame and Search open a session at the turn that changed a file (its reply, change.path); the block draws each
+    // change as a "changed <path>" line in the call that made it, in order, and that line is what is opened and shown.
+    const T = (cursor, over) => ({ cursor, role: 'tool', text: 'ok', at: null, flags: [], ...over });
+    const turns = [
+        T(0, { text: '{"file_path":"E:/r/a.md"}', call: 'Edit' }), T(1, { reply: true, change: { path: 'a.md', op: 'update', additions: 1, deletions: 0 } }),
+        T(2, { text: '{"file_path":"E:/r/b.md"}', call: 'Edit' }), T(3, { reply: true, change: { path: 'b.md', op: 'update', additions: 2, deletions: 0 } }),
+        T(4, { text: '{"file_path":"E:/r/a.md"}', call: 'Edit' }), T(5, { reply: true, change: { path: 'a.md', op: 'update', additions: 3, deletions: 1 } }),
+    ];
+    const drawn = [...renderTurns(turns, { agent: 'Claude Code', prompts: 0, before: 0, beforeMessages: 0 }).matchAll(/<span class="kt-tn">changed<\/span><code>([^<]*)<\/code><span class="kt-n"><span class="a">\+(\d+)/g)].map((m) => `${m[1]} +${m[2]}`);
+    const line = (cursor, path) => drawn.filter((d) => d.startsWith(`${path} `))[changeNth(turns, 0, cursor, path)];
+    assert.equal(line(1, 'a.md'), 'a.md +1');
+    assert.equal(line(5, 'a.md'), 'a.md +3');
+    assert.equal(line(3, 'b.md'), 'b.md +2');
+    // A turn before any change of the file: none to show.
+    assert.equal(changeNth(turns, 0, 0, 'a.md'), -1);
+    assert.equal(changeNth(turns, 0, 5, null), -1);
 });

@@ -118,6 +118,13 @@
     --danger-line: #e7b5ab;
 
     --focus: #945500;
+    /* Subagents on the Session screen (the renderer's --sub: their mark, rail and links). A shade darker than the
+       site's #6d5bd0, made for white: on this warmer --bg an open block's summary (9% of it) read 4.0:1, now 4.6. */
+    --subagent: #6352c4;
+    /* The quietest text and "done" in a session's turns: a step darker than --faint and --ok, for an open subagent's
+       summary, tinted with --subagent (#736759 and #2a7347 read 4.3:1 and 4.5:1 there, these 5.0 and 5.1). */
+    --doc-faint: #685c50;
+    --doc-ok: #256940;
     --shadow-1: 0 1px 2px rgba(74, 52, 28, 0.06), 0 1px 1px rgba(74, 52, 28, 0.03);
     --shadow-2: 0 2px 6px rgba(74, 52, 28, 0.07), 0 10px 28px rgba(74, 52, 28, 0.07);
     --shadow-pop: 0 18px 48px rgba(58, 38, 16, 0.2), 0 2px 8px rgba(58, 38, 16, 0.08);
@@ -137,6 +144,10 @@
         --fg: #ede6dc;
         --muted: #b8ada2;
         --faint: #a0958a;
+        /* Lighter on the dark: small links and kinds read at 5.4:1 and more on its panels (#6d5bd0 there was 3.7). */
+        --subagent: #9d8ff0;
+        --doc-faint: #a0958a;
+        --doc-ok: #74c493;
 
         --accent: #e8a33c;
         --accent-hover: #f2b65a;
@@ -366,6 +377,8 @@ details:not(.kt-doc *) pre {
     color: var(--faint);
 }
 .kbd {
+    /* A key's name is never broken (Ctrl, Esc). */
+    white-space: nowrap;
     font: 10.5px/1.5 var(--mono);
     border: 1px solid var(--line-strong);
     border-bottom-width: 2px;
@@ -741,7 +754,7 @@ svg.i.sm {
 }
 .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
     gap: var(--s3);
     margin-top: var(--s4);
 }
@@ -760,6 +773,8 @@ svg.i.sm {
     font-weight: 600;
     letter-spacing: -0.015em;
     line-height: 1.2;
+    /* A tile's figure ("$9,593.00", "2,014") is read whole: never broken in it. */
+    white-space: nowrap;
 }
 .stat span {
     color: var(--muted);
@@ -1102,6 +1117,9 @@ input.text:disabled {
     padding: 3px;
     border-radius: var(--r-md);
     flex: none;
+    /* A row of choices narrower than the window wraps rather than widening the page. */
+    flex-wrap: wrap;
+    max-width: 100%;
 }
 .pills button {
     border: 0;
@@ -1190,7 +1208,7 @@ input.text:disabled {
 /* A choice that is a card: a radio and its words (the cloud question, Settings' send modes). */
 .choice-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
     gap: var(--s3);
     margin: var(--s4) 0;
 }
@@ -1541,6 +1559,30 @@ input.text:disabled {
     min-height: 0;
     position: relative;
 }
+/* Nothing makes a page wider than the window. A word longer than its line (a path, an id, a hash, a URL: titles,
+   projects, files, records, a session's turns) breaks where it has to; a flex or grid item may be narrower than its
+   content (min-width: auto would let one long word widen every box around it, up to the page), and a line set to one
+   line is cut with "…" where the screen says so. :where() keeps these at no weight: any rule of a screen's own wins. */
+:where(.main, .welcome) {
+    overflow-wrap: anywhere;
+}
+:where(.main, .welcome) * {
+    min-width: 0;
+}
+/* But short things are never cut in the middle (the owner's note: "03:0" / "4"): the app's headings, a key, a badge,
+   a time, a count, a sum or a size, an id's chip, a button's label, and in the session's turns as the site draws them
+   a turn's heading (who, when, what kind), a state, a call's name and counts. Each keeps its own width, never shrunk by
+   a long neighbour (the long text beside it takes the shrinking and wraps between words), and is never wider than its
+   line: one holding a word longer than the whole line (a call's long name, a 300-character title) breaks it there. */
+:where(.main, .welcome) :where(h2, h3, h4, .kbd, .badge, .pill, .chip, time, .when, .btn, .stat strong, .stat strong *, .stx-num, .stx-usd, .st-size, .st-legend .muted, .mm-origin code, .mm-id, .kt-turn > h3 > *, .kt-pill, .kt-tn, .kt-n, .kt-nth, .kt-sa-stat, .kt-kind, .sv-link-kind) {
+    flex-shrink: 0;
+    max-width: 100%;
+}
+/* A row's text beside its buttons (a card's head and foot, a one-line card, a section's head; they wrap): on a line of
+   its own when there is no room beside them, not squeezed to a word a line ("On / this / computer"). */
+:where(.card-head, .card-foot, .row-card, .section-head, .setting) > .grow {
+    min-width: min(100%, 16em);
+}
 /* Every screen's page: the same margins on every screen. */
 .page {
     max-width: calc(var(--page-max) + 2 * var(--page-x));
@@ -1836,7 +1878,7 @@ input.text:disabled {
 }
 .agents {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
     gap: var(--s3);
     align-items: start;
 }
@@ -1916,6 +1958,32 @@ input.text:disabled {
 }
 .mini .failed .ico {
     color: var(--danger);
+}
+.mini .skipped .ico {
+    color: var(--warn);
+}
+.mini.outcomes .agent-note {
+    margin-top: var(--s1);
+    padding-top: 0;
+    border-top: 0;
+}
+/* The welcome, no agent connected: what works without them and what does not. */
+.without {
+    margin-top: var(--s5);
+    padding: var(--s4) var(--s5);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--sunken);
+}
+.without h2 {
+    font-size: var(--fs-md);
+    margin: 0;
+}
+.without .mini li {
+    font-size: 13px;
+}
+.without > p {
+    margin: var(--s2) 0 0;
 }
 
 /* ================================================================ Sessions */
@@ -2005,7 +2073,7 @@ input.text:disabled {
 }
 .choices {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
     gap: var(--s2);
     margin-top: var(--s3);
 }
@@ -2127,6 +2195,7 @@ input.text:disabled {
 
 .setting {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--s4);
     align-items: center;
 }
@@ -2233,6 +2302,10 @@ input.text:disabled {
     margin-top: var(--s2);
     font-size: 12px;
     color: var(--muted);
+}
+/* Each part's share ("99%") is read whole, whatever its name beside it. */
+.bl-legend .faint {
+    white-space: nowrap;
 }
 .bl-legend i {
     display: inline-block;
@@ -2415,7 +2488,7 @@ button.bl-recent .grow {
     margin-top: 14px;
 }
 .lm-grid.four {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
 }
 .lm-big {
     font-size: var(--fs-xl);

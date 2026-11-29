@@ -49,7 +49,7 @@ export async function answerCloud(answer = cl.choice) {
         const r = await call('setAuto', { mode: answer, agents: agents.map((a) => a.id) });
         cl.busy = false;
         if (!r.ok) {
-            cl.error = friendly(r.error);
+            cl.error = friendly(r.error, r.code);
             render();
             return false;
         }
@@ -72,7 +72,7 @@ export function cloudOptionsHtml() {
         <span class="grow"><span class="choice-title">${ico ? icon(ico, 'sm') : ''}<span>${title}${tag}</span></span><span class="choice-text">${text}</span></span></label>`;
 
     return `<div class="choice-cards">
-        ${option('off', 'lock', 'Keep them on this computer', 'Nothing is sent. You can still send one session you pick, from Sessions.', ' <span class="badge accent">Default</span>')}
+        ${option('off', 'lock', 'Keep them on this computer', 'None of them is sent. You can still send one session you pick, from Sessions.', ' <span class="badge accent">Default</span>')}
         ${option('on', 'cloud', 'Also send them to keepplain.com', 'Each session goes as you work, to your private drafts or your team’s space. Secrets are hidden first; nothing is published.')}
         ${cl.choice === 'keep' || cloudChoice(agents) === 'keep' ? option('keep', null, 'Keep what you chose before', `Right now ${esc(sendingNow(agents))}. Settings shows it per agent.`) : ''}
     </div>`;

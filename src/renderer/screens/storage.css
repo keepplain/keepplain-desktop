@@ -105,7 +105,7 @@
 }
 .st-split {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
     gap: var(--s3) var(--s6);
     margin-top: var(--s4);
 }

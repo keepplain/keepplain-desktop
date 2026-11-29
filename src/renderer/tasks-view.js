@@ -15,6 +15,8 @@ export const LINKS = {
     score: 'shared enough with it',
     continues: 'continues one of its sessions',
     fork: 'forks one of its sessions',
+    // A Codex subagent (its guardian) goes with the session that ran it.
+    subagent: 'a subagent of one of its sessions',
     agent: 'an agent attached it',
     person: 'you said it belongs here',
 };

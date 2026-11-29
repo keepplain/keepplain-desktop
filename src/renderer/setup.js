@@ -8,6 +8,28 @@ import { agentName, esc, icon } from './lib/html.js';
 /** A run still at work: started by a server that has not seen it write yet, listing the agents' folders, or reading. */
 export const runGoing = (run) => ['starting', 'listing', 'running'].includes(run?.status);
 
+/**
+ * Whether the index is being read again after an update of the program changed its schema (index.status upgrade: it
+ * was emptied, and a run reads every session back; Run.upgrade on that run): the lists hold only what is read so far.
+ */
+export const rebuilding = (st) => Boolean(st?.upgrade) || Boolean(st?.run?.upgrade && runGoing(st.run));
+
+/**
+ * The rebuild in words, for every place that says how the index is ({text, short, value, max}): how far its run is, or,
+ * in the first moments before it counted (or while a hook's run is the last one), without a number.
+ */
+export function rebuildProgress(st) {
+    const run = st?.run?.upgrade || st?.run?.scope === 'all' ? st.run : null;
+    const total = Number(run?.total ?? 0);
+    const done = Number(run?.done ?? 0);
+    const counted = run && total && ['running', 'done', 'stopped', 'failed'].includes(run.status);
+    const n = (v) => Number(v).toLocaleString('en-US');
+
+    return counted
+        ? { text: `KeepPlain was updated, and the index is being read again: ${n(done)} of ${n(total)} sessions so far`, short: `Rebuilding ${n(done)} of ${n(total)}`, value: done, max: total }
+        : { text: 'KeepPlain was updated, and the index is being read again', short: 'Rebuilding the index…', value: null, max: null };
+}
+
 /** The last run that read every session: a hook's run of one session (scope sessions) says nothing of the first one. */
 const fullRun = (st) => (st?.run && st.run.scope !== 'sessions' ? st.run : null);
 
@@ -23,7 +45,9 @@ const fullRun = (st) => (st?.run && st.run.scope !== 'sessions' ? st.run : null)
 export function indexState(st) {
     if (!st) return null;
     const run = fullRun(st);
-    if (runGoing(run)) return 'going';
+    // Read again after an update changed the index's schema: going until all of it is read, however its run is (one
+    // stopped half way is started again by the program itself).
+    if (rebuilding(st) || runGoing(run)) return 'going';
     if (!st.enabled) return 'off';
     if (['stopped', 'failed', 'busy'].includes(run?.status)) return run.status;
     if (!st.built) return 'none';
@@ -32,11 +56,34 @@ export function indexState(st) {
 }
 
 /**
- * Where the window opens: the welcome for a person not signed in or with no agent connected, and the app (Home) for
+ * Where the window opens: the app (Home) for a person signed in with an agent connected, or who went on without one
+ * (the welcome's "Go on without them": the index of this computer's sessions turned on, indexOn); the welcome for
  * everyone else. Indexing never has a step of its own: it goes on in the background (launchAction says when it starts).
  */
-export function firstScreen({ signedIn, connected }) {
-    return signedIn && connected ? 'home' : 'welcome';
+export function firstScreen({ signedIn, connected, indexOn = false }) {
+    return signedIn && (connected || indexOn) ? 'home' : 'welcome';
+}
+
+const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * What became of each agent enable was asked to connect: its step when it had one (added, or why it failed); else what
+ * the program said of it. An agent it cannot add from here (its command is not in PATH) gets no step at all: enable says
+ * so only in the closing notes of its done event, in one that starts with the agent's name ("Claude Code: its command
+ * is not in PATH. Inside Claude Code: …"), and status has a note of its own (statusAgents, status's agents). ids: the
+ * agents asked; steps: their step events as onAgentEvent keeps them. [{agent, name, status: done|failed|running|skipped,
+ * message, details, note}]: skipped, no step; note, what was said of it (null when nothing was).
+ */
+export function agentOutcomes(ids, steps = [], done = null, statusAgents = []) {
+    return ids.map((id) => {
+        const name = agentName(id);
+        const step = steps.find((s) => s.agent === id);
+        if (step) return { name, note: null, ...step };
+        const said = (done?.notes ?? []).find((n) => n.startsWith(`${name}: `));
+        const note = said ? upperFirst(said.slice(name.length + 2)) : (statusAgents.find((a) => a.id === id)?.notes?.[0] ?? null);
+
+        return { agent: id, name, status: 'skipped', message: null, details: null, note };
+    });
 }
 
 /**
@@ -169,7 +216,7 @@ export function runEndText(run) {
  * cloud to sync back into this computer's index (L5/L6), so they are not shown.
  */
 export const COMPARISON = [
-    ['Where sessions are', 'Only on this computer. Nothing is sent', 'Also a slimmed copy with secrets hidden, in your private space on keepplain.com until you delete it'],
+    ['Where sessions are', 'Only on this computer. None is sent','Also a slimmed copy with secrets hidden, in your private space on keepplain.com until you delete it'],
     ['Finding past work', 'By the words in your sessions and the names your agents gave them', 'Also by titles and summaries a model writes for each session, so other words find it too'],
     ['Tasks', 'Grouped by git, branch and shared files; unsure cases are asked', 'Unsure cases decided with each session’s summary'],
     ['Memory', 'Your agent proposes what to remember as it works. Nothing reaches a new session until you accept it', 'Also rules our model suggests from mistakes you corrected twice, at no cost to you. They wait for you too'],
@@ -180,7 +227,7 @@ export const COMPARISON = [
 /** The comparison as a table: the default column marked, what leaves first, each row one line where it fits. */
 export function comparisonHtml() {
     return `<table class="compare"><thead><tr><th scope="col"><span class="sr">What</span></th>
-            <th scope="col" class="here">${icon('lock', 'sm')}On this computer <span class="faint">(default)</span><small>Nothing leaves it</small></th>
+            <th scope="col" class="here">${icon('lock', 'sm')}On this computer <span class="faint">(default)</span><small>Your sessions never leave it</small></th>
             <th scope="col">${icon('cloud', 'sm')}With cloud sync<small>Sent as your agents work</small></th></tr></thead>
         <tbody>${COMPARISON.map(([what, here, cloud]) => `<tr><th scope="row">${esc(what)}</th><td class="here">${esc(here)}</td><td>${esc(cloud)}</td></tr>`).join('')}</tbody></table>`;
 }

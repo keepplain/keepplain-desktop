@@ -41,6 +41,97 @@
     align-items: center;
     gap: 4px;
 }
+/* The sessions this one is linked to: one line each kind, under the facts. */
+.sv-links {
+    list-style: none;
+    margin: var(--s2) 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px var(--s5);
+    font-size: var(--fs-sm);
+}
+.sv-link {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--s2);
+    min-width: 0;
+    max-width: 100%;
+}
+/* What the link is ("Continued from", "Started by"): kept whole by the rule of short things (style.css), never wider
+   than its line. */
+.sv-link-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+}
+.sv-link-kind .i {
+    color: var(--faint);
+}
+/* The session it links to: beside what the link is, or under it whole when there is no room (its title then cut). */
+.sv-link-to {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: min(100%, 12em);
+    max-width: 100%;
+}
+.sv-head .sv-link-to .clip {
+    max-width: 48ch;
+}
+.sv-kids-toggle {
+    color: var(--muted);
+    white-space: normal;
+    text-align: left;
+}
+.sv-kids-toggle .i {
+    transform: rotate(-90deg);
+    transition: transform 0.12s;
+}
+.sv-kids-toggle[aria-expanded='true'] .i {
+    transform: none;
+}
+/* The sessions it started, under the head's links: up to a few dozen, one a line. */
+.sv-kids {
+    list-style: none;
+    margin: var(--s2) 0 0;
+    padding: var(--s2) 0 var(--s2) var(--s4);
+    border-left: 1px solid var(--line);
+    display: grid;
+    gap: 4px;
+    max-height: 260px;
+    overflow: auto;
+    font-size: var(--fs-sm);
+}
+.sv-kids li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s3);
+    min-width: 0;
+    flex-wrap: wrap;
+}
+/* In the turns: where this session started another. */
+.sv-started-line {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: var(--s2) 0 var(--s3);
+    padding: 6px var(--s3);
+    border-left: 2px solid var(--accent);
+    background: var(--sunken);
+    border-radius: 0 var(--r) var(--r) 0;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    min-width: 0;
+}
+.sv-started-line .clip {
+    max-width: 60ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .sv-privacy {
     display: inline-flex;
     align-items: center;
@@ -80,8 +171,10 @@
     font-size: var(--fs-sm);
 }
 
-/* The prompts beside the turns, each scrolling on its own. */
+/* The prompts beside the turns, each scrolling on its own. --sub: the colour of subagents (the renderer's), for the
+   turns and the list's group of them alike, in both themes. */
 .sv-body {
+    --sub: var(--subagent);
     flex: 1;
     min-height: 0;
     display: grid;
@@ -135,6 +228,98 @@
 }
 .sv-p.on .sv-pn {
     color: var(--accent-text);
+}
+/* The session's subagents under its prompts (the site's list, kt-toc-sub): unnumbered, one nested in another a step in,
+   each its description and a short line of what it was. */
+.sv-toc-sub {
+    margin-top: var(--s4);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+}
+.sv-toc-sub .kt-toc-sub > p {
+    margin: 0 0 var(--s1);
+    padding-left: var(--s2);
+    font: 600 11px/1.6 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sub, #6d5bd0);
+}
+.sv-toc-sub ol {
+    list-style: none;
+    margin: 0;
+    padding: 0 var(--s2) 0 0;
+}
+.sv-toc-sub a {
+    display: flex;
+    flex-direction: column;
+    padding: 4px var(--s2) 4px calc(var(--s2) + 10px);
+    border-radius: var(--r);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+    text-decoration: none;
+    position: relative;
+    overflow-wrap: anywhere;
+}
+.sv-toc-sub a::before {
+    content: '';
+    position: absolute;
+    left: var(--s2);
+    top: 10px;
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--sub, #6d5bd0);
+}
+.sv-toc-sub a.kt-nest {
+    margin-left: var(--s4);
+}
+.sv-toc-sub a.kt-nest::before {
+    background: none;
+    border: 1px solid var(--sub, #6d5bd0);
+}
+.sv-toc-sub a:hover {
+    background: var(--surface);
+    color: var(--fg);
+}
+.sv-toc-sub small {
+    font-size: 11.5px;
+    color: var(--faint);
+}
+/* A heading of the session's own turn (who, when, "2 of 3"): a piece that has no room beside the others goes to the next
+   line whole, rather than all of them squeezed into a column. The renderer does this inside a subagent's block itself;
+   the session's own turns it leaves as they are on the site. */
+.sv-scroll .kt-turn:not(.kt-sa-body .kt-turn) > h3 {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+.sv-scroll .kt-turn:not(.kt-sa-body .kt-turn) > h3 > time {
+    flex: none;
+}
+/* The one line of a scheduled run or an app's event (folded): its name, what it says and when; on a narrow window the
+   time goes under them whole. A subagent's report (kt-sub) the renderer wraps itself. */
+.sv-scroll .kt-aside:not(.kt-sub) > summary {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+/* Its name ("Scheduled run · badprogrammer-novosti-dnya"): kept whole by the site, wider than a narrow window; here it
+   wraps between its words, and a word longer than the line breaks. */
+.sv-scroll .kt-aside:not(.kt-sub) > summary .kt-who {
+    flex: 0 1 auto;
+    max-width: 100%;
+}
+/* What the app adds to a subagent's block: its conversation being read, read in part, or why it could not be. */
+.sv-sub-note {
+    margin: var(--s3) 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.sv-sub-note.bad {
+    color: var(--danger, #b3261e);
 }
 /* A message another session sent: the session's name, then one line of it; not numbered. Two short lines, so a session
    another one ran (hundreds of messages) keeps a list that reads. */
@@ -199,11 +384,13 @@
 }
 
 /* The site's turns on the app's colours (what TRANSCRIPT_TURNS_NEEDS asks for, in both themes: these follow them),
-   in the app's type: Geist for the text, Geist Mono for code. */
+   in the app's type: Geist for the text, Geist Mono for code. --warn (a subagent stopped or without a report) is the
+   app's own of the same name; --sub is set on .sv-body. */
 .sv-scroll.kt-doc {
     --panel: var(--surface);
     --mark: var(--ag, var(--accent));
-    --good: var(--ok);
+    --faint: var(--doc-faint);
+    --good: var(--doc-ok);
     --bad: var(--danger);
     --kt-top: 0px;
     color: var(--fg);

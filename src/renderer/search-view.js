@@ -70,6 +70,74 @@ export function queryParams({ query = '', project = null, cursor = null } = {}) 
 }
 
 /**
+ * The file a query names, when it looks like a path or a file's name: one word (no spaces) with a separator of a path
+ * (/ or \) or an extension (".py", ".blade.php"; not a version's "1.2"). Asked of the program also as paths, for the
+ * sessions that changed that file ("why did this change"). null for words.
+ */
+export function pathOf(query) {
+    const q = String(query ?? '').trim();
+    if (!q || q.length > 500 || /\s/.test(q)) return null;
+
+    return /[\\/]/.test(q) || /\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(q) ? q.replace(/\\/g, '/') : null;
+}
+
+/**
+ * The params of search.query for the sessions that changed the file a query names (pathOf), where the words are asked:
+ * the project chosen, or all of them. null when the query names no file.
+ */
+export function pathParams({ query = '', project = null } = {}) {
+    const path = pathOf(query);
+    if (!path) return null;
+
+    return { paths: [path], ...(project ? { project, scope: 'project' } : { scope: 'all' }), limit: PAGE };
+}
+
+/**
+ * The sessions that changed the file a query names, by the file: a name or the end of a path can name files in
+ * different places (the program's paths[].found), and each is shown apart with every session that changed it
+ * (paths[].files: the newest first, each at its last edit of it, its title, agent and time, and the subagent's name
+ * when one made it; how many more the program did not list). What a task's card adds of a session: its task's title, a
+ * later finding, and every file of this name it changed (change.files). Each file is one group, its sessions one list
+ * (tasks: [{matched_sessions}], so a result opens as any other); rest: a file found that no session changed.
+ */
+export function changedGroups(result, given) {
+    const named = result?.paths?.find((p) => p.given === given) ?? result?.paths?.[0];
+    const found = Array.isArray(named?.found) ? named.found : [];
+    const files = Array.isArray(named?.files) ? named.files : [];
+    const known = new Map();
+    for (const task of result?.tasks ?? []) {
+        for (const s of task.matched_sessions ?? []) if (!known.has(s.session_id)) known.set(s.session_id, { task, s });
+    }
+    const groups = files.map((f) => {
+        const sessions = (f.sessions ?? []).map((row) => {
+            const card = known.get(row.session_id);
+            const s = card?.s ?? {};
+            const edits = Array.isArray(s.change?.files) ? s.change.files : [];
+            // This file's edit as the card has it (its marks), at the place the program gives for this file.
+            const own = edits.find((x) => x.path === f.path) ?? {};
+            return {
+                session_id: row.session_id,
+                title: row.title,
+                agent: row.agent,
+                agent_name: row.agent_name,
+                at: row.at,
+                started_by: row.started_by ?? null,
+                ...(s.rejected ? { rejected: s.rejected } : {}),
+                ...(s.superseded ? { superseded: s.superseded } : {}),
+                in: 'change',
+                task: { id: row.task ?? card?.task.id ?? null, title: card?.task.title ?? null },
+                change: { ...own, path: f.path, op: row.op, cursor: row.cursor, own: row.own, subagent: row.subagent ?? null, subagent_description: row.subagent_description ?? null, also: edits.map((x) => x.path).filter((p) => p !== f.path) },
+            };
+        });
+        return { path: f.path, more: Math.max(0, Number(f.more) || 0), tasks: sessions.length ? [{ id: null, title: null, matched_sessions: sessions }] : [] };
+    });
+    const listed = groups.filter((g) => g.tasks.length || g.more);
+    const rest = [...groups.filter((g) => !listed.includes(g)).map((g) => g.path), ...found.filter((p) => !files.some((f) => f.path === p))];
+
+    return { found, groups: listed, rest };
+}
+
+/**
  * What an answer of search.query is, for the screen to say: results (tasks for the words), recent (no words: the
  * project's latest tasks), common (words too common to search by: the latest tasks), none (nothing anywhere searched),
  * none_here (nothing in the project: search everywhere), and partial: the best results miss one of the words.
@@ -91,6 +159,14 @@ export function openAt(match) {
     return { id: match.session_id, cursor: Number.isInteger(cursor) ? cursor : null };
 }
 
+/** Words found in a subagent's conversation, said as "Subagent · <description>, turn <n>" (n from 1). */
+export function subagentWhere(sub) {
+    const what = String(sub?.description ?? '').trim() || 'a subagent';
+    const turn = Number.isInteger(sub?.cursor) ? `, turn ${(sub.cursor + 1).toLocaleString('en-US')}` : '';
+
+    return `Subagent · ${what}${turn}`;
+}
+
 /** Where in the session the words are, in words. */
 export const WHERE = { title: 'In the title', text: 'In the text', change: 'In a change' };
 
@@ -107,6 +183,8 @@ export function whoseTurn(excerpt) {
     if (from?.kind === 'app') return { label: `The app’s event${name}`, other: true };
     if (from?.kind === 'scheduled') return { label: `Scheduled run${name}`, other: true };
     if (from) return { label: `Not written by you${name}`, other: true };
+    // In a subagent's conversation a user turn is its task or its lead's message, never the person's (serve.mjs).
+    if (excerpt.subagent) return { label: excerpt.role === 'user' ? 'Its task' : excerpt.role === 'tool' ? 'Its tool output' : 'Subagent’s reply', other: false };
     if (excerpt.role === 'user') return { label: 'Your prompt', other: false };
     if (excerpt.role === 'assistant') return { label: 'Agent’s reply', other: false };
     if (excerpt.role === 'tool') return { label: 'Tool output', other: false };
@@ -132,17 +210,26 @@ const LOWER = /[\p{Ll}\p{N}]/u;
 /**
  * What to look for in an excerpt for the typed words: each word (split as the program splits a query: spaces, commas,
  * brackets, quotes) and, for a long word, its beginning, since the program finds another form of it ("памяти" for
- * "память"). The program does not say where in the excerpt its words are, so this marks what was typed, not its
- * stems: a form whose beginning differs (a translation never is) stays unmarked.
+ * "память"). A word of several tokens (letters, digits and _ between other characters: Content-Security-Policy,
+ * src/app.js, v0.1.19, serve --stdio) is found by the program through its tokens, each anywhere in the passage
+ * ("Content Security Policy" finds it), so each token is looked for too, as a word of its own. The program does not say
+ * where in the excerpt its words are, so this marks what was typed, not its stems: a form whose beginning differs (a
+ * translation never is) stays unmarked.
  */
 export function markTerms(query) {
     const words = fold(String(query ?? '').slice(0, 200)).split(/[\s,;!?"«»()[\]{}<>]+/u).map((w) => w.replace(/^[.:'`*]+|[.:'`*]+$/g, '')).filter((w) => w.length >= 2);
     const terms = new Set();
-    for (const word of words.slice(0, 8)) {
+    const add = (word) => {
+        if (word.length < 2) return;
         terms.add(word);
         const cyrillic = /^\p{Script=Cyrillic}+$/u.test(word);
         if (word.length > 5) terms.add(word.slice(0, Math.max(cyrillic ? 5 : 4, word.length - 3)));
         else if (cyrillic && word.length > 3) terms.add(word.slice(0, word.length - 1));
+    };
+    for (const word of words.slice(0, 8)) {
+        add(word);
+        const tokens = word.match(/[\p{L}\p{N}_]+/gu) ?? [];
+        if (tokens.length > 1 || (tokens.length === 1 && tokens[0] !== word)) tokens.forEach(add);
     }
 
     return [...terms].sort((a, b) => b.length - a.length);

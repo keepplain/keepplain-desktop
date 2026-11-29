@@ -14,14 +14,20 @@
 // source turn), with openSession(id, {cursor, back}). Its state is state.session.
 import '../lib/site/transcript.css';
 import './session.css';
-import { renderTurns } from '../lib/site/transcript-html.js';
-import { LOCALE, agentName, esc, icon, mark } from '../lib/html.js';
+import { renderTurns, renderUnplacedSubagents } from '../lib/site/transcript-html.js';
+import { LOCALE, agentName, esc, icon, mark, plural } from '../lib/html.js';
+import { startedWords } from '../session-tree.js';
+import { tokens } from '../stats-view.js';
 import { visibleRange } from '../lib/vlist.js';
-import { render, serve, state, toast } from '../core.js';
+import { render, serve, siteHost, state, toast } from '../core.js';
 import { indexNote, turnOn } from '../parts/local-index.js';
+import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
+import { countAction } from '../parts/usage.js';
+import { sentHtml } from '../sent-view.js';
+import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
-import { addPart, anchorAt, anchorTop, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
 import { markTerms } from '../search-view.js';
 import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
 import { openConfirm } from './confirm.js';
@@ -39,20 +45,411 @@ const FLASH_MS = 1600;
 state.session = null;
 
 /** The screen to go back to, and its words. */
-const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home', task: 'Task', tasks: 'Tasks' };
+const BACKS = { sessions: 'Sessions', search: 'Search', 'memory-record': 'Memory record', memory: 'Memory', home: 'Home', task: 'Task', tasks: 'Tasks', blame: 'Blame' };
 
 /** The screens that take the page for a while and bring the session back as it was: its turns kept, and its place. */
 const KEEPS = ['confirm', 'task'];
 
 /**
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
- * screen the back button returns to.
+ * screen the back button returns to. trail: the sessions left for this one through the head's links (followSession),
+ * the last one first back: [{id, title, cursor, delta, back, trail}]; returning: back to one of them, at its place
+ * (cursor and delta, as anchorAt keeps a place), unmarked.
  */
-export function openSession(id, { cursor = null, back = 'sessions', find = null } = {}) {
+export function openSession(id, { cursor = null, back = 'sessions', find = null, trail = [], returning = false, delta = null } = {}) {
     dropSession();
     // find: what was found at that turn (Search: {text, query, path}): shown once the turn is there (reveal).
-    state.session = { id, back, cursor, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+    state.session = { id, back, cursor, trail, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+    if (!returning) countAction('session_open');
     go('session');
+}
+
+// What the site says of this session changed: its state in the head, read again (the turns stay as they are).
+onBuildsChanged(async (ids) => {
+    const sv = state.session;
+    if (!sv?.info?.session?.sent || !ids.includes(sv.id)) return;
+    const r = await serve('sessions.get', { id: sv.id });
+    if (state.session !== sv || !r.ok) return;
+    sv.info.session.sent = r.result.session?.sent ?? null;
+    render();
+});
+
+/**
+ * To a session the head links to (the one this one continues, or was forked from): the back button then returns here,
+ * at the turn the view is at now, and from there to where this one was opened from.
+ */
+function followSession(id, cursor = null) {
+    const sv = state.session;
+    if (!sv || id === sv.id) return;
+    const at = sv.phase === 'ready' && sv.store.total ? anchorNow(sv) : null;
+    const title = sv.info?.session?.title || sv.prompts?.[0]?.text || 'the session';
+    const here = { id: sv.id, title, cursor: at?.end ? sv.store.total - 1 : (at?.cursor ?? null), delta: at && !at.end ? at.delta : null, back: sv.back, trail: sv.trail };
+    openSession(id, { cursor, back: sv.back, trail: [...sv.trail, here] });
+}
+
+/**
+ * The kinds of link between sessions the head shows, in its words: what the index says this session is to another.
+ * started_by by how it was started (StartedBy.kind); continued_by and forked_into, the sessions that go on from this one
+ * (sessions.get continued_by, by its how: continues or fork).
+ */
+const LINKS = { started_by: 'Started by', continues: 'Continues', fork_of: 'Forked from', continued_by: 'Continued in', forked_into: 'Forked into' };
+const STARTED = { session: 'Started by', subagent: 'Subagent of', program: 'Run by a program in' };
+// The link icon is sent-view.js's (Copy link), which this screen imports: one place for it.
+
+/**
+ * The sessions this one is linked to, each a line of the head: the one that started it (session.started_by: at the
+ * turn that started this one), the one it continues or was forked from (continues, fork_of), those that continue it
+ * or were forked from it (continued_by, each with its how). A link whose session is not in the index is said so. The
+ * sessions it started (sessions.get's children) are a list of their own (linksHtml). Titles not given are asked.
+ */
+async function loadLinks(sv) {
+    const s = sv.info.session;
+    const links = [];
+    const by = s.started_by;
+    if (by) links.push({ kind: 'started_by', how: by.kind, id: by.id ?? null, title: by.title ?? sv.info.parent?.title ?? null, agent: sv.info.parent?.agent ?? null, cursor: by.cursor ?? null, missing: !by.id, loading: false });
+    for (const kind of ['continues', 'fork_of']) if (s[kind]) links.push({ kind, id: s[kind], title: null, agent: null, cursor: null, missing: false, loading: true });
+    // The sessions that go on from this one (sessions.get continued_by: SessionItem & {how: continues | fork}, oldest first).
+    for (const c of [].concat(sv.info.continued_by ?? [])) {
+        const item = typeof c === 'string' ? { id: c } : c;
+        if (item?.id) links.push({ kind: item.how === 'fork' ? 'forked_into' : 'continued_by', id: item.id, title: item.title ?? null, agent: item.agent ?? null, cursor: null, missing: false, loading: !item.title && !item.agent });
+    }
+    sv.links = links;
+    if (!links.length) return;
+    render();
+    await Promise.all(links.filter((l) => l.loading).map(async (link) => {
+        const r = await serve('sessions.get', { id: link.id });
+        Object.assign(link, { loading: false, missing: !r.ok && r.code === -32002, title: r.ok ? (r.result.session.title || r.result.prompts?.[0]?.text || null) : null, agent: r.ok ? r.result.session.agent : null });
+    }));
+    if (state.session === sv) render();
+}
+
+/* ---------- subagents: what is kept of them, reading their conversations, going to their blocks ---------- */
+
+/**
+ * Per session, for the app's life (the last few): the folded parts the person opened or closed, and the subagents'
+ * turns read, so that "back" here finds the blocks as they were left, their conversations without reading them again.
+ */
+const kept = new Map();
+const KEPT_SESSIONS = 8;
+function keptOf(id) {
+    let k = kept.get(id);
+    if (!k) {
+        k = { opened: new Map(), turns: new Map() };
+        kept.set(id, k);
+        if (kept.size > KEPT_SESSIONS) kept.delete(kept.keys().next().value);
+    }
+
+    return k;
+}
+
+/** The session's Subagents with the turns read of them before (keptOf), or null. */
+function withKeptTurns(id, subs) {
+    if (!subs) return null;
+    const k = keptOf(id);
+    for (const head of subs.subagents) {
+        const read = k.turns.get(head.id);
+        if (!read) continue;
+        head.turns.push(...read.turns);
+        head.next = read.next;
+        // Its whole task and report, read with its turns.
+        if (typeof read.task === 'string') head.task = read.task;
+        if (read.report !== undefined) head.report = read.report;
+    }
+
+    return subs;
+}
+
+/** The conversation a folded part is in: one subagent's (its block), or the block of the session's own turns. */
+function scopeOf(el) {
+    const scope = el?.closest?.('details.kt-sa[id], .sv-item');
+    if (!scope) return null;
+
+    return { key: scope.classList.contains('sv-item') ? scope.dataset.key : `#${scope.id}`, el: scope };
+}
+
+/**
+ * Reads a subagent's conversation, a part at a time (sessions.subagent): the first part when its block is opened, the
+ * next one when the person asks; then its block is drawn again where it is.
+ */
+async function readSub(sv, head, { more = false } = {}) {
+    if (head.reading || (!more && head.turns.length) || (more && !moreToRead(head))) return;
+    head.reading = true;
+    head.error = null;
+    paintSub(sv, head);
+    const r = await serve('sessions.subagent', { id: sv.id, agent: head.id, cursor: more ? head.next : 0, limit: SUB_PART });
+    head.reading = false;
+    if (state.session !== sv) return;
+    if (!r.ok) head.error = r.error || 'KeepPlain could not read its conversation.';
+    else {
+        // The renderer holds this very array (its index copies the head, not its turns): added to, never replaced.
+        head.turns.push(...r.result.turns);
+        // Its whole task and report (the head in sessions.get has their first lines only): the head takes them, and the
+        // renderer a new Subagents object, so that its index copies the heads again (the same heads, the same turns).
+        const whole = {};
+        if (typeof r.result.task === 'string' && r.result.task !== head.task) whole.task = r.result.task;
+        if (typeof r.result.report === 'string' && r.result.report !== head.report) whole.report = r.result.report;
+        if (Object.keys(whole).length) {
+            Object.assign(head, whole, { cut: { task: false, report: false } });
+            sv.subs = { ...sv.subs };
+        }
+        head.next = r.result.next_cursor;
+        head.total = r.result.total ?? head.total;
+        keptOf(sv.id).turns.set(head.id, { turns: head.turns, next: head.next, task: head.task, report: head.report });
+    }
+    paintSub(sv, head);
+}
+
+/**
+ * A subagent's block drawn again where it is, its conversation as read now: only its body is put in, so what is above it
+ * does not move, and the block stays where it is on the screen.
+ */
+function paintSub(sv, head) {
+    const anchor = anchorOf(sv.subs, head);
+    for (const [key, el] of sv.rendered) {
+        const old = el.querySelector(`#${anchor}`);
+        if (!old) continue;
+        const item = sv.items[sv.index.get(key)];
+        if (!item) continue;
+        const fresh = blockElement(sv, item).querySelector(`#${anchor}`);
+        const body = old.querySelector(':scope > .kt-sa-body');
+        const next = fresh?.querySelector(':scope > .kt-sa-body');
+        if (!body || !next) continue;
+        const summary = old.querySelector(':scope > summary');
+        const before = summary.getBoundingClientRect().top;
+        // The focus in it (Tab, then Enter on "Read the next part") goes with it: to the same place counted in what can
+        // take it (shown: not in a folded part), which is what was read next (the turns before it are as they were; calls
+        // read next may go into a folded run of calls above), once it is read.
+        const was = focusables(body).indexOf(document.activeElement);
+        if (was >= 0) head.focusAt = was;
+        body.replaceWith(next);
+        if (head.focusAt !== undefined && !head.reading) {
+            const to = focusables(next);
+            if (document.activeElement === document.body || document.activeElement === null) (to[head.focusAt] ?? to.at(-1))?.focus({ preventScroll: true });
+            delete head.focusAt;
+        }
+        const moved = summary.getBoundingClientRect().top - before;
+        if (Math.abs(moved) >= 1) sv.dom.scroll.scrollTop += moved;
+    }
+}
+
+const focusables = (el) => [...el.querySelectorAll('summary, a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((x) => x.checkVisibility());
+
+/**
+ * What the renderer does not draw of a subagent, added to a block as drawn: while its conversation is read, a line
+ * saying so; a conversation read in part, how much and the next part; one that could not be read, why.
+ */
+function decorateSubs(sv, el) {
+    if (!sv.subs) return;
+    for (const block of el.querySelectorAll('details.kt-sa[id^="kt-s-"]')) {
+        const found = byAnchor(sv.subs, block.id);
+        if (!found) continue;
+        const head = found.head;
+        const body = block.querySelector(':scope > .kt-sa-body');
+        if (!body) continue;
+        // After the conversation read so far: before its report, its last word on how it ended, its foot (not before a
+        // line the renderer puts first, as a fork's "A fork: it began with…").
+        const kids = [...body.children];
+        const talk = kids.findLastIndex((k) => k.matches('.kt-tools, .kt-turn:not(.kt-report)'));
+        const end = kids.find((k, i) => i > talk && k.matches('.kt-report, .kt-sa-gone, .kt-sa-foot')) ?? null;
+        const add = (html) => (end ? end.insertAdjacentHTML('beforebegin', html) : body.insertAdjacentHTML('beforeend', html));
+        if (head.error) add(`<p class="sv-sub-note bad">${esc(head.error)} <button class="link" data-action="sv-sub-more" data-anchor="${block.id}">Try again</button></p>`);
+        else if (head.reading) add(`<p class="sv-sub-note"><span class="spinner"></span> Reading its conversation…</p>`);
+        else if (head.turns.length && moreToRead(head)) {
+            add(`<p class="sv-sub-note">${esc(partWords(head))} <button class="btn sm" data-action="sv-sub-more" data-anchor="${block.id}">Read the next part</button></p>`);
+            // The renderer takes its turns from the head (turnCount), but counts calls and files in the turns it was
+            // given: in its first line and its foot they are the whole conversation's (the head's). Without turnCount
+            // (an older program) no number of turns until it is all read: the part's would be wrong.
+            const whole = Number.isInteger(head.turnCount);
+            const stat = block.querySelector(':scope > summary .kt-sa-stat');
+            if (stat) {
+                const calls = Number(head.stats?.calls ?? 0);
+                const parts = [...stat.querySelectorAll(':scope > span')].filter((s) => whole || !/^[\d,]+ turns?$/.test(s.textContent)).map((s) => (/^[\d,]+ calls?$/.test(s.textContent) ? `<span>${calls.toLocaleString('en-US')} ${calls === 1 ? 'call' : 'calls'}</span>` : s.outerHTML));
+                stat.innerHTML = parts.join(' · ');
+            }
+            // Its calls and files changed: the head's, as before its conversation is read (how many of them are outside
+            // the project only the whole conversation says). Its subagents, tokens, cost and model are the head's
+            // already, and "↑ fold" stays. Each part by what it says: the renderer's foot has parts that come and go.
+            const foot = body.querySelector(':scope > .kt-sa-foot');
+            if (foot) {
+                const n = (k, one, many) => `<span>${esc(`${k.toLocaleString('en-US')} ${k === 1 ? one : many}`)}</span>`;
+                const files = Number(head.stats?.files ?? 0);
+                const parts = [...foot.children].flatMap((s) => {
+                    const t = s.textContent;
+                    if (/^[\d,]+ turns?$/.test(t)) return whole ? [s.outerHTML] : [];
+                    if (/^[\d,]+ tool calls?$/.test(t)) return [n(Number(head.stats?.calls ?? 0), 'tool call', 'tool calls')];
+                    if (/^(?:no files changed|[\d,]+ files? changed)/.test(t)) return [files ? n(files, 'file changed', 'files changed') : '<span>no files changed</span>'];
+                    return [s.outerHTML];
+                });
+                foot.innerHTML = parts.join(' · ');
+            }
+        }
+    }
+}
+
+/**
+ * Where each background subagent's report came in the session (the renderer's SubagentView.reported): the turn the
+ * program names (report_cursor), at its time once that turn is read (the renderer's anchor kt-sr-<n> is on the turn of
+ * that time), at: null before ("Report came later ↓ below"). A head whose turn is not named has none: no line, no link.
+ * The renderer copies the heads (its index), so a change gives it a new Subagents object, and the blocks drawn already
+ * get the line as it is now.
+ */
+function setReported(sv) {
+    if (!sv.subs) return;
+    const changed = [];
+    for (const head of sv.subs.subagents) {
+        const reported = reportedOf(head, sv.store.turns);
+        if (!reported || (head.reported && head.reported.at === reported.at)) continue;
+        head.reported = reported;
+        changed.push(head);
+    }
+    if (!changed.length) return;
+    sv.subs = { ...sv.subs };
+    for (const head of changed) {
+        const anchor = anchorOf(sv.subs, head);
+        for (const [key, el] of sv.rendered) {
+            const old = el.querySelector(`#${anchor} > summary .kt-report-ref`);
+            const item = old && sv.items[sv.index.get(key)];
+            const fresh = item ? blockElement(sv, item).querySelector(`#${anchor} > summary .kt-report-ref`) : null;
+            if (fresh) old.replaceWith(fresh);
+        }
+    }
+}
+
+/** To the turn a background subagent's report came in (#kt-sr-<n>: the n-th head), as a jump goes to a turn. */
+function goToReport(sv, href) {
+    const head = sv.subs?.subagents[Number(String(href).replace(/^#kt-sr-/, '')) - 1];
+    if (Number.isInteger(head?.report_cursor)) jumpTo(sv, head.report_cursor);
+}
+
+/**
+ * A subagent's block folded from its foot ("↑ fold"). Its head in view stays where it is; a head above the view (a long
+ * conversation read to its end) comes down to where the block ended, so what follows the block stays in its place, and
+ * the head is at the view's top at the highest.
+ */
+function foldBlock(sv, block) {
+    const { scroll } = sv.dom;
+    const summary = block.querySelector(':scope > summary');
+    const viewTop = scroll.getBoundingClientRect().top;
+    const head = summary.getBoundingClientRect().top;
+    const bottom = block.getBoundingClientRect().bottom;
+    scroll.style.overflowAnchor = 'none';
+    block.open = false;
+    const want = head >= viewTop ? head : Math.max(viewTop, head + (bottom - block.getBoundingClientRect().bottom));
+    const moved = summary.getBoundingClientRect().top - want;
+    if (Math.abs(moved) >= 1) scroll.scrollTop += moved;
+    requestAnimationFrame(() => (scroll.style.overflowAnchor = ''));
+    drawSoon(sv);
+}
+
+/**
+ * To a subagent's block (or a workflow run's): the turn of the session it stands at, then each block it is in opened
+ * (their conversations read), then the block itself at the top of the view, marked as a jump is.
+ */
+async function goToSub(sv, href) {
+    const anchor = String(href ?? '').replace(/^#/, '');
+    const found = byAnchor(sv.subs, anchor);
+    if (!found) return;
+    const path = found.kind === 'run' ? [anchor] : pathTo(sv.subs, found.head);
+    const placed = found.kind === 'run' ? found.head.cursor : cursorOf(sv.subs, found.head);
+    // No call starts it (or the one it is in): in the group after the last turn.
+    const cursor = Number.isInteger(placed) ? placed : hasUnplaced(sv.subs) ? sv.store.total : null;
+    if (!Number.isInteger(cursor)) return toast('KeepPlain does not say where in the session this subagent was started.');
+    jumpTo(sv, cursor, { flash: false });
+    const target = await openPath(sv, cursor, path, { last: false });
+    if (!target) return;
+    toPlace(sv, () => target.getBoundingClientRect().top, JUMP_MARGIN);
+    target.classList.add('sv-found');
+    setTimeout(() => target.classList.remove('sv-found'), FLASH_MS);
+    drawSoon(sv);
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 25));
+
+/**
+ * The view moved so that what $top() measures (a block, a place in it, on the screen) stands $margin below the view's
+ * top: the blocks drawn measured first (draw), then the move, then measured and moved again, as heights settle.
+ */
+function toPlace(sv, top, margin) {
+    const { scroll } = sv.dom;
+    for (let pass = 0; pass < 3; pass++) {
+        draw(sv);
+        const delta = top() - scroll.getBoundingClientRect().top - margin;
+        if (Math.abs(delta) < 1) break;
+        scroll.scrollTop += delta;
+    }
+    draw(sv);
+}
+
+/**
+ * The blocks of $path (anchors, outermost first) opened in the block of the session's turn $cursor, once it is drawn,
+ * each subagent's conversation read as it opens; the last one opened too when $last. The last block's element.
+ */
+async function openPath(sv, cursor, path, { last = true } = {}) {
+    const here = () => sv.rendered.get(sv.items[itemOf(sv.items, cursor)]?.key);
+    // The jump done, the turns above it read too (landing: the jump puts its turn at the top again once they came, which
+    // would take the view off a block lower in it).
+    for (let t = 0; t < 400 && !(here()?.isConnected && !sv.target && !sv.landing && !sv.loading); t++) await tick();
+    for (const step of last ? path : path.slice(0, -1)) {
+        const el = here()?.querySelector(`#${step}`);
+        if (!el) return null;
+        if (!el.open) {
+            el.open = true;
+            rememberToggle(sv, el);
+        }
+        const outer = byAnchor(sv.subs, step);
+        if (outer?.kind === 'sub') {
+            await readSub(sv, outer.head);
+            for (let t = 0; t < 400 && outer.head.reading; t++) await tick();
+        }
+    }
+
+    return here()?.querySelector(`#${path.at(-1)}`) ?? null;
+}
+
+/**
+ * Words Search found in a subagent's conversation (find.sub: {id, cursor}): its block opened where the session called
+ * it, its conversation read up to that turn of it, the place in view and the words marked, as reveal does for the
+ * session's own turns.
+ */
+async function revealSub(sv, cursor) {
+    // A change it made (Blame, a search by path): find.path is the file, sub.cursor is not given; its line is found.
+    const { text, query, sub, path: file = null } = sv.find;
+    sv.find = null;
+    const head = sv.subs?.subagents.find((s) => s.id === sub.id);
+    if (!head) return;
+    const anchors = pathTo(sv.subs, head);
+    let block = await openPath(sv, cursor, anchors);
+    // The line of the file it changed ("changed <path>"), the first one read so far.
+    const rowOf = (b) => (file ? [...(b?.querySelectorAll(':scope > .kt-sa-body .kt-row, :scope > .kt-sa-body summary') ?? [])].find((r) => { const c = r.querySelector('code')?.textContent ?? ''; return c === file || c.endsWith(`/${file}`); }) ?? null : null);
+    const enough = () => (Number.isInteger(sub.cursor) ? head.turns.length > sub.cursor : !file || Boolean(rowOf(block)));
+    while (block && !enough() && moreToRead(head) && state.session === sv) {
+        await readSub(sv, head, { more: true });
+        for (let t = 0; t < 400 && head.reading; t++) await tick();
+        block = sv.rendered.get(sv.items[itemOf(sv.items, cursor)]?.key)?.querySelector(`#${anchors.at(-1)}`);
+    }
+    const body = block?.querySelector(':scope > .kt-sa-body');
+    if (!body) return;
+    const row = rowOf(block);
+    const range = row ? locate(row, [row.querySelector('code').textContent]) : locate(body, findNeedles(text, query));
+    const from = row ? row.querySelector('code') : (range?.startContainer.parentElement ?? null);
+    // The folded parts the place is in, opened as the person's own.
+    for (let el = from; el && el !== body; el = el.parentElement) {
+        if (el.tagName !== 'DETAILS' || el.open) continue;
+        el.open = true;
+        rememberToggle(sv, el);
+    }
+    const unit = from?.closest('.kt-tool, .kt-turn') ?? block;
+    // A long output scrolls in its own box: the box goes in view, then the box to the place (as reveal does). The block
+    // is as tall as its conversation now: measured before the view moves (a list that still thought it short would take
+    // it out of the page, and the place with it), and again after.
+    const pre = from?.closest('pre');
+    const boxed = pre && pre.scrollHeight > pre.clientHeight;
+    toPlace(sv, () => (boxed ? pre : (range ?? unit)).getBoundingClientRect().top, boxed ? JUMP_MARGIN * 4 : sv.dom.scroll.clientHeight / 3);
+    if (boxed && range) pre.scrollTop += range.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 3;
+    unit.classList.add('sv-found');
+    setTimeout(() => unit.classList.remove('sv-found'), FLASH_MS);
+    if (globalThis.Highlight && CSS.highlights) CSS.highlights.set(FOUND, new Highlight(...wordRanges(unit, query)));
+    drawSoon(sv);
 }
 
 /** A session kept while its task's page showed, left for another screen from there: its turns are let go. */
@@ -97,18 +494,36 @@ async function loadSession() {
         guesses: new Map(),
         layout: null,
         rendered: new Map(),
-        opened: new Map(),
+        // What the person opened and closed, by stable names (detailsKey), kept for the session for the app's life: a
+        // part drawn again, a subagent's turns read, and a way back here find it as it was.
+        opened: keptOf(sv.id).opened,
         expanded: false,
+        subs: withKeptTurns(sv.id, subagentsOf(info)),
         loading: null,
         partError: null,
         target: null,
         changed: false,
         current: -1,
     });
+    setReported(sv);
     buildBody(sv);
     render();
-    if (!sv.store.total) return;
-    jumpTo(sv, sv.cursor ?? 0, { flash: sv.cursor !== null, first: true });
+    // Sent from here: the site asked what became of it (builds.changed answers; at most once a minute).
+    if (info.session?.sent) refreshBuilds();
+    loadLinks(sv);
+    // A search hit or a change in a subagent no call starts (cursor null): its block is in the group after the last
+    // turn (the program gives the last turn as the hit's cursor; Blame, the turn of the change, which is no call of it).
+    const lead = sv.find?.sub ? sv.subs?.subagents.find((h) => h.id === sv.find.sub.id) : null;
+    if (lead && hasUnplaced(sv.subs) && !Number.isInteger(cursorOf(sv.subs, lead))) {
+        sv.cursor = sv.store.total;
+        sv.find.cursor = sv.store.total;
+    }
+    // No turns at all: only that group, if there is one (no part is read, so the list is made here).
+    if (!sv.store.total) {
+        if (!hasUnplaced(sv.subs)) return;
+        setItems(sv);
+    }
+    jumpTo(sv, sv.cursor ?? 0, { flash: sv.cursor !== null && !sv.returning, delta: sv.delta, first: true });
 }
 
 /* ---------- the DOM of the turns, kept across renders ---------- */
@@ -132,12 +547,14 @@ function tocItem(p, i) {
 
 function buildBody(sv) {
     const body = document.createElement('div');
-    const withToc = sv.prompts.length >= TOC_FROM;
+    // The list to jump by: the prompts (and messages), and under them the subagents, a group of their own.
+    const subToc = subTocHtml(sv.subs);
+    const withToc = sv.prompts.length >= TOC_FROM || Boolean(subToc);
     body.className = `sv-body${withToc ? ' with-toc' : ''}`;
     const agent = sv.info.session.agent;
     const heading = [`Prompts <span class="faint">${n(sv.promptList.length)}</span>`, ...(sv.messageList.length ? [`Messages <span class="faint">${n(sv.messageList.length)}</span>`] : [])].join(' · ');
     const toc = withToc
-        ? `<nav class="sv-toc" aria-label="Prompts and messages" data-scroll><p class="eyebrow">${heading}</p><ol>${sv.prompts.map((p, i) => `<li>${tocItem(p, i)}</li>`).join('')}</ol></nav>`
+        ? `<nav class="sv-toc" aria-label="Prompts, messages and subagents" data-scroll><p class="eyebrow">${heading}</p><ol>${sv.prompts.map((p, i) => `<li>${tocItem(p, i)}</li>`).join('')}</ol>${subToc ? `<div class="sv-toc-sub">${subToc}</div>` : ''}</nav>`
         : '';
     const select = withToc
         ? `<label class="sv-jump"><span class="sr">Jump to a prompt or a message</span><select class="select" data-action="sv-prompt-select">${sv.prompts.map((p, i) => `<option value="${i}">${p.kind === 'message' ? `↳ ${esc(sessionName(p))}: ` : `${p.n}. `}${esc(p.text)}</option>`).join('')}</select></label>`
@@ -189,6 +606,43 @@ function buildBody(sv) {
     // bubble: heard on the way down).
     scroll.addEventListener('toggle', (e) => rememberToggle(sv, e.target), true);
     scroll.addEventListener('click', (e) => copyCode(e));
+    // A subagent's block opened or closed stays where it was clicked. Its summary drops two of its lines when open (the
+    // site's style), and the browser's own anchoring, which may hold on to one of them, moved the view by their height:
+    // for that one toggle it is off, and the summary is put back where it was.
+    scroll.addEventListener('click', (e) => {
+        const summary = e.target.closest?.('details.kt-sa > summary');
+        // A link in it (to where its report came) is no toggle.
+        if (!summary || e.target.closest('a')) return;
+        const top = summary.getBoundingClientRect().top;
+        scroll.style.overflowAnchor = 'none';
+        const back = () => requestAnimationFrame(() => (scroll.style.overflowAnchor = ''));
+        // No toggle came (the click was taken by something else): anchoring back on all the same.
+        const fallback = setTimeout(back, 300);
+        summary.parentElement.addEventListener('toggle', () => {
+            clearTimeout(fallback);
+            const moved = summary.getBoundingClientRect().top - top;
+            if (Math.abs(moved) >= 1) scroll.scrollTop += moved;
+            back();
+        }, { once: true });
+    }, true);
+    // A link to a subagent's block (the list's group, a report's way back) or to the turn a report came in: the list
+    // draws only what is in view, so the page's own anchors would find nothing; the screen goes there itself. "↑ fold"
+    // at a block's foot folds it.
+    body.addEventListener('click', (e) => {
+        const fold = e.target.closest?.('a.kt-fold');
+        if (fold) {
+            e.preventDefault();
+            const block = fold.closest('details.kt-sa');
+            if (block) foldBlock(sv, block);
+            return;
+        }
+        const a = e.target.closest?.('a[href^="#kt-s-"], a[href^="#kt-r-"], a[href^="#kt-sr-"]');
+        if (!a) return;
+        e.preventDefault();
+        const href = a.getAttribute('href');
+        if (href.startsWith('#kt-sr-')) goToReport(sv, href);
+        else goToSub(sv, href);
+    });
     // A block that changes height (a call opened, a long prompt shown whole, the window narrower) is measured again,
     // and the turn in view stays where it is.
     sv.ro = new ResizeObserver(() => {
@@ -234,7 +688,8 @@ function layout(sv) {
 }
 
 function setItems(sv) {
-    sv.items = itemsOf(sv.store);
+    // Subagents no call starts: a group after the last turn, once that turn is read (itemsOf's tail).
+    sv.items = itemsOf(sv.store, { tail: hasUnplaced(sv.subs) });
     sv.index = new Map(sv.items.map((item, i) => [item.key, i]));
     sv.layout = null;
 }
@@ -299,7 +754,11 @@ function blockElement(sv, item) {
     el.className = 'sv-item';
     el.dataset.key = item.key;
     const turns = sv.store.turns.slice(item.from, item.to);
-    el.innerHTML = renderTurns(turns, { agent: sv.info.session.agent_name ?? agentName(sv.info.session.agent), prompts: sv.info.stats?.prompts ?? sv.promptList.length, before: promptsBefore(sv.promptList, item.from), beforeMessages: promptsBefore(sv.messageList, item.from) });
+    // The session's subagents: one object for every part (the renderer's index of them is kept by it).
+    const context = { agent: sv.info.session.agent_name ?? agentName(sv.info.session.agent), prompts: sv.info.stats?.prompts ?? sv.promptList.length, before: promptsBefore(sv.promptList, item.from), beforeMessages: promptsBefore(sv.messageList, item.from), ...(sv.subs ? { subagents: sv.subs } : {}) };
+    // After the last turn, the subagents and runs no call starts, as the program marks them (unplaced), drawn by the
+    // renderer as the site draws them after a session.
+    el.innerHTML = item.tail ? renderUnplacedSubagents(context, sv.subs.unplaced) : renderTurns(turns, context);
     for (const code of el.querySelectorAll('.kt-code')) {
         const copy = document.createElement('button');
         copy.type = 'button';
@@ -307,11 +766,13 @@ function blockElement(sv, item) {
         copy.textContent = 'Copy';
         code.append(copy);
     }
-    const opened = sv.opened.get(item.key);
-    el.querySelectorAll('details').forEach((d, i) => {
-        if (opened?.has(i)) d.open = opened.get(i);
+    decorateSubs(sv, el);
+    for (const d of el.querySelectorAll('details')) {
+        const key = detailsKey(d, scopeOf);
+        if (key !== null && sv.opened.has(key)) d.open = sv.opened.get(key);
         else if (sv.expanded && d.classList.contains('kt-steps')) d.open = true;
-    });
+    }
+    childLines(sv, el, item);
 
     return el;
 }
@@ -520,8 +981,10 @@ async function readPart(sv, params) {
         return render();
     }
     setItems(sv);
+    // A background subagent's report turn read now: its block's line says when it came, and the turn has its anchor.
+    setReported(sv);
     render();
-    if (sv.target && hasTurn(sv.store, sv.target.cursor)) return settle(sv);
+    if (sv.target && (hasTurn(sv.store, sv.target.cursor) || atTail(sv, sv.target.cursor))) return settle(sv);
     // A jump not done yet (settle): the turns above the one jumped to came, and it goes to its place among them.
     if (sv.landing && !scrolling(sv)) {
         sv.target = sv.landing;
@@ -534,20 +997,28 @@ async function readPart(sv, params) {
     draw(sv);
 }
 
+/** Whether $cursor is the group of subagents no call starts (after the last turn), and it is in the list now. */
+const atTail = (sv, cursor) => cursor === sv.store.total && Boolean(sv.items.at(-1)?.tail);
+
 /**
  * Goes to turn $cursor: at once when it is here, after its part otherwise. end: to the end of the session (the view's
  * bottom at its last turn) instead of to the turn's top.
  */
-function jumpTo(sv, cursor, { flash = true, end = false } = {}) {
+function jumpTo(sv, cursor, { flash = true, end = false, delta = null } = {}) {
     if (sv.phase !== 'ready') return;
-    const c = Math.max(0, Math.min(sv.store.total - 1, cursor));
-    sv.target = { cursor: c, flash, end };
+    // The group of subagents no call starts stands at the cursor after the last turn (total): reached by reading the
+    // last part.
+    const tail = hasUnplaced(sv.subs);
+    const c = Math.max(0, Math.min(sv.store.total - (tail ? 0 : 1), cursor));
+    // delta: how far below the turn's top the view's top is to stand (a place kept: anchorAt's), instead of the turn a
+    // little below the view's top.
+    sv.target = { cursor: c, flash, end, delta };
     sv.landing = null;
-    const part = partFor(sv.store, c);
+    const part = c === sv.store.total ? partFor(sv.store, c - 1) : partFor(sv.store, c);
     if (!part) return settle(sv);
     if (sv.loading) {
         // The part being read lands first; the jump follows (its part, if that one was not it).
-        sv.after = () => sv.target?.cursor === c && jumpTo(sv, c, { flash, end });
+        sv.after = () => sv.target?.cursor === c && jumpTo(sv, c, { flash, end, delta });
         return;
     }
     sv.partError = null;
@@ -556,7 +1027,7 @@ function jumpTo(sv, cursor, { flash = true, end = false } = {}) {
 
 /** The turn jumped to is here: the view goes to it, and stays there while the blocks around it are measured. */
 function settle(sv) {
-    const { cursor, flash, end } = sv.target;
+    const { cursor, flash, end, delta = null } = sv.target;
     const { scroll } = sv.dom;
     if (end) {
         // The last turns, the view at the bottom; draw keeps it there while the turns above are measured, until the
@@ -572,7 +1043,7 @@ function settle(sv) {
     sv.pinned = sv.prompts.some((p) => p.cursor === cursor) ? cursor : null;
     for (let pass = 0; pass < 3; pass++) {
         const { offsets } = layout(sv);
-        scroll.scrollTop = Math.max(0, topOf(sv.items, offsets, cursor) + listTop(sv) - JUMP_MARGIN);
+        scroll.scrollTop = Math.max(0, topOf(sv.items, offsets, cursor) + listTop(sv) + (delta ?? -JUMP_MARGIN));
         draw(sv);
     }
     sv.target = null;
@@ -582,7 +1053,7 @@ function settle(sv) {
     const { offsets } = layout(sv);
     const at = itemOf(sv.items, cursor);
     const viewTop = scroll.scrollTop - listTop(sv);
-    sv.landing = sv.items.slice(0, Math.max(0, at)).some((item, i) => item.kind === 'gap' && offsets[i + 1] > viewTop) ? { cursor, flash, end: false } : null;
+    sv.landing = sv.items.slice(0, Math.max(0, at)).some((item, i) => item.kind === 'gap' && offsets[i + 1] > viewTop) ? { cursor, flash, end: false, delta } : null;
     render();
     const el = sv.rendered.get(sv.items[itemOf(sv.items, cursor)]?.key);
     if (flash && el) {
@@ -590,7 +1061,7 @@ function settle(sv) {
         setTimeout(() => el.classList.remove('sv-flash'), FLASH_MS);
     }
     draw(sv);
-    if (!sv.landing && sv.find?.cursor === cursor) reveal(sv, cursor);
+    if (!sv.landing && sv.find?.cursor === cursor) (sv.find.sub ? revealSub(sv, cursor) : reveal(sv, cursor));
 }
 
 /** The name of the words found, marked in the turn (CSS custom highlight: the site's markup stays as it is). */
@@ -633,6 +1104,8 @@ function wordRanges(root, query) {
         const low = n.data.toLowerCase().replace(/ё/g, 'е');
         for (const term of terms) {
             for (let at = low.indexOf(term); at !== -1 && ranges.length < 300; at = low.indexOf(term, at + term.length)) {
+                // A term of two letters (a token of a path or a version: js, db) only where a word starts, as Search's list marks it.
+                if (term.length < 3 && at > 0 && /[\p{L}\p{N}_]/u.test(n.data[at - 1]) && !(/\p{Lu}/u.test(n.data[at]) && /\p{Ll}/u.test(n.data[at - 1]))) continue;
                 const r = document.createRange();
                 r.setStart(n, at);
                 r.setEnd(n, at + term.length);
@@ -653,12 +1126,17 @@ function wordRanges(root, query) {
 function reveal(sv, cursor) {
     const { text, query, path } = sv.find;
     sv.find = null;
-    const key = sv.items[itemOf(sv.items, cursor)]?.key;
+    const item = sv.items[itemOf(sv.items, cursor)];
+    const key = item?.key;
     const needles = findNeedles(text, query, { path });
+    // A change of a file: its "changed <path>" line in the call that made it (the n-th of the block's for that file).
+    const nth = item ? changeNth(sv.store.turns, item.from, cursor, path) : -1;
+    const changeRow = (block) => (nth < 0 ? null : [...block.querySelectorAll('.kt-tool .kt-row')].filter((r) => r.querySelector('code')?.textContent === path)[nth] ?? null);
     // The place in the block as drawn now: a draw may put the block in the page anew (its opened parts kept, below).
     const here = () => {
         const block = sv.rendered.get(key);
-        const range = block?.isConnected ? locate(block, needles) : null;
+        const row = block?.isConnected ? changeRow(block) : null;
+        const range = row ? locate(row, [path]) : block?.isConnected ? locate(block, needles) : null;
         if (!range) return null;
         const from = range.startContainer.parentElement;
         return { block, range, from, unit: from.closest('.kt-tool') ?? from.closest('.kt-row') ?? from.closest('.kt-turn') ?? block };
@@ -725,27 +1203,33 @@ function copyCode(event) {
     );
 }
 
+/**
+ * A folded part opened or closed: remembered by its stable name (detailsKey). A subagent's block opened reads its
+ * conversation, when it is not read yet.
+ */
 function rememberToggle(sv, details) {
-    if (details?.tagName !== 'DETAILS') return;
-    const item = details.closest('.sv-item');
-    if (!item) return;
-    const index = [...item.querySelectorAll('details')].indexOf(details);
-    if (!sv.opened.has(item.dataset.key)) sv.opened.set(item.dataset.key, new Map());
-    sv.opened.get(item.dataset.key).set(index, details.open);
+    if (details?.tagName !== 'DETAILS' || !details.closest('.sv-item')) return;
+    const key = detailsKey(details, scopeOf);
+    if (key === null) return;
+    sv.opened.set(key, details.open);
+    if (details.open && sv.subs && details.matches('details.kt-sa[id^="kt-s-"]')) {
+        const found = byAnchor(sv.subs, details.id);
+        if (found && found.head.total > 0 && !found.head.turns.length) readSub(sv, found.head);
+    }
 }
 
 /** "Show all tool calls": every folded run of calls opens, here and in blocks drawn later; again, they fold back. */
 function setExpanded(sv, open) {
     sv.expanded = open;
-    for (const [key, el] of sv.rendered) {
-        const all = [...el.querySelectorAll('details')];
-        all.forEach((d, i) => {
-            if (!d.classList.contains('kt-steps')) return;
+    for (const el of sv.rendered.values()) {
+        for (const d of el.querySelectorAll('details.kt-steps')) {
             d.open = open;
-            sv.opened.get(key)?.delete(i);
-        });
+            const key = detailsKey(d, scopeOf);
+            if (key !== null) sv.opened.delete(key);
+        }
     }
-    for (const opened of sv.opened.values()) for (const [i, open2] of opened) if (open2 === !open) opened.delete(i);
+    // What the person set the other way before goes too (subagents' blocks and runs are not runs of calls: kept).
+    for (const [key, was] of sv.opened) if (was === !open && !key.startsWith('#')) sv.opened.delete(key);
     render();
 }
 
@@ -767,7 +1251,56 @@ const when = (iso) => new Date(iso).toLocaleString(LOCALE, { year: 'numeric', mo
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 
 function backButton(sv) {
-    return `<button class="back" data-action="sv-back">${icon('back', 'sm')}${esc(BACKS[sv?.back] ?? 'Back')}</button>`;
+    const prev = sv?.trail?.at(-1);
+    const words = prev ? `Back to “${prev.title.length > 60 ? `${prev.title.slice(0, 59)}…` : prev.title}”` : (BACKS[sv?.back] ?? 'Back');
+
+    return `<button class="back" data-action="sv-back"${prev ? ` title="${esc(prev.title)}"` : ''}>${icon('back', 'sm')}${esc(words)}</button>`;
+}
+
+/**
+ * The sessions this one is linked to, one line under the head: "Continues <its title>", "Forked from <…>"; a link the
+ * index cannot follow (that session is not in it) is said so, without a way.
+ */
+function linksHtml(sv) {
+    const kids = sv.info?.children ?? [];
+    if (!sv.links?.length && !kids.length) return '';
+    const one = (l) => {
+        const missing = l.kind === 'started_by' ? `<span class="faint">another session, not in this computer’s index</span>` : `<span class="faint">a session not in this computer’s index (<code>${esc(String(l.id).slice(0, 8))}</code>)</span>`;
+        const at = l.cursor === null || l.cursor === undefined ? '' : ` data-turn="${Number(l.cursor)}"`;
+        const what = l.loading ? '<span class="spinner"></span>' : l.missing ? missing
+            : `<button class="link sv-link-to" data-action="sv-follow" data-id="${esc(l.id)}"${at} title="Open it${at ? ' at the turn that started this one' : ''}: ${esc(l.title ?? l.id)}">${l.agent ? mark(l.agent, 'xs') : ''}<span class="clip">${esc(l.title ?? 'Untitled session')}</span></button>`;
+        const kind = l.kind === 'started_by' ? (STARTED[l.how] ?? LINKS.started_by) : (LINKS[l.kind] ?? l.kind);
+
+        return `<li class="sv-link"><span class="sv-link-kind">${icon('link', 'sm')}${esc(kind)}</span>${what}</li>`;
+    };
+    const started = kids.length
+        ? `<li class="sv-link sv-kids-line"><button class="link sv-link-kind sv-kids-toggle" data-action="sv-kids" aria-expanded="${Boolean(sv.kidsOpen)}" aria-controls="sv-kids">${icon('chevron', 'sm')}Started ${plural(kids.length, 'session')}</button></li>`
+        : '';
+    const list = kids.length && sv.kidsOpen
+        ? `<ol class="sv-kids" id="sv-kids" aria-label="Sessions it started">${kids.map((k) => `<li><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(k.title || 'Untitled session')}</span></button>
+            <span class="faint small">${esc(startedWords(k.started_by, { nested: true }) ?? '')} · ${esc(when(k.started_at ?? k.at))}${Number.isInteger(k.cursor) ? ` · <button class="link" data-action="sv-goto-turn" data-turn="${k.cursor}">turn ${(k.cursor + 1).toLocaleString('en-US')}</button>` : ''}</span></li>`).join('')}</ol>`
+        : '';
+
+    return `<ul class="sv-links" aria-label="Linked sessions">${(sv.links ?? []).map(one).join('')}${started}</ul>${list}`;
+}
+
+/**
+ * Where this session started another: a line under the call that did it (its reply, the turn at the child's cursor, says
+ * "Started session …"), or under the folded run of calls it is in, so it shows without unfolding. Added to the block as
+ * the site drew it, as the copy buttons are; a turn not found as drawn gets its line at the block's end.
+ */
+function childLines(sv, el, item) {
+    const kids = (sv.info.children ?? []).filter((k) => Number.isInteger(k.cursor) && k.cursor >= item.from && k.cursor < item.to);
+    for (const k of kids) {
+        const said = String(sv.store.turns[k.cursor]?.text ?? '').split('\n')[0].trim().slice(0, 80);
+        const call = said ? [...el.querySelectorAll('.kt-tool')].find((t) => t.textContent.includes(said)) : null;
+        const after = call?.closest('.kt-steps') ?? call;
+        const line = document.createElement('div');
+        line.className = 'sv-started-line';
+        line.innerHTML = `${icon('link', 'sm')}<span>Started</span><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(k.title || 'Untitled session')}</span></button>`;
+        if (after) after.after(line);
+        else el.append(line);
+    }
 }
 
 /** "4,019 tool calls". */
@@ -783,8 +1316,11 @@ function headHtml(sv) {
     const facts = [
         count(stats.prompts ?? 0, 'prompt'),
         ...(stats.messages ? [count(stats.messages, 'message from sessions', 'messages from sessions')] : []),
-        count(stats.calls ?? 0, 'tool call'),
-        ...(stats.files ? [count(stats.files, 'file changed', 'files changed')] : []),
+        // Calls and files changed are the whole session's, its subagents' among them (sessions.get stats, as the site's
+        // transcriptStats counts them), and their part said.
+        stats.subagent_calls ? `${count(stats.calls ?? 0, 'tool call')}, ${n(stats.subagent_calls)} by subagents` : count(stats.calls ?? 0, 'tool call'),
+        ...(stats.files ? [stats.subagent_files ? `${count(stats.files, 'file changed', 'files changed')}, ${n(stats.subagent_files)} by subagents` : count(stats.files, 'file changed', 'files changed')] : []),
+        ...(stats.subagents ? [count(stats.subagents, 'subagent')] : []),
         count(sv.store.total, 'turn'),
     ];
     const sep = '<span class="sep"></span>';
@@ -797,11 +1333,28 @@ function headHtml(sv) {
                 ${start ? `${sep}<time datetime="${esc(start)}">${esc(when(start))}</time>` : ''}
                 ${span >= 1000 ? `${sep}<span>over ${esc(duration(span))}</span>` : ''}
                 ${facts.map((f) => `${sep}<span>${esc(f)}</span>`).join('')}
+                ${tokensHtml(sv.info.tokens, sep)}
                 ${s.task?.id ? `${sep}<button class="link clip sv-task" data-action="sv-task" title="Open its task: ${esc(s.task.title ?? '')}">${s.task.title && s.task.title !== title ? `Task: ${esc(s.task.title)}` : 'Its task'}</button>` : ''}
                 ${s.task?.id && s.task_link === 'person' ? `<span class="faint small">(you said so)</span><button class="link small" data-action="sv-withdraw" title="Take back your answer that this session is part of that task: KeepPlain asks again">Take back</button>` : ''}</div>
+            ${linksHtml(sv)}
+            ${s.sent ? sentHtml(s.sent, { builds: state.builds, host: siteHost(), place: 'head' }) : ''}
         </div>
         <div class="head-actions"><button class="btn sm" data-action="sv-send" title="Check what goes and who can see it before anything leaves this computer">${icon('send', 'sm')}Send…</button></div>
     </header>`;
+}
+
+/**
+ * The session's tokens as Statistics counts them (sessions.get tokens: {total, subagents}), with the part its subagents
+ * spent: "220.5M tokens, 97% by subagents". Nothing from a program before 28.11.2026, or a session that spent none.
+ */
+function tokensHtml(t, sep) {
+    const total = Number(t?.total ?? 0);
+    if (!total) return '';
+    const sub = Number(t.subagents ?? 0);
+    const share = sub ? Math.round((sub / total) * 100) : 0;
+    const title = `${total.toLocaleString('en-US')} tokens${sub ? `, of which ${sub.toLocaleString('en-US')} its subagents spent: they are counted with this session` : ''}`;
+
+    return `${sep}<span class="sv-tokens" title="${esc(title)}">${esc(tokens(total))} tokens${sub ? `, ${share < 1 ? '<1' : share}% by subagents` : ''}</span>`;
 }
 
 function barHtml(sv) {
@@ -849,7 +1402,7 @@ function stateHtml(sv) {
             going ? 'Your sessions are being indexed' : 'Your sessions are not indexed yet',
             going
                 ? 'This session opens once the first indexing is done. It goes on in the background.'
-                : `KeepPlain reads your agents’ sessions into an index on this computer first. Nothing leaves it.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
+                : `KeepPlain reads your agents’ sessions into an index on this computer first. The sessions never leave it.${refused ? ' This window was started from an agent’s terminal, so it cannot turn the index on: open KeepPlain on its own.' : ''}`,
             going ? '<button class="btn" data-action="ix-toggle">See how far it is</button>' : refused ? '' : '<button class="btn primary" data-action="sv-index">Index my sessions</button>',
         );
     }
@@ -866,14 +1419,17 @@ function viewSession() {
     if (!sv) return `<div class="page">${backButton(null)}</div>`;
     if (sv.phase !== 'ready') return stateHtml(sv);
 
-    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${indexNote('Sessions indexed later show up in the list as the run goes.')}${barHtml(sv)}<div data-keep="sv-body"></div></div>`;
+    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${indexNote('Sessions indexed later show up in the list as the run goes.', { rebuild: 'This session is read; the sessions it links to may not be yet.' })}${barHtml(sv)}<div data-keep="sv-body"></div></div>`;
 }
 
 /* ---------- the screen ---------- */
 
 function back() {
-    const to = state.session?.back ?? 'sessions';
-    go(to);
+    const sv = state.session;
+    // Left for a linked session: back to that one, where its view was.
+    const prev = sv?.trail?.at(-1);
+    if (prev) return openSession(prev.id, { cursor: prev.cursor, delta: prev.delta, back: prev.back, trail: prev.trail, returning: true });
+    go(sv?.back ?? 'sessions');
 }
 
 function sendFromHere() {
@@ -920,10 +1476,10 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
-    // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from anywhere else, Sessions.
+    // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from Blame, Blame; from anywhere else, Sessions.
     get navAs() {
         const back = state.session?.back;
-        return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : 'sessions';
+        return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : back === 'blame' ? 'blame' : 'sessions';
     },
     view: viewSession,
     enter() {
@@ -942,7 +1498,9 @@ registerScreen({
         const sv = state.session;
         // The confirmation takes the page and brings the session back as it was (its turns are kept, not its place).
         if (KEEPS.includes(next) && sv?.phase === 'ready') sv.saved = { anchor: anchorNow(sv), toc: sv.dom.toc?.scrollTop ?? 0 };
-        else if (!KEEPS.includes(next)) dropSession();
+        // Another session opened from this one (its head's links, back to one left for it): openSession let this one go
+        // already, and the one in state.session is the new one.
+        else if (!KEEPS.includes(next) && next !== 'session') dropSession();
         return false;
     },
     focus() {
@@ -953,9 +1511,18 @@ registerScreen({
     actions: {
         click: {
             'sv-back': () => back(),
+            'sv-follow': (el) => followSession(el.dataset.id, el.dataset.turn === undefined ? null : Number(el.dataset.turn)),
+            'sv-kids': () => {
+                const sv = state.session;
+                if (!sv) return;
+                sv.kidsOpen = !sv.kidsOpen;
+                render();
+            },
+            // The turn of this session that started one of its children.
+            'sv-goto-turn': (el) => state.session && jumpTo(state.session, Number(el.dataset.turn)),
             'sv-reload': () => {
                 const sv = state.session;
-                if (sv) openSession(sv.id, { back: sv.back, cursor: sv.cursor });
+                if (sv) openSession(sv.id, { back: sv.back, cursor: sv.cursor, trail: sv.trail });
             },
             'sv-retry': () => retryPart(),
             'sv-index': () => turnOn(),
@@ -986,6 +1553,12 @@ registerScreen({
                 // Opened from this task's page: back there, as it was. Else its page, whose Back comes back here.
                 if (sv.back === 'task' && state.task?.id === task.id) return back();
                 openTask(task.id, { view: 'session', session: sv.id, back: sv.back });
+            },
+            // The next part of a subagent's conversation (or the first again, after it could not be read).
+            'sv-sub-more': (el) => {
+                const sv = state.session;
+                const found = sv?.subs ? byAnchor(sv.subs, el.dataset.anchor) : null;
+                if (found) readSub(sv, found.head, { more: found.head.turns.length > 0 });
             },
             'sv-expand': () => {
                 const sv = state.session;

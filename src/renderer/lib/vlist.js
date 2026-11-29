@@ -95,7 +95,8 @@ const specs = new Map();
 const layouts = new Map();
 
 /**
- * A long list for a screen's HTML. spec: {count, key(i), estimate(i), html(i), overscan?, className?}; html(i) is the
+ * A long list for a screen's HTML. spec: {count, key(i), estimate(i), html(i), overscan?, className?, drawn?(box)};
+ * drawn is called with the list's element after each draw of its items; html(i) is the
  * item's HTML (escaped by the screen, as everywhere), key(i) a string that stays with the item while its height does.
  * Returns the placeholder to put in the page; the shell fills it. id: one name per list on the page.
  */
@@ -161,12 +162,14 @@ function draw(box) {
         const anchorTop = anchor === null ? 0 : offsets[anchor];
         let changed = false;
         for (const el of box.children) changed = layout.measure(spec.key(Number(el.dataset.vi)), el.getBoundingClientRect().height) || changed;
-        if (!changed) return;
+        if (!changed) break;
         const after = layout.update(spec.count, spec.key, spec.estimate);
         // Only a real move is written: a write of the same place still stops a wheel's smooth scroll half way.
         const moved = anchor === null ? 0 : after[anchor] - anchorTop;
         if (viewTop > 0 && Math.abs(moved) >= 0.5) scroller.scrollTop += moved;
     }
+    // What the screen does with the items drawn now (spec.drawn): a list with one stop for Tab keeps one among them.
+    spec.drawn?.(box);
 }
 
 /**

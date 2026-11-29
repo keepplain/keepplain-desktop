@@ -1,0 +1,23 @@
+/* A session sent to the site: its state there and what can be done with it (sent-view.js). */
+.sent-box {
+    margin-top: var(--s2);
+}
+.sent-line,
+.sent-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+}
+.sent-row {
+    margin-right: var(--s2);
+}
+.sent-state {
+    white-space: nowrap;
+}
+.sent-box p {
+    margin: var(--s1) 0 0;
+}
+.sent-card .sent-box {
+    margin-top: var(--s3);
+}

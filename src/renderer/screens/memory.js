@@ -10,11 +10,12 @@
 import { alertHtml, esc, icon, plural, LOCALE } from '../lib/html.js';
 import { virtualList } from '../lib/vlist.js';
 import {
-    KINDS, QUOTE_STATES, addProblem, areaOf, areaWords, confirmedBadge, countsHtml, decisionOutcome, goneText, groupInbox, historyHtml, itemHtml,
-    kindBadge, memoryEmpty, mergeInbox, originHtml, projectLabel, rowHtml, sessionLink, siteHtml, sourceTurn, statusBadge, waitingTotal,
+    KINDS, QUOTE_STATES, addProblem, areaOf, areaWords, canUnaccept, confirmedBadge, countsHtml, decisionOutcome, editHtml, editOutcome, editedHtml, goneText, groupInbox, historyHtml, itemHtml,
+    kindBadge, memoryEmpty, mergeInbox, originHtml, putBack, projectLabel, rowHtml, sessionLink, siteHtml, sourceTurn, statusBadge, waitingTotal,
 } from '../memory.js';
 import { onStatus, render, serve, state, toast } from '../core.js';
 import { indexNote } from '../parts/local-index.js';
+import { countAction } from '../parts/usage.js';
 import { go, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
 import './memory.css';
@@ -43,13 +44,24 @@ state.memory = {
     record: null,
     /** The decision out now: {key, action}. One at a time. */
     busy: null,
-    /** A word at the top after a decision: {kind: ok|warn|bad, text, undo: id|null}. */
+    /**
+     * A word at the top after a decision: {kind: ok|warn|bad, text, undo}. undo, after an Accept: {id, key (its inbox
+     * item's), at (where it stood there)|null}, for memory.unaccept to put it back where it was.
+     */
     notice: null,
     /** Site rules the person unticked (left waiting), and those refused as changed on the last accept. */
     siteLeft: new Set(),
     siteChanged: new Set(),
     /** The Add form: {kind, area, text, reason, problem: {field, message}|null, busy}. */
     add: null,
+    /**
+     * A record's text being edited, one at a time: {key (the inbox item's, or "rec" on the record's page), id, version
+     * (the one shown: memory.edit names it), base (the text it started from), text (what the person typed), problem
+     * (the program's sentence)|null, stale: {text}|null (an agent rewrote it meanwhile), busy}.
+     */
+    edit: null,
+    /** Where an undone Accept puts its record back in the inbox: {key, at} until the inbox is read again. */
+    place: null,
     /** Where the page was scrolled when a record was opened, to come back to. */
     scroll: 0,
 };
@@ -123,6 +135,9 @@ async function loadOnce({ quiet }) {
     mem.problem = null;
     mem.inbox = mergeInbox(mem.fresh ? null : mem.inbox, inbox.result);
     mem.fresh = false;
+    // An undone Accept: the record back at the place it had in the inbox, not at its end.
+    mem.inbox = putBack(mem.inbox, mem.place);
+    mem.place = null;
     mem.site = inbox.result.site;
     mem.counts = inbox.result.counts;
     const ids = new Set(mem.site.records.map((r) => r.id));
@@ -134,7 +149,29 @@ async function loadOnce({ quiet }) {
     if (mem.tab === 'known') await loadKnown();
     if (state.view === 'memory-record') await loadRecord();
     Object.assign(mem, { loading: false, loaded: true });
+    editMeanwhile();
     render();
+}
+
+/**
+ * The text being edited, against the record as read now: an agent that rewrote it meanwhile (another version, another
+ * text) is shown beside what the person typed, which stays, and the save will name the version now. A record no longer
+ * there to edit (decided elsewhere, archived) closes the field.
+ */
+function editMeanwhile() {
+    const e = mem.edit;
+    if (!e) return;
+    const now = e.key === 'rec' ? (mem.record?.id === e.id ? mem.record.data : null) : mem.inbox?.items.get(e.key)?.record;
+    const gone = e.key === 'rec' ? !now || ['archived', 'superseded'].includes(now.status) : !now || mem.inbox.items.get(e.key)?.gone;
+    if (gone) {
+        mem.edit = null;
+        return;
+    }
+    if (now.version !== e.version) {
+        if (now.text !== e.base) e.stale = { text: now.text };
+        e.version = now.version;
+        e.base = now.text;
+    }
 }
 
 /** Reads everything the screen shows again; a call while a read is out reads once more after it, never twice at once. */
@@ -213,21 +250,176 @@ async function decide(key, action, method, params, done) {
 
 const itemOf = (el) => mem.inbox?.items.get(el.dataset.key);
 
+/** What the Undo of an Accept of #id needs: its inbox item and the place it had there, read before it leaves. */
+function undoOf(id) {
+    const key = `c${id}`;
+    const at = mem.inbox?.order.indexOf(key) ?? -1;
+
+    return { id, key, at: at < 0 ? null : at };
+}
+
+const acceptedText = (record, res) => (res.superseded ? `Accepted #${record.id}: it replaces #${res.superseded}, which your agents no longer get.` : `Accepted #${record.id}: new sessions of ${areaWords(record)} get it.`);
+
 function accept(key, record) {
+    const undo = undoOf(record.id);
     decide(key, 'mm-accept', 'memory.accept', { id: record.id, version: record.version }, (res) => {
         drop(key);
-        mem.notice = {
-            kind: 'ok',
-            text: res.superseded ? `Accepted #${record.id}: it replaces #${res.superseded}, which your agents no longer get.` : `Accepted #${record.id}: new sessions of ${areaWords(record)} get it.`,
-            undo: record.id,
-        };
+        mem.notice = { kind: 'ok', text: acceptedText(record, res), undo };
+        countAction('memory_accept');
     });
 }
 
+/**
+ * The Undo of an Accept (memory.unaccept): the record waits in the inbox again as it was, at the place it had there,
+ * and the record it replaced is in force again. Once the person did anything else to it, the program says why not.
+ */
+async function unaccept(undo) {
+    let done = false;
+    await decide(null, 'mm-undo', 'memory.unaccept', { id: undo.id }, (res) => {
+        done = true;
+        if (undo.at !== null && undo.at !== undefined) mem.place = { key: undo.key, at: undo.at };
+        mem.notice = {
+            kind: 'ok',
+            text: res.restored ? `Undone: #${undo.id} waits in the inbox again, and #${res.restored}, which it replaced, is in force again.` : `Undone: #${undo.id} waits in the inbox again, as it was.`,
+        };
+    });
+    // The Undo button is gone with what it undid: the focus on the record back in the inbox (on its page: its Accept).
+    if (!done) return;
+    const target = state.view === 'memory-record' ? document.querySelector('[data-action="mm-rec-accept"]') : document.querySelector(`.mm-item[data-key="${CSS.escape(undo.key)}"] [data-action="mm-accept"]`);
+    target?.focus();
+}
+
+/* ---------- a record's text, rewritten by the person ---------- */
+
+/** The field for the text of $record, in place of it: $key is its inbox item's, or "rec" on its page. */
+function openEdit(key, record) {
+    if (mem.busy || !record || !allowed()) return;
+    mem.edit = { key, id: record.id, version: record.version, base: record.text, text: record.text, problem: null, stale: null, busy: false };
+    mem.notice = null;
+    render();
+    const field = document.getElementById('mm-edit-text');
+    if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+    }
+}
+
+/** The field closed; the focus back on the button that opened it. */
+function closeEdit() {
+    const e = mem.edit;
+    if (!e || e.busy) return;
+    mem.edit = null;
+    render();
+    const opener = e.key === 'rec' ? document.querySelector('[data-action="mm-rec-edit"]') : document.querySelector(`[data-action="mm-edit"][data-key="${CSS.escape(e.key)}"]`);
+    opener?.focus();
+}
+
+/**
+ * Saves the person's text (memory.edit at the version shown) and, with $accept, accepts the record at the version the
+ * text got, in one move. The program's sentence on a text that does not pass stays beside the field; a record rewritten
+ * meanwhile is shown as it is now, the person's text kept, and the next save names the version now.
+ */
+async function saveEdit({ accept: andAccept = false } = {}) {
+    const e = mem.edit;
+    if (!e || e.busy || mem.busy) return;
+    const action = andAccept ? 'mm-edit-accept' : 'mm-edit-save';
+    const undo = undoOf(e.id);
+    // Where the caret was, for the field kept open after a refusal: Ctrl+Enter in it, or a button (then its end).
+    const was = document.activeElement?.id === 'mm-edit-text' ? document.activeElement : null;
+    const caret = was ? [was.selectionStart, was.selectionEnd] : [e.text.length, e.text.length];
+    Object.assign(e, { busy: true, problem: null });
+    mem.busy = { key: e.key, action };
+    mem.notice = null;
+    render();
+    // Accept with the text it says already: nothing to save, only the Accept.
+    let record = null;
+    let r = { ok: true };
+    if (!(andAccept && e.text === e.base)) {
+        r = await serve('memory.edit', { id: e.id, version: e.version, text: e.text });
+        if (r.ok) {
+            record = r.result.record;
+            // The new version is the person's own text: the inbox shows it as it is now, not as "changed while you read".
+            for (const k of ['c', 'f', 'a']) {
+                const item = mem.inbox?.items.get(`${k}${e.id}`);
+                if (item) Object.assign(item, { record: { ...item.record, ...record }, changed: null });
+            }
+        }
+    }
+    if (r.ok && andAccept) {
+        const a = await serve('memory.accept', { id: e.id, version: record?.version ?? e.version });
+        mem.busy = null;
+        e.busy = false;
+        if (a.ok) {
+            mem.edit = null;
+            drop(`c${e.id}`);
+            mem.notice = { kind: 'ok', text: `${record ? 'Saved your text and accepted' : 'Accepted'} #${e.id}${a.result.superseded ? `: it replaces #${a.result.superseded}, which your agents no longer get.` : '.'}`, undo };
+            countAction('memory_accept');
+        } else if (record) {
+            // The text is saved; the Accept did not go through.
+            mem.edit = null;
+            mem.notice = { kind: 'warn', text: `Saved your text for #${e.id}, but it was not accepted: ${a.error}` };
+        } else editRefused(e, a);
+    } else {
+        mem.busy = null;
+        e.busy = false;
+        if (r.ok) {
+            mem.edit = null;
+            mem.notice = { kind: 'ok', text: `Saved your text for #${e.id}. ${record.status === 'candidate' ? 'It still waits for your decision.' : 'Your agents get it as it says now.'}` };
+        } else editRefused(e, r);
+    }
+    render();
+    // The field closed: the focus where the person goes on (the Undo of an Accept, else the button that opened the
+    // field); kept open: on the field, with their text.
+    if (mem.edit) {
+        const field = document.getElementById('mm-edit-text');
+        if (field) {
+            field.focus();
+            field.setSelectionRange(...caret);
+        }
+    } else if (mem.notice?.undo) document.querySelector('.mm-notice [data-action="mm-undo"]')?.focus();
+    else (e.key === 'rec' ? document.querySelector('[data-action="mm-rec-edit"]') : document.querySelector(`[data-action="mm-edit"][data-key="${CSS.escape(e.key)}"]`))?.focus();
+    await load({ quiet: true });
+}
+
+/** A refused memory.edit (or Accept after it), for the field: editOutcome. */
+function editRefused(e, r) {
+    const o = editOutcome(r);
+    if (o.kind === 'stale' && o.record) Object.assign(e, { stale: { text: o.record.text }, version: o.record.version, base: o.record.text });
+    else if (o.kind === 'invalid' || o.kind === 'unchanged' || (o.kind === 'stale' && !o.record)) e.problem = o.text;
+    else if (o.kind === 'failed') e.problem = o.text;
+    else {
+        mem.edit = null;
+        failed(e.key === 'rec' ? null : e.key, r);
+    }
+}
+
+/**
+ * A record out of the archive (memory.restore: the Undo of Reject, Archive and Take back, and "Put it back" on its
+ * page), back to what it was when it went there: a candidate waits again, at its place in the inbox when it had one;
+ * one that was in force is in force again (and what it replaces now is replaced again).
+ */
+async function restore(undo) {
+    let done = false;
+    await decide(null, 'mm-undo', 'memory.restore', { id: undo.id }, (res) => {
+        done = true;
+        const waits = res.record?.status === 'candidate';
+        if (waits && undo.key && undo.at !== null && undo.at !== undefined) mem.place = { key: undo.key, at: undo.at };
+        mem.notice = {
+            kind: 'ok',
+            text: `Put back: #${undo.id} ${waits ? 'waits for your decision again' : 'is in force again'}${res.superseded ? `, and #${res.superseded}, which it replaces, is replaced again` : ''}.`,
+        };
+    });
+    if (!done) return;
+    const target = state.view === 'memory-record' ? document.querySelector('.mm-acts button') : undo.key ? document.querySelector(`.mm-item[data-key="${CSS.escape(undo.key)}"] .mm-acts button`) : null;
+    target?.focus();
+}
+
 function reject(key, record) {
+    const undo = { ...undoOf(record.id), kind: 'restore' };
     decide(key, 'mm-reject', 'memory.reject', { id: record.id, version: record.version }, () => {
         drop(key);
-        mem.notice = { kind: 'ok', text: `Rejected #${record.id}. It is in the archive; no agent gets it.` };
+        mem.notice = { kind: 'ok', text: `Rejected #${record.id}. It is in the archive; no agent gets it.`, undo };
+        countAction('memory_reject');
     });
 }
 
@@ -239,17 +431,19 @@ function skip(key, record) {
 }
 
 function archive(key, record) {
+    const at = mem.inbox?.order.indexOf(key) ?? -1;
+    const undo = { kind: 'restore', id: record.id, key, at: at < 0 ? null : at };
     decide(key, 'mm-archive', 'memory.archive', { id: record.id, version: record.version }, () => {
         drop(key);
         drop(`f${record.id}`);
         drop(`a${record.id}`);
-        mem.notice = { kind: 'ok', text: `Archived #${record.id}. Your agents no longer get it.` };
+        mem.notice = { kind: 'ok', text: `Archived #${record.id}. Your agents no longer get it.`, undo };
     });
 }
 
 function takeBack(id) {
     decide(`t${id}`, 'mm-undo', 'memory.takeBack', { id }, (res) => {
-        mem.notice = { kind: 'ok', text: res.restored ? `Took back #${id}: it is archived, and #${res.restored} is in force again.` : `Took back #${id}: it is archived, and no agent gets it.` };
+        mem.notice = { kind: 'ok', text: res.restored ? `Took back #${id}: it is archived, and #${res.restored} is in force again.` : `Took back #${id}: it is archived, and no agent gets it.`, undo: { kind: 'restore', id, key: null, at: null } };
     });
 }
 
@@ -262,6 +456,7 @@ function acceptSite() {
         mem.siteChanged = new Set(res.refused.filter((x) => x.code === -32003).map((x) => x.id));
         const elsewhere = res.refused.filter((x) => x.code !== -32003);
         const words = [res.accepted.length ? `Accepted ${plural(res.accepted.length, 'rule')} from keepplain.com.` : ''];
+        if (res.accepted.length) countAction('memory_accept');
         if (mem.siteChanged.size) words.push(`${plural(mem.siteChanged.size, 'rule')} changed on the site since it was shown and ${mem.siteChanged.size === 1 ? 'was' : 'were'} not accepted: read ${mem.siteChanged.size === 1 ? 'it' : 'them'} again below.`);
         if (elsewhere.length) words.push(`${elsewhere.map((x) => x.message).join(' ')} Decided somewhere else meanwhile.`);
         mem.notice = { kind: res.refused.length ? 'warn' : 'ok', text: words.filter(Boolean).join(' ') };
@@ -300,12 +495,12 @@ async function saveAdd() {
 const head = () => `<header class="page-head"><div class="grow"><h1>Memory</h1>
     <p class="sub">What your agents proposed to remember about your projects, and what they already know. Nothing goes to an agent until you accept it.</p></div>
     ${mem.problem?.kind === 'old' ? '' : `<button class="btn ghost icon" title="Read again" aria-label="Read again" data-action="mm-reload" ${mem.loading ? 'disabled' : ''}>${mem.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>`}</header>
-    ${indexNote('Quotes are checked against your sessions as they are read.')}`;
+    ${indexNote('Quotes are checked against your sessions as they are read.', { rebuild: 'A record’s quote is found in its session once that session is read again; the records themselves are kept apart and are all here.' })}`;
 
 function noticeHtml() {
     const n = mem.notice;
     if (!n) return '';
-    const undo = n.undo && allowed() ? `<button class="btn" data-action="mm-undo" data-id="${n.undo}" ${mem.busy ? 'disabled' : ''}>${mem.busy?.action === 'mm-undo' ? '<span class="spinner"></span>' : icon('undo', 'sm')}Undo</button>` : '';
+    const undo = n.undo && allowed() ? `<button class="btn" data-action="mm-undo" data-id="${n.undo.id}" ${mem.busy ? 'disabled' : ''}>${mem.busy?.action === 'mm-undo' ? '<span class="spinner"></span>' : icon('undo', 'sm')}Undo</button>` : '';
 
     return `<div class="mm-notice ${n.kind}">${icon(n.kind === 'ok' ? 'check' : 'alert', 'sm')}<div class="grow">${esc(n.text)}</div>${undo}
         <button class="btn ghost icon" title="Close" aria-label="Close" data-action="mm-notice-close">${icon('x', 'sm')}</button></div>`;
@@ -353,7 +548,7 @@ function inboxHtml() {
     const groups = groupInbox(mem.inbox);
     const site = siteHtml(mem.site, { left: mem.siteLeft, changed: mem.siteChanged, allowed: allowed(), busy: mem.busy });
     if (!groups.length && !site) return `<p class="mm-clear">${icon('check', 'sm')}<span>Nothing waits for you. When an agent proposes something to remember, it shows up here.</span></p>`;
-    const opts = { allowed: allowed(), busy: mem.busy };
+    const opts = { allowed: allowed(), busy: mem.busy, edit: mem.edit };
 
     return groups.map((g) => `<p class="eyebrow group mm-group">${esc(g.label)}<span class="faint"> · ${g.items.length}</span></p>
         <div class="mm-list">${g.items.map((item) => itemHtml(item, opts)).join('')}</div>`).join('') + site;
@@ -430,16 +625,32 @@ function recordActions(r) {
     const dis = mem.busy ? 'disabled' : '';
     const spin = (action, ico) => (mem.busy?.action === action ? '<span class="spinner"></span>' : icon(ico, 'sm'));
     const b = (action, label, ico, cls = '') => `<button class="btn ${cls}" data-action="${action}" data-id="${r.id}" ${dis}>${spin(action, ico)}${label}</button>`;
-    if (r.status === 'candidate') return `<div class="mm-acts">${b('mm-rec-accept', r.replaces ? 'Accept the change' : 'Accept', 'check', 'primary')}${b('mm-rec-reject', 'Reject', 'x')}</div>`;
+    const edit = b('mm-rec-edit', 'Edit the text', 'pencil', 'ghost');
+    if (r.status === 'candidate') return `<div class="mm-acts">${b('mm-rec-accept', r.replaces ? 'Accept the change' : 'Accept', 'check', 'primary')}${b('mm-rec-reject', 'Reject', 'x')}${edit}</div>`;
+    if (r.status === 'archived') {
+        // Back to what it was when it went there (memory.restore): a candidate turned down or left waits again; one that
+        // was in force is in force again.
+        const waits = ['rejected', 'expired', 'crowded_out'].includes(r.archive_reason);
+        return `<div class="mm-acts">${b('mm-rec-restore', 'Put it back', 'undo', 'primary')}</div>
+            <p class="small faint mm-hint">Not in force: no agent gets it. Putting it back ${waits ? 'makes it wait for your decision again, in the inbox' : 'puts it in force again, as it was'}.</p>`;
+    }
     if (r.status !== 'active') return '<p class="small muted">Not in force: no agent gets it.</p>';
     const acts = [];
+    const undo = canUnaccept(r);
+    const takeBack = r.confirmed_by && r.source !== 'person';
     if (r.check) acts.push(b('mm-rec-clear', 'Clear the “check” mark', 'check', 'primary'));
+    if (undo) acts.push(b('mm-rec-unaccept', 'Undo the accept', 'undo'));
     acts.push(b('mm-rec-pin', r.pinned ? 'Unpin' : 'Pin', 'pin'));
-    if (r.confirmed_by && r.source !== 'person') acts.push(b('mm-rec-undo', 'Take back the confirmation', 'undo'));
+    acts.push(edit);
+    if (takeBack) acts.push(b('mm-rec-undo', 'Take back the confirmation', 'undo'));
     acts.push(b('mm-rec-archive', 'Archive', 'archive', 'danger'));
+    const hint = ['Pinned records are never offered for the archive.'];
+    if (undo) hint.push(`Undoing the accept puts it back in the inbox as it was before you accepted it${r.replaces ? `, and #${r.replaces}, which it replaced, is in force again` : ''}.`);
+    if (takeBack) hint.push(`Taking back the confirmation archives it${r.replaces ? `, and #${r.replaces}, which it replaced, is in force again` : ''}.`);
+    hint.push('Archiving takes it out of use.');
 
     return `<div class="mm-acts">${acts.join('')}</div>
-        <p class="small faint mm-hint">Pinned records are never offered for the archive.${r.confirmed_by && r.source !== 'person' ? ' Taking back the confirmation archives it' + (r.replaces ? `, and #${r.replaces}, which it replaced, is in force again.` : '.') : ''}</p>`;
+        <p class="small faint mm-hint">${hint.join(' ')}</p>`;
 }
 
 function viewRecord() {
@@ -464,15 +675,18 @@ function viewRecord() {
     const evidence = (r.evidence ?? []).filter((e) => e.quote || e.kind !== 'source').map((e) => {
         const st = QUOTE_STATES[e.quote_state];
         return `<li><div class="mm-step"><strong>${esc(EVIDENCE[e.kind] ?? e.kind)}</strong>${e.session_id ? `<span class="faint">session <code>${esc(e.session_id)}</code></span>${sessionLink(e.session_id, e.turn, open.missing?.has(e.session_id))}` : ''}${e.dependent ? '<span class="badge">came from a session that had it</span>' : ''}</div>
-            ${e.quote ? `<blockquote>“${esc(e.quote)}”</blockquote>` : ''}${st ? `<span class="badge ${st.cls}">${esc(st.label)}</span>` : ''}</li>`;
+            ${e.quote ? `<blockquote>“${esc(e.quote)}”</blockquote>` : ''}${st ? `<span class="badge ${st.cls}">${esc(st.label)}</span>` : ''}
+            ${e.kind === 'source' && e.quote && r.edited_at ? '<p class="small faint m0">The words the record was made of. Its text is yours since you edited it.</p>' : ''}</li>`;
     });
+    const editing = mem.edit?.key === 'rec' && mem.edit.id === r.id && allowed() && ['candidate', 'active'].includes(r.status);
+    const text = editing ? editHtml(mem.edit, { accept: r.status === 'candidate', busy: mem.busy }) : `<p class="mm-rec-text">${esc(r.text)}</p>${editedHtml(r, { long: true })}`;
 
     return `<div class="page">${back}${noticeHtml()}
         <div class="mm-rec-head">${kindBadge(r.kind)}${statusBadge(r)}${r.pinned ? `<span class="badge">${icon('pin', 'sm')}Pinned</span>` : ''}<span class="grow"></span><span class="mm-id faint">#${r.id}</span></div>
-        <p class="mm-rec-text">${esc(r.text)}</p>
+        ${text}
         ${r.reason ? `<p class="mm-why"><span class="mm-label">Why</span>${esc(r.reason)}</p>` : ''}
         ${r.check ? `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>Marked “check”:</strong> ${esc(r.check.reason)}. Not given to your agents until you clear the mark or archive it.</div></div>` : ''}
-        ${recordActions(r)}
+        ${editing ? '' : recordActions(r)}
         <div class="card mt"><dl class="facts mm-facts">${facts.map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`).join('')}</dl></div>
         ${evidence.length ? `<div class="card"><h2>Evidence</h2><ul class="mm-evidence">${evidence.join('')}</ul></div>` : ''}
         <div class="card"><h2>History</h2><p class="small muted">Every step, who took it and how. A decision not taken in this app is marked.</p>${historyHtml(r, open.missing)}</div>
@@ -491,6 +705,8 @@ function sourceHtml(r, missing = new Set()) {
 }
 
 function openRecord(id) {
+    // A text left open on another record's page closes; on this one's it stays, as the person left it.
+    if (mem.edit?.key === 'rec' && mem.edit.id !== Number(id)) mem.edit = null;
     mem.record = { id: Number(id), data: null, error: null };
     mem.notice = null;
     go('memory-record');
@@ -498,8 +714,40 @@ function openRecord(id) {
 
 function back() {
     mem.notice = null;
+    if (mem.edit?.key === 'rec') mem.edit = null;
     go('memory');
 }
+
+/** The text field's handlers, the same on the inbox and on a record's page (data-action names are the page's). */
+const EDIT_ACTIONS = {
+    click: {
+        'mm-edit-save': () => saveEdit(),
+        'mm-edit-accept': () => saveEdit({ accept: true }),
+        'mm-edit-cancel': () => closeEdit(),
+    },
+    input: {
+        'mm-edit-input': (el) => {
+            if (!mem.edit) return;
+            mem.edit.text = el.value;
+            if (mem.edit.problem) {
+                mem.edit.problem = null;
+                render();
+            }
+        },
+    },
+    keydown: {
+        'mm-edit-input': (_el, event) => {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                saveEdit();
+            } else if (event.key === 'Escape') {
+                // The field's own: it closes, and the record's page stays.
+                event.preventDefault();
+                closeEdit();
+            }
+        },
+    },
+};
 
 /** A decision on the open record; it is read again after it, with the inbox and the counters. */
 function decideRecord(action, method, params, done) {
@@ -530,6 +778,7 @@ registerScreen({
             // Opened again later: the inbox in the program's order, the notes of this visit gone.
             mem.fresh = true;
             mem.notice = null;
+            mem.edit = null;
             mem.siteChanged = new Set();
         }
     },
@@ -575,7 +824,14 @@ registerScreen({
                 drop(el.dataset.key);
                 render();
             },
-            'mm-undo': (el) => takeBack(Number(el.dataset.id)),
+            // The Undo of the last decision: an Accept (memory.unaccept), or a Reject, Archive or Take back (memory.restore).
+            'mm-undo': () => mem.notice?.undo && (mem.notice.undo.kind === 'restore' ? restore(mem.notice.undo) : unaccept(mem.notice.undo)),
+            'mm-rec-restore': () => {
+                const r = openData();
+                if (r) restore({ kind: 'restore', id: r.id, key: `c${r.id}`, at: null });
+            },
+            'mm-edit': (el) => itemOf(el) && openEdit(el.dataset.key, itemOf(el).record),
+            ...EDIT_ACTIONS.click,
             'mm-notice-close': () => {
                 mem.notice = null;
                 render();
@@ -623,8 +879,10 @@ registerScreen({
                     render();
                 }
             },
+            ...EDIT_ACTIONS.input,
         },
         keydown: {
+            ...EDIT_ACTIONS.keydown,
             'mm-add-input': (_el, event) => {
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                     event.preventDefault();
@@ -656,18 +914,26 @@ registerScreen({
             'mm-rec-accept': () => {
                 const r = openData();
                 if (r) {
+                    const undo = undoOf(r.id);
                     decideRecord('mm-rec-accept', 'memory.accept', { id: r.id, version: r.version }, (res) => {
                         drop(`c${r.id}`);
-                        mem.notice = { kind: 'ok', text: res.superseded ? `Accepted #${r.id}: it replaces #${res.superseded}.` : `Accepted #${r.id}.`, undo: r.id };
+                        mem.notice = { kind: 'ok', text: res.superseded ? `Accepted #${r.id}: it replaces #${res.superseded}.` : `Accepted #${r.id}.`, undo };
+                        countAction('memory_accept');
                     });
                 }
             },
+            'mm-rec-unaccept': () => {
+                const r = openData();
+                if (r) unaccept(undoOf(r.id));
+            },
+            'mm-rec-edit': () => openEdit('rec', openData()),
             'mm-rec-reject': () => {
                 const r = openData();
                 if (r) {
                     decideRecord('mm-rec-reject', 'memory.reject', { id: r.id, version: r.version }, () => {
                         drop(`c${r.id}`);
                         mem.notice = { kind: 'ok', text: `Rejected #${r.id}.` };
+                        countAction('memory_reject');
                     });
                 }
             },

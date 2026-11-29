@@ -2,6 +2,7 @@
 // Opened from Sessions; leaving it without sending discards what preview prepared. Its state is state.confirm.
 import { agentName, alertHtml, capital, esc, icon, mark, plural } from '../lib/html.js';
 import { call, friendly, loadSessions, loadStatus, render, state } from '../core.js';
+import { countAction } from '../parts/usage.js';
 import { go, registerScreen } from '../shell.js';
 
 state.confirm = null;
@@ -28,7 +29,7 @@ async function runPreview(space) {
     if (state.confirm !== c) return;
     c.loading = false;
     c.preview = r.ok ? r.result : null;
-    c.error = r.ok ? null : friendly(r.error);
+    c.error = r.ok ? null : friendly(r.error, r.code);
     render();
 }
 
@@ -56,10 +57,11 @@ async function sendConfirmed() {
     });
     c.sending = false;
     if (r.ok) {
+        countAction('session_send');
         c.done = { editUrl: c.editUrl, team: c.space?.type === 'team' ? c.space.name : null, pending: c.result?.event === 'pending' };
         loadStatus({ quiet: true });
     } else {
-        c.sendError = friendly(r.error);
+        c.sendError = friendly(r.error, r.code);
         // A send that never reached the site needs a fresh check before trying again.
         if (!c.editUrl) c.preview = null;
     }

@@ -188,6 +188,11 @@
     font-size: var(--fs-sm);
     min-width: 0;
 }
+/* A session's short id ("01a10b5f…") is read whole, whatever is beside it. */
+.mm-origin code,
+.mm-id {
+    white-space: nowrap;
+}
 .mm-origin code {
     font-size: 11px;
 }
@@ -229,6 +234,12 @@ button.mm-id:hover {
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
+}
+.mm-quote figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
 }
 .mm-quote blockquote,
 .mm-evidence blockquote {
@@ -290,6 +301,33 @@ button.mm-id:hover {
 }
 .mm-changed s {
     color: var(--muted);
+}
+/* A record's text being rewritten by the person, in place of the text. */
+.mm-edit {
+    display: grid;
+    gap: var(--s2);
+    margin: var(--s2) 0 var(--s1);
+}
+.mm-edit .mm-field {
+    display: grid;
+    gap: 4px;
+}
+.mm-edit .mm-err {
+    margin: 0;
+}
+.mm-edited .i,
+.mm-edited-line .i {
+    color: var(--accent);
+}
+.mm-edited-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s2);
+    margin: var(--s1) 0 0;
+}
+.mm-edited-line .i {
+    margin-top: 3px;
+    flex: none;
 }
 .mm-acts {
     display: flex;

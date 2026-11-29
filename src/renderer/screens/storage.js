@@ -87,7 +87,11 @@ export function openStorage(from = state.view) {
 window.ct.onServe?.(({ method, params } = {}) => {
     if (method === 'storage.pruned') {
         st.pruning = null;
-        st.pruned = prunedText(params);
+        // The run took the older sessions out first (Run.removed, said at its index.finished): the prune that went beside
+        // it does not take that back, whether it found none left or says, late (it waits up to a minute for the index),
+        // that the run would apply the time.
+        const after = st.pruned?.byRun && st.pruned.days === (params?.keep_days ?? null) && !params?.by_run && !params?.error && (params?.busy || !Number(params?.removed ?? 0));
+        if (!after) st.pruned = { ...prunedText(params), byRun: Boolean(params?.by_run), days: params?.keep_days ?? null };
         // The index is smaller, what each time would take out is not what it was.
         if (here() || st.usage) loadStorage({ quiet: true });
         loadLocal();
@@ -96,6 +100,14 @@ window.ct.onServe?.(({ method, params } = {}) => {
         if (params?.run?.scope === 'sessions' && !here()) return;
         // The sessions a longer keeping time let back in are read by a run of every session, not by a hook's.
         if (params?.run?.scope !== 'sessions') st.longer = null;
+        // A run of every session applies the keeping time at its end (Run.removed): what it took out is said, also when
+        // no storage.pruned of the run's own comes (a storage.pruned by_run says the same, after it).
+        const removed = Number(params?.run?.removed ?? 0);
+        if (params?.run?.scope === 'all' && removed > 0) {
+            st.pruning = null;
+            st.pruned = { ...prunedText({ by_run: true, removed, keep_days: st.keep?.days ?? null }), byRun: true, days: st.keep?.days ?? null };
+            loadLocal();
+        }
         if (here()) loadStorage({ quiet: true });
         else st.at = 0;
     } else if (method === 'index.progress' && here() && Date.now() - st.at > GOING_REFRESH_MS) {

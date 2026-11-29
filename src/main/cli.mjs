@@ -172,9 +172,10 @@ export class LineReader {
 }
 
 /**
- * `keepplain <args> --json`: {ok, result, events, error, details}. result is the last object that is not an event
- * (status, sessions, preview…); events the {"event"} lines, also handed to onEvent as they come. A run that printed
- * {"error"} or ended with another code is not ok; error says why in the program's words.
+ * `keepplain <args> --json`: {ok, result, events, error, details, code?, status?}. result is the last object that is not
+ * an event (status, sessions, preview…); events the {"event"} lines, also handed to onEvent as they come. A run that
+ * printed {"error"} or ended with another code is not ok; error says why in the program's words, code what it is
+ * (offline, unauthorized…; null from a program before codes, or a run that printed no {"error"}), status the site's.
  */
 export function runCli(program, args, { env, cwd, input = null, onEvent = null, signal = null, timeoutMs = 0 } = {}) {
     return new Promise((resolve) => {
@@ -182,10 +183,16 @@ export function runCli(program, args, { env, cwd, input = null, onEvent = null, 
         let result = null;
         let error = null;
         let details = null;
+        // What the failure is, beside its sentence (`{"error", "code", "status"?}`, the program's failureCode): offline,
+        // unauthorized, rate_limited… An older program gives the sentence alone (code null).
+        let failure = null;
+        let siteStatus = null;
         const reader = new LineReader((data) => {
             if (data.error !== undefined && data.event === undefined) {
                 error = String(data.error);
                 details = data.details ?? null;
+                failure = typeof data.code === 'string' ? data.code : null;
+                siteStatus = Number.isInteger(data.status) ? data.status : null;
             } else if (data.event !== undefined) {
                 events.push(data);
                 onEvent?.(data);
@@ -217,7 +224,7 @@ export function runCli(program, args, { env, cwd, input = null, onEvent = null, 
             if (!ok && error === null) error = stderr.trim().split('\n').at(-1) || `keepplain stopped with code ${code}.`;
             const extra = [details, ...reader.other, stderr.trim()].filter(Boolean).join('\n') || null;
 
-            resolve({ ok, result, events, error: ok ? null : error, details: ok ? null : extra });
+            resolve({ ok, result, events, error: ok ? null : error, details: ok ? null : extra, ...(ok ? {} : { code: failure, status: siteStatus }) });
         });
     });
 }
