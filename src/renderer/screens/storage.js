@@ -11,7 +11,7 @@ import { projectLabel } from '../memory.js';
 import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-index.js';
 import { indexState } from '../setup.js';
 import { go, registerActions, registerScreen } from '../shell.js';
-import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, shares, size } from '../storage-view.js';
+import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, shares, size, worktreeCleared } from '../storage-view.js';
 import './storage.css';
 
 /** Projects a part shows before "All N projects". */
@@ -219,11 +219,14 @@ function splitHtml(name, part) {
     </div>${loose}`;
 }
 
+/** Whether a part has anything to clear: what the snapshots saw, by its stretches (a cleared part keeps a small file). */
+const clearable = (name) => (name === 'worktree' ? Number(st.usage?.parts?.worktree?.intervals ?? 0) > 0 : Number(st.usage?.parts?.[name]?.bytes ?? 0) > 0);
+
 function clearButton(name, label) {
     const busy = clearing.busy();
     const index = name === 'index';
     // The index and what the snapshots saw are cleared under the index's lock: not while a run holds it.
-    const off = Boolean(busy) || refused() || ((index || name === 'worktree') && going()) || !Number(st.usage?.parts?.[name]?.bytes ?? 0) || (index && !Number(st.usage?.parts?.index?.sessions ?? 0));
+    const off = Boolean(busy) || refused() || ((index || name === 'worktree') && going()) || !clearable(name) || (index && !Number(st.usage?.parts?.index?.sessions ?? 0));
 
     return `<button class="btn sm danger" id="st-clear-${name}" data-action="st-clear" data-part="${name}" ${off ? 'disabled' : ''}>${busy === name ? `<span class="spinner"></span> Clearing…` : label}</button>`;
 }
@@ -236,7 +239,7 @@ function whyOff(name) {
     if (name === 'index' && going()) return 'Indexing is running: the index can be cleared once it is done.';
     if (name === 'worktree' && going()) return 'Indexing is running: this can be cleared once it is done.';
     if (name === 'index' && !Number(part?.sessions ?? 0)) return st.usage && !loc.status?.built ? 'There is no index yet: nothing to clear.' : 'The index is empty: nothing to clear.';
-    if (!Number(part?.bytes ?? 0)) return 'Nothing here to clear.';
+    if (!clearable(name)) return 'Nothing here to clear.';
 
     return '';
 }
@@ -264,6 +267,9 @@ function partHtml(p) {
         if (items.length) extra = `<p class="small faint m0">${items.map((i) => `<span class="mono">${esc(i.name)}</span> ${esc(size(i.bytes))}`).join(' · ')}${(part.items ?? []).length > 6 ? ' · …' : ''}</p>`;
     } else {
         extra = splitHtml(p.part, part);
+        // Cleared before: said, so the part does not look as if nothing had ever been there.
+        const cleared = p.part === 'worktree' ? worktreeCleared(part) : null;
+        if (cleared) extra += `<p class="small muted m0 st-cleared">${esc(cleared)}</p>`;
         foot = clearButton(p.part, { snapshots: 'Clear the snapshots…', worktree: 'Clear what they saw…' }[p.part] ?? 'Clear the copies…');
     }
     const why = p.clear ? whyOff(p.part) : '';

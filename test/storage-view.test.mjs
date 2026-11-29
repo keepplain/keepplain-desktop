@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, shares, size } from '../src/renderer/storage-view.js';
+import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, shares, size, worktreeCleared } from '../src/renderer/storage-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const agents = [{ agent: 'claude-code', agent_name: 'Claude Code', sessions: 1770, bytes: 129_492_965 }];
@@ -172,6 +172,16 @@ test('what the snapshots saw change is a part of its own: its line, its share of
     assert.match(part.from, /Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session\./);
     assert.equal(partCount('worktree', u.parts.worktree), '554 stretches between turns of 228 sessions');
     assert.equal(partCount('worktree', { bytes: 4096, sessions: 0, intervals: 0 }), 'Empty');
+    // Once cleared, the part does not look as if nothing had been there: for how many sessions, and what comes back.
+    assert.equal(partCount('worktree', { bytes: 49_152, sessions: 0, intervals: 0, cleared: 228 }), 'Cleared for 228 sessions');
+    assert.equal(partCount('worktree', { bytes: 700_000, sessions: 2, intervals: 74, cleared: 226 }), '74 stretches between turns of 2 sessions, cleared for 226 sessions');
+    assert.equal(worktreeCleared({ cleared: 228 }), 'What the snapshots saw was cleared for 228 sessions. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.');
+    assert.equal(worktreeCleared({ cleared: 0 }), null);
+    // Its clear is off with no stretch left, though a small file stays (bytes not 0).
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
+    assert.match(screen, /const clearable = \(name\) => \(name === 'worktree' \? Number\(st\.usage\?\.parts\?\.worktree\?\.intervals \?\? 0\) > 0 :/);
+    assert.match(screen, /\|\| !clearable\(name\) \|\|/);
+    assert.match(screen, /if \(cleared\) extra \+= /);
     // The bar adds up to the total: every byte the program counts is some part's.
     const s = shares(u);
     assert.equal(s.reduce((sum, p) => sum + p.bytes, 0), u.total);
@@ -185,9 +195,10 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     const u = usage({ worktree: { bytes: 11_534_336, sessions: 228, intervals: 554 } });
     const c = clearConfirm('worktree', u);
     assert.equal(c.message, 'Clear what the snapshots saw change?');
-    assert.match(c.detail, /^11 MB goes back to the disk\. That is 554 stretches between turns of 228 sessions\./);
+    // A small file stays (which sessions had snapshots): not all of it goes back.
+    assert.match(c.detail, /^Most of its 11 MB goes back to the disk: 554 stretches between turns of 228 sessions\. A small file stays, with which sessions had snapshots\./);
     assert.match(c.detail, /The snapshots themselves are kept 14 days\. For sessions older than that this is the only copy/);
-    assert.match(c.detail, /Blame no longer says of their lines that an agent’s command, a change between turns or your own hand made them\. That does not come back\./);
+    assert.match(c.detail, /Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line\. That does not come back\./);
     assert.match(c.detail, /For sessions of the last 14 days it comes back from their snapshots when the index reads them again/);
     assert.match(c.detail, /memory are not touched/);
     // It goes as storage.clear of that part alone, once the person said yes (the screen asks before it clears).

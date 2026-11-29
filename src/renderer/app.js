@@ -73,7 +73,8 @@ async function boot() {
  * once the person is past the welcome: there it waits, and the window only comes to the front.
  */
 function takeLinks() {
-    const open = (link) => link?.file && openBlame(link.file, { goto: { from: link.line, to: link.to ?? link.line } });
+    // An address with no line: the file, no line picked, no panel.
+    const open = (link) => link?.file && openBlame(link.file, link.line ? { goto: { from: link.line, to: link.to ?? link.line } } : {});
     window.ct.onLink?.(open);
     call('linkReady').then(open, () => {});
 }

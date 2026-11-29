@@ -131,7 +131,7 @@ export function lineOwner(doc, i) {
     }
     const unc = line.commit === UNCOMMITTED;
     // Lines the snapshots saw nothing of and lines of sessions with none are told apart: a run each.
-    const unit = `n:${le.none ?? 'none'}:${unc ? 'unc' : line.commit}${le.snapshots === true ? ':s' : le.snapshots === false ? ':x' : ''}`;
+    const unit = `n:${le.none ?? 'none'}:${unc ? 'unc' : line.commit}${le.snapshots === true ? ':s' : le.snapshots === false ? ':x' : le.snapshots === 'cleared' ? ':c' : ''}`;
 
     return { kind: 'none', key: unit, unit, none: le.none ?? 'not_asked', last: le.last ?? null, snapshots: le.snapshots ?? null, commit: line.commit };
 }
@@ -266,14 +266,17 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
     }
     const author = unc ? 'Not committed' : (c.author ?? '?');
     const reason = o.none === 'uncommitted' || (unc && o.none === 'not_in_edits') ? 'no agent edit' : words.t;
+    // Below it: why, or what of the snapshots is gone (cleared), or the stretch they saw kept in part (cut, no session).
+    const lastSeen = o.none === 'cut' && o.last?.edit && (doc.edits[o.last.edit]?.basis === 'snapshot' || doc.edits[o.last.edit]?.by === 'person');
+    const why = o.snapshots === 'cleared' ? 'snapshots cleared' : lastSeen ? 'the change seen is cut' : words.meta;
 
     return {
-        cls: `ag-person person${unc ? ' unc' : ''} nn-${o.none}${o.snapshots === true ? ' snaps-yes' : o.snapshots === false ? ' snaps-no' : ''}`,
+        cls: `ag-person person${unc ? ' unc' : ''} nn-${o.none}${o.snapshots === true ? ' snaps-yes' : o.snapshots === false ? ' snaps-no' : o.snapshots === 'cleared' ? ' snaps-cleared' : ''}`,
         mark: unc ?'<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author),
         t: `<span class="wh">${esc(author)}</span> <span class="muted">· ${esc(reason)}</span>`,
         when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
         dot: unc && len === 1,
-        meta: unc ? `${sha} · ${o.none === 'uncommitted' ? 'none since the last commit' : 'by hand or a command'}` : `commit ${sha}${words.meta ? ` · ${esc(words.meta)}` : ''}`,
+        meta: unc ? `${sha} · ${o.snapshots === 'cleared' ? 'snapshots cleared' : o.none === 'uncommitted' ? 'none since the last commit' : 'by hand or a command'}` : `commit ${sha}${why ? ` · ${esc(why)}` : ''}`,
         title: `${author}: ${noneSentence(doc, o)}`,
     };
 }
@@ -442,14 +445,25 @@ function noneSentence(doc, o) {
     const sha = c.short ?? String(o.commit).slice(0, 7);
     switch (o.none) {
         case 'before_index': return `committed ${day(c.committed_at ?? c.author_time)} in ${sha}, before this computer’s index holds sessions of the project${doc.keptSince ? ` (since ${day(doc.keptSince)})` : ''}. An agent may have written it then; nothing here can say.`;
-        case 'no_session': return seenInCommit(doc, o.commit)
-            ? `commit ${sha} names no session. The git snapshots saw other lines of this commit change in sessions’ stretches, but none holds this one: the change they kept is cut short before it, or it changed outside the commit’s time. Who wrote it, nothing here says.`
-            : `no agent session is behind commit ${sha} in the time the index holds: committed by hand, or by a session this computer never had.`;
+        case 'no_session': return o.snapshots === 'cleared'
+            ? `commit ${sha} names no session, and no agent edit holds this line. Sessions of the project were at work in the commit’s time, but what their git snapshots saw was cleared on the Storage page${CLEARED_BACK}: who changed it cannot be told now.`
+            : seenInCommit(doc, o.commit)
+                ? `commit ${sha} names no session. The git snapshots saw other lines of this commit change in sessions’ stretches, but none holds this one: the change they kept is cut short before it, or it changed outside the commit’s time. Who wrote it, nothing here says.`
+                : `no agent session is behind commit ${sha} in the time the index holds: committed by hand, or by a session this computer never had.`;
         case 'not_in_edits': return (o.commit === UNCOMMITTED
             ? 'changed since the last commit, but no agent edit since then wrote this line as it is'
             : `agents edited the file for commit ${sha}, but none of their edits wrote this line as it is`) + snapshotWords(o);
         case 'not_indexed_yet': return `commit ${sha} names agent session ${trailer(c) ?? ''} in its Agent-Session line: it is on this computer, and the index has not read it yet (during the first indexing, or before the next run).`;
-        case 'cut': return 'the edit that may have written it keeps its diff only in part (300 lines or 20,000 characters), and this line is past that part: not checked.';
+        case 'cut': {
+            // A commit no session made, its file changed in a stretch the snapshots saw but kept only in part: the time
+            // and the session at work said, the line put to nobody.
+            const e = o.last?.edit ? doc.edits[o.last.edit] : null;
+            if (e?.basis === 'snapshot' || e?.by === 'person') {
+                const span = e.between ? ` between ${when(e.between.from)} and ${when(e.between.to)}` : '';
+                return `the git snapshots saw the file change${span}, while “${e.title || 'Untitled session'}” (${agentName(e.agent)}) was at work, but kept that change only in part (300 lines or 20,000 characters), and this line is past that part: whose it is cannot be told.`;
+            }
+            return 'the edit that may have written it keeps its diff only in part (300 lines or 20,000 characters), and this line is past that part: not checked.';
+        }
         case 'withheld': return 'the file may hold secrets, so KeepPlain keeps no content of its edits: no line can be matched to one.';
         case 'session_gone': return `commit ${sha} names agent session ${trailer(c) ?? ''} in its Agent-Session line, and that session is not on this computer: it ran on another one, or is past the time sessions are kept here.`;
         case 'uncommitted': return `changed since the last commit, and no agent edited the file since then${snapshotWords(o)}`;
@@ -461,9 +475,13 @@ function noneSentence(doc, o) {
 function snapshotWords(o) {
     if (o.snapshots === true) return '. Those sessions’ git snapshots were taken, and this line is not in them: it changed outside the sessions’ turns.';
     if (o.snapshots === false) return '. Those sessions had no git snapshots: there is nothing to tell by how it changed.';
+    if (o.snapshots === 'cleared') return `. Those sessions had git snapshots, but what they saw was cleared on the Storage page${CLEARED_BACK}: whether they saw this line change cannot be told now.`;
 
     return ': changed by hand, or by a command an agent ran.';
 }
+
+/** What comes back of what the snapshots saw, once cleared (storage.clear "worktree"): a session's part, read again. */
+const CLEARED_BACK = ' (for sessions of the last 14 days it comes back when the index reads them again)';
 
 /** The lines of a selection, each with its owner: [{line, i, owner}]. */
 function selected(doc, sel) {
@@ -531,6 +549,17 @@ const FOUND = {
     // Found by what the git snapshots saw change in the commit's time, not by an edit of an agent's.
     snapshots_before: (sha) => `This session was found by the git snapshots, not by an edit of an agent’s: they saw the file change in its stretch after the commit before ${sha} (within 7 days), up to ${sha}.`,
 };
+
+/**
+ * How the session of a change the snapshots saw (or of the person's) was found for commit $sha, as a paragraph of "How
+ * KeepPlain knows": the program gives found_by always for what holds a line (commit, agent_session, edits_before,
+ * path, snapshots_before). Not said for lines not committed: the panel says that already.
+ */
+function foundHtml(doc, e, sha) {
+    if (sha === UNCOMMITTED || !e.found_by || e.found_by === 'after_last_commit') return '';
+
+    return `<p>${esc((FOUND[e.found_by] ?? FOUND.path)(doc.commits[sha]?.short ?? ''))}</p>`;
+}
 
 /** Whether the git snapshots saw some line of commit $sha change in a session's stretch (step 5: a commit with no session). */
 const seenInCommit = (doc, sha) => doc.lineEdits?.some((le, k) => doc.lines[k]?.commit === sha && (le.hand || (le.edit && doc.edits[le.edit]?.basis === 'snapshot')));
@@ -700,7 +729,7 @@ function whyEdit(doc, picked, sel) {
         <button class="btn primary open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}">${e.subagent ? 'Open the subagent at this edit' : e.basis === 'snapshot' ? 'Open the session at that stretch' : 'Open the session at this turn'} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         ${commitHtml(doc, sha)}
         <details class="how"><summary>How KeepPlain knows</summary>${e.basis === 'snapshot'
-            ? `<p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between two snapshots${e.between ? ` (${when(e.between.from)} and ${when(e.between.to)})` : ''} these lines changed, and no edit call of any agent wrote them as they are: ${snapshotWhy(e)} That is weaker than an edit call: what changed the lines is not shown by any call, and a person or a program could have changed them in that time too.`)}</p>${e.found_by === 'snapshots_before' ? `<p>${esc(FOUND.snapshots_before(doc.commits[sha]?.short ?? ''))}</p>` : ''}`
+            ? `<p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between two snapshots${e.between ? ` (${when(e.between.from)} and ${when(e.between.to)})` : ''} these lines changed, and no edit call of any agent wrote them as they are: ${snapshotWhy(e)} That is weaker than an edit call: what changed the lines is not shown by any call, and a person or a program could have changed them in that time too.`)}</p>${foundHtml(doc, e, sha)}`
             : `<p>${esc(found)} Of the session’s edits to this file, this is the last one that wrote these lines as they are.</p>`}${[...matches].map((m) => `<p>${esc(MATCH[m] ?? '')}</p>`).join('')}</details>`;
 }
 
@@ -723,8 +752,10 @@ function whyNone(doc, picked, sel) {
     const compare = wrote.length
         ? `<div class="chg"><div class="chg-head"><span class="p">${esc(doc.file)}</span><span class="small faint">the agent wrote → the file has</span></div><pre class="diff">${wrote.slice(0, 12).map((p) => `<span class="d"><i>${p.line.n}</i><em>−</em>${esc(p.owner.last.wrote) || ' '}</span><span class="a here"><i>${p.line.n}</i><em>+</em>${esc(p.line.text) || ' '}</span>`).join('')}</pre>${wrote.length > 12 ? `<div class="chg-foot">And ${n(wrote.length - 12)} more lines.</div>` : ''}</div>`
         : '';
-    const open = le ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(le.key)}">Open the agent’s edit at turn ${n(le.cursor + 1)} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
-    const lastWords = le ? ` The last agent edit here: ${agentName(le.agent)} in “${le.title || 'Untitled session'}”, turn ${n(le.cursor + 1)}.` : '';
+    // A stretch the snapshots saw (a commit no session made): no agent's edit to name, the session at work then to open.
+    const seen = le && (le.basis === 'snapshot' || le.by === 'person');
+    const open = le ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(le.key)}">${seen ? 'Open the session at that stretch' : `Open the agent’s edit at turn ${n(le.cursor + 1)}`} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
+    const lastWords = le && !seen ? ` The last agent edit here: ${agentName(le.agent)} in “${le.title || 'Untitled session'}”, turn ${n(le.cursor + 1)}.` : '';
     const warn = o.none === 'not_in_edits' || o.none === 'cut';
     const storage = o.none === 'session_gone' ? '<div class="row"><button class="btn sm" type="button" data-action="go" data-view="storage">How long sessions are kept…</button></div>' : '';
 
@@ -755,8 +786,14 @@ function howNone(doc, o) {
     if (o.none === 'not_asked') return 'Only the newest 300 commits of a file are looked up in the index.';
 
     const seen = o.none === 'no_session' && seenInCommit(doc, o.commit);
+    const last = o.last?.edit ? doc.edits[o.last.edit] : null;
+    const found = o.none === 'no_session'
+        ? (o.snapshots === 'cleared' ? 'What the snapshots saw in that time was cleared on the Storage page.' : seen ? 'None of them holds these lines.' : 'There are none.')
+        : o.none === 'cut' && (last?.basis === 'snapshot' || last?.by === 'person')
+            ? 'The snapshots saw the file change in one of those stretches, and kept the change only in part: these lines are past it, so it is not said whose they are.'
+            : 'Their edits were laid over the file, and none holds these lines as they are.';
 
-    return `KeepPlain looked for the sessions behind commit ${c.short}: those it names, the one that made it, those whose agent edited the file after the commit before it (within 7 days), and the stretches in that time in which the git snapshots saw the file change. ${o.none === 'no_session' ? (seen ? 'None of them holds these lines.' : 'There are none.') : 'Their edits were laid over the file, and none holds these lines as they are.'}`;
+    return `KeepPlain looked for the sessions behind commit ${c.short}: those it names, the one that made it, those whose agent edited the file after the commit before it (within 7 days), and the stretches in that time in which the git snapshots saw the file change. ${found}`;
 }
 
 /** The panel for a range of lines of several edits: one card each, to pick. */
@@ -850,7 +887,7 @@ function whyHand(doc, picked, sel) {
         ${ask}
         ${open}
         ${commitHtml(doc, sha)}
-        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p>${h.found_by === 'snapshots_before' && !unc ? `<p>${esc(FOUND.snapshots_before(doc.commits[sha]?.short ?? ''))}</p>` : ''}</details>`;
+        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p>${foundHtml(doc, h, sha)}</details>`;
 }
 
 /** Who a change the snapshots saw is, in a word: "You, by hand", "By hand, or another session", "Codex or another session". */

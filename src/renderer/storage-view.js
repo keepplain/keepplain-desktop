@@ -106,10 +106,26 @@ export function partCount(name, part) {
     if (name === 'index') return sessions(part.sessions);
     if (name === 'memory') return plural(Number(part.records ?? 0), 'record');
     if (name === 'other') return files((part.items ?? []).reduce((sum, i) => sum + Number(i.files ?? 0), 0));
-    if (name === 'worktree') return Number(part.intervals) ? `${stretches(part.intervals)} of ${sessions(part.sessions)}` : 'Empty';
+    if (name === 'worktree') {
+        // cleared: the sessions whose part the person cleared (kept as having had snapshots).
+        const cleared = Number(part.cleared ?? 0);
+        if (Number(part.intervals)) return `${stretches(part.intervals)} of ${sessions(part.sessions)}${cleared ? `, cleared for ${sessions(cleared)}` : ''}`;
+        return cleared ? `Cleared for ${sessions(cleared)}` : 'Empty';
+    }
     if (!Number(part.files)) return 'Empty';
 
     return `${files(part.files)} of ${sessions(part.sessions)}`;
+}
+
+/**
+ * What the worktree part says once cleared (storage.usage parts.worktree.cleared): for how many sessions, and that the
+ * fresh ones come back. null when nothing of it was cleared.
+ */
+export function worktreeCleared(part) {
+    const cleared = Number(part?.cleared ?? 0);
+    if (!cleared) return null;
+
+    return `What the snapshots saw was cleared for ${sessions(cleared)}. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.`;
 }
 
 /** The sessions of the index its agents still keep (those a clear or a rebuild reads back). */
@@ -182,8 +198,8 @@ export function clearConfirm(name, usage, { run = null } = {}) {
         return {
             message: 'Clear what the snapshots saw change?',
             detail: [
-                `${back} That is ${stretches(part.intervals)} of ${sessions(part.sessions)}.`,
-                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame no longer says of their lines that an agent’s command, a change between turns or your own hand made them. That does not come back.',
+                `Most of its ${size(part.bytes)} goes back to the disk: ${stretches(part.intervals)} of ${sessions(part.sessions)}. A small file stays, with which sessions had snapshots.`,
+                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line. That does not come back.',
                 'For sessions of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.',
                 `${UNTOUCHED} The index stays, without what it learned from the snapshots.`,
             ].join('\n\n'),

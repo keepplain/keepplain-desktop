@@ -1,4 +1,4 @@
-// Blame opened from an editor: the address keepplain://blame?file=<whole path, percent-encoded>&line=<n>[&to=<n>]
+// Blame opened from an editor: the address keepplain://blame?file=<whole path, percent-encoded>[&line=<n>[&to=<n>]]
 // (src/main/link.mjs), as the plugin's `keepplain blame --open file:line` hands it to the system. What is checked is what
 // the requirement says: the address is read strictly (only blame, only file, line and to, each once; the path whole,
 // the lines numbers) and its path given as it was meant (spaces, letters past ASCII, the drive's colon, a plus, E: and F:
@@ -29,6 +29,13 @@ test('an address of Blame: the path as it was meant, the line, the range', () =>
     // The parameters in any order; "keepplain://blame/?…" too; the scheme in any case.
     assert.deepEqual(parseLink(`keepplain://blame/?line=7&file=${encodeURIComponent('/home/me/x y.py')}`, 'linux'), { file: '/home/me/x y.py', line: 7, to: 7 });
     assert.deepEqual(parseLink(`KEEPPLAIN://blame?file=${encodeURIComponent('/Users/me/ü.swift')}&line=1`, 'darwin'), { file: '/Users/me/ü.swift', line: 1, to: 1 });
+    // No line (`keepplain blame --open <file>`, an editor's empty macros): the file alone. A range with no start is not.
+    assert.deepEqual(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}`, 'win32'), { file, line: null, to: null });
+    assert.equal(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}&to=5`, 'win32'), null);
+    assert.equal(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}&line=`, 'win32'), null);
+    // The screen: with no line, Blame on the file with nothing picked and no panel; with one, its lines.
+    const app = readFileSync(join(HERE, '..', 'src', 'renderer', 'app.js'), 'utf8');
+    assert.match(app, /openBlame\(link\.file, link\.line \? \{ goto: \{ from: link\.line, to: link\.to \?\? link\.line \} \} : \{\}\)/);
 });
 
 test('anything else is not an address of the app: nothing is opened from it', () => {
@@ -42,7 +49,7 @@ test('anything else is not an address of the app: nothing is opened from it', ()
         `${ok}&run=calc`, `${ok}&line=4`, `${ok}&file=C%3A%5Cy.js`, `${ok}&to`, 'keepplain://blame?file&line=3',
         // the line not a number, none, zero, negative, a fraction, too big; a range backwards
         address('C:\\x\\a.js', 'abc'), address('C:\\x\\a.js', '0'), address('C:\\x\\a.js', '-1'), address('C:\\x\\a.js', '1.5'), address('C:\\x\\a.js', '12a'),
-        address('C:\\x\\a.js', '99999999'), address('C:\\x\\a.js', 'abc', 5), address('C:\\x\\a.js', '0', 5),`keepplain://blame?file=${encodeURIComponent('C:\\x\\a.js')}`, address('C:\\x\\a.js', 9, 3), address('C:\\x\\a.js', 3, 'x'),
+        address('C:\\x\\a.js', '99999999'), address('C:\\x\\a.js', 'abc', 5), address('C:\\x\\a.js', '0', 5), `keepplain://blame?file=${encodeURIComponent('C:\\x\\a.js')}&to=5`, address('C:\\x\\a.js', 9, 3), address('C:\\x\\a.js', 3, 'x'),
         // the path not whole, a share, a control character, broken percent-encoding, too long
         address('a.js', 1), address('..\\..\\a.js', 1), address('\\\\server\\share\\a.js', 1), address('C:a.js', 1), address('C:\\x\\a\u0000.js', 1), address('C:\\x\\a\n.js', 1),
         'keepplain://blame?file=C%3A%5C%E0%A4&line=1', `keepplain://blame?file=C:\\${'a'.repeat(1001)}&line=1`, `keepplain://blame?file=C:\\a.js&line=1&to=2${'&'.repeat(5000)}`,
@@ -89,7 +96,6 @@ test('one app: a second start hands over its command line and quits; the window 
     assert.match(main, /broadcast\('ct:link', link\);/);
     const app = readFileSync(join(HERE, '..', 'src', 'renderer', 'app.js'), 'utf8');
     assert.match(app, /startLocal\(\);\s*takeLinks\(\);\s*return;/);
-    assert.match(app, /openBlame\(link\.file, \{ goto: \{ from: link\.line, to: link\.to \?\? link\.line \} \}\)/);
 });
 
 test('the app registers as the handler of keepplain:// only when installed, never a copy run while developing', () => {

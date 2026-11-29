@@ -317,6 +317,67 @@ test('a commit that names no session: its lines found by the git snapshots in it
     assert.match(text(whyHtml(d, { from: 4, to: 4 })), /There are none\./);
 });
 
+/** Step 6: what the snapshots saw cleared on the Storage page (lines 1–3: not in the edits, not committed, a commit with
+ *  no session); a commit no session made whose stretch the snapshots kept only in part (4); a change by a command whose
+ *  session its commit names (5, found_by agent_session). */
+function step6() {
+    const C = 'c'.repeat(40);
+    const E = 'e'.repeat(40);
+    const lines = [1, 2, 3, 4, 5].map((n) => ({ n, commit: n === 2 ? UNCOMMITTED : n === 5 ? E : C, text: `z${n}` }));
+    const file = fileDoc({ file: 'src/a.js', root: 'F:/app', lines, commits: { [C]: { short: '7f20fae', subject: 'feat: the Session screen', author: 'shevt', author_time: '2026-11-28T10:00:00Z' }, [E]: { short: 'eeeeeee', subject: 'Cookies', author: 'shevt', author_time: '2026-11-23T13:00:00Z', agent_sessions: ['b58250a0'] }, [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' } } });
+    const between = { from: '2026-11-27T19:51:00Z', to: '2026-11-27T20:06:00Z' };
+    const edits = {
+        cutStretch: { key: 'cutStretch', session: '7f2840bb', agent: 'claude-code', title: 'L3: the Session screen', cursor: 109, path: 'src/a.js', op: 'update', at: '2026-11-27T20:06:00Z', basis: 'snapshot', by: 'agent', between, found_by: 'snapshots_before', truncated: true, subagents: [], command: null,
+            request: null, then: null, prompts: 4, said: null, additions: 674, deletions: 0, lines: 0, hunks: [] },
+        py: { key: 'py', session: 'b58250a0', agent: 'claude-code', title: 'Cookie banner', cursor: 43, path: 'src/a.js', op: 'update', at: '2026-11-23T12:34:00Z', basis: 'snapshot', by: 'agent', between: { from: '2026-11-23T12:32:00Z', to: '2026-11-23T12:34:00Z' }, found_by: 'agent_session', subagents: [],
+            command: { cursor: 16, text: 'Bash {…', command: "cd /f/dev/coders.talk; python - <<'EOF'\np='src/a.js'\nopen(p,'w').write(s)\nEOF", writes: 'writes' },
+            request: { cursor: 4, text: 'The cookie banner is missing on plain pages', from: 'person', prompt: 1 }, then: null, prompts: 3, said: null, additions: 1, deletions: 0, lines: 1,
+            hunks: [{ header: '@@ -4,0 +5,1 @@', old_start: 4, new_start: 5, at: 5, lines: ['+z5'], places: [5] }] },
+    };
+    const lineEdits = [
+        { n: 1, edit: null, none: 'not_in_edits', snapshots: 'cleared' },
+        { n: 2, edit: null, none: 'uncommitted', snapshots: 'cleared' },
+        { n: 3, edit: null, none: 'no_session', snapshots: 'cleared' },
+        { n: 4, edit: null, none: 'cut', last: { edit: 'cutStretch' } },
+        { n: 5, edit: 'py', match: 'text', hunk: 0 },
+    ];
+    return withEdits(file, { lines: lineEdits, edits, kept_since: '2026-10-01T00:00:00Z' });
+}
+
+test('what the snapshots saw, cleared on the Storage page, is said so: not “no snapshots”, not “they saw nothing”; a stretch kept in part is put to nobody; how a change’s session was found is said whatever found it', () => {
+    const d = step6();
+    const groups = groupsOf(d);
+    const label = (i) => labelOf(d, groups[i]);
+    // Lines whose sessions' snapshots were cleared: a run of their own, said so in the gutter and in the panel.
+    assert.match(label(0).cls, /snaps-cleared/);
+    assert.match(text(label(0).meta), /snapshots cleared/);
+    assert.match(text(label(1).meta), /snapshots cleared/);
+    for (const n of [1, 2, 3]) {
+        const panel = text(whyHtml(d, { from: n, to: n }));
+        assert.match(panel, /cleared on the Storage page \(for sessions of the last 14 days it comes back when the index reads them again\)/, `line ${n}`);
+        assert.doesNotMatch(panel, /had no git snapshots|this line is not in them|committed by hand/, `line ${n}`);
+    }
+    assert.match(text(whyHtml(d, { from: 3, to: 3 })), /What the snapshots saw in that time was cleared on the Storage page\./);
+    // Side by side in one commit, "cleared" and "no snapshots" are not one run: each is said as what it is.
+    const pair = withEdits(fileDoc({ file: 'src/b.js', root: 'F:/app', lines: [{ n: 1, commit: A, text: 'a' }, { n: 2, commit: A, text: 'b' }], commits: { [A]: { short: 'aaaaaaa', author: 'Olga' } } }),
+        { lines: [{ n: 1, edit: null, none: 'not_in_edits', snapshots: 'cleared' }, { n: 2, edit: null, none: 'not_in_edits', snapshots: false }], edits: {} });
+    assert.deepEqual(groupsOf(pair).map((g) => `${g.from}-${g.to}`), ['1-1', '2-2']);
+    // Nor with a line an older program said nothing of (no snapshots field).
+    const older = withEdits(fileDoc({ file: 'src/b.js', root: 'F:/app', lines: [{ n: 1, commit: A, text: 'a' }, { n: 2, commit: A, text: 'b' }], commits: { [A]: { short: 'aaaaaaa', author: 'Olga' } } }),
+        { lines: [{ n: 1, edit: null, none: 'not_in_edits', snapshots: 'cleared' }, { n: 2, edit: null, none: 'not_in_edits' }], edits: {} });
+    assert.deepEqual(groupsOf(older).map((g) => `${g.from}-${g.to}`), ['1-1', '2-2']);
+    // A commit no session made, its file changed in a stretch kept only in part: when, and who was at work; put to nobody.
+    const cut = whyHtml(d, { from: 4, to: 4 });
+    assert.match(text(cut), /the git snapshots saw the file change between .* while “L3: the Session screen” \(Claude Code\) was at work, but kept that change only in part .* whose it is cannot be told\./i);
+    assert.doesNotMatch(text(cut), /The last agent edit here/);
+    assert.match(text(cut), /Open the session at that stretch/);
+    assert.match(text(label(3).meta), /the change seen is cut/);
+    // A change by a command, its session named by the commit: how it was found, said (found_by agent_session).
+    const py = text(whyHtml(d, { from: 5, to: 5 }));
+    assert.match(py, /A command of the agent’s, turn 17, writes the file by its text/);
+    assert.match(py, /How KeepPlain knows.*Commit eeeeeee names this session in its Agent-Session line\./s);
+});
+
 test('a range over several edits lists each, to pick one', () => {
     const html = whyHtml(doc(), { from: 3, to: 11 });
     assert.match(text(html), /Lines 3–11 · 3 edits/);
