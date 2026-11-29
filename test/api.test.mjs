@@ -149,8 +149,8 @@ test('Blame asks keepplain serve in two steps, not the command line; a projectâ€
         git: async (args, options) => (gits.push([args, options.cwd]), { ok: true, stdout: 'src/a.ts\0docs/b.md\0' }),
     });
     assert.equal(api.blame, undefined, 'the old way (keepplain blame) is gone');
-    for (const method of ['blame.file', 'blame.edits', 'changes.recent', 'sessions.files']) assert.equal((await api.serve({ method, params: {} })).ok, true, method);
-    assert.deepEqual(asked.map((a) => a[0]), ['blame.file', 'blame.edits', 'changes.recent', 'sessions.files']);
+    for (const method of ['blame.file', 'blame.edits', 'blame.history', 'changes.recent', 'sessions.files']) assert.equal((await api.serve({ method, params: {} })).ok, true, method);
+    assert.deepEqual(asked.map((a) => a[0]), ['blame.file', 'blame.edits', 'blame.history', 'changes.recent', 'sessions.files']);
 
     const r = await api.projectFiles({ root: 'F:\\work\\shop' });
     assert.deepEqual(r.result, { files: ['src/a.ts', 'docs/b.md'], more: 0 });

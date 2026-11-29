@@ -3,7 +3,8 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -376,6 +377,134 @@ test('what the snapshots saw, cleared on the Storage page, is said so: not “no
     const py = text(whyHtml(d, { from: 5, to: 5 }));
     assert.match(py, /A command of the agent’s, turn 17, writes the file by its text/);
     assert.match(py, /How KeepPlain knows.*Commit eeeeeee names this session in its Agent-Session line\./s);
+});
+
+/** blame.history's answer for lines 5–6 (the program's Version): the change not committed yet, two edits of one
+ *  commit (steps), a commit that only removed lines, one under the file's old name and with no session, one whose
+ *  content is not kept, one whose edit's diff is cut, one changed between turns. */
+function history() {
+    const commit = (sha, over = {}) => ({ sha: sha.repeat(40), short: sha.repeat(7), subject: `Commit ${sha}`, author: 'Olga', author_time: '2026-11-20T10:00:00Z', committed_at: '2026-11-20T10:00:00Z', path: 'src/pay.ts', agent_sessions: [], ...over });
+    const edit = (key, over = {}) => ({ key, session: 's1', agent: 'claude-code', title: 'Idempotent retries', cursor: 13, path: 'src/pay.ts', op: 'update', at: '2026-11-19T10:00:00Z', own: true, found_by: 'commit',
+        request: { cursor: 4, text: 'Payments go through twice: make the retry idempotent', from: 'person', prompt: 3 }, then: null, prompts: 6, said: null, additions: 1, deletions: 1, lines: 1,
+        hunks: [{ header: '@@ -5,1 +5,1 @@', old_start: 5, new_start: 5, at: 5, lines: ['-a', '+b'], places: [null, 5] }], ...over });
+    const between = { from: '2026-11-18T09:00:00Z', to: '2026-11-18T09:20:00Z' };
+    return {
+        head: { from: 5, to: 6 }, indexing: null, next: 'more-key', loading: false,
+        versions: [
+            { key: 'u', kind: 'uncommitted', commit: null, diff: { hunks: [{ header: null, old_start: 5, old_count: 1, new_start: 5, new_count: 1, lines: ['-    return null;', '+    return key;'] }] },
+                lines: [{ n: 5, edit: 'e0', match: 'text', hunk: 0, text: '    return key;' }], edits: { e0: edit('e0', { cursor: 40, found_by: 'after_last_commit' }) } },
+            { key: 's2', kind: 'step', step: { n: 2, of: 2 }, edit: 'e2', commit: commit('a', { diff: { hunks: [{ header: null, lines: ['-old', '+x', '+y'] }] } }),
+                diff: { hunks: [{ header: '@@ -6,1 +6,1 @@', old_start: 6, new_start: 6, lines: ['-y0', '+y'] }] }, lines: [{ n: 6, edit: 'e2', match: 'text', hunk: 0, text: 'y' }], edits: { e2: edit('e2', { cursor: 20 }) } },
+            { key: 's1', kind: 'step', step: { n: 1, of: 2 }, edit: 'e1', commit: commit('a', { diff: { hunks: [{ header: null, old_start: 5, old_count: 1, new_start: 5, new_count: 2, lines: ['-old', '+x', '+y'] }] } }),
+                diff: { hunks: [{ header: '@@ -5,1 +5,2 @@', old_start: 5, new_start: 5, lines: ['-old', '+x', '+y'] }] }, lines: [], edits: { e1: edit('e1', { cursor: 10 }) } },
+            { key: 'b', kind: 'commit', commit: commit('b'), diff: { hunks: [{ header: null, old_start: 7, old_count: 1, new_start: 6, new_count: 0, lines: ['-gone();'] }] }, lines: [], edits: {} },
+            { key: 'c', kind: 'commit', commit: commit('c', { path: 'src/old/pay.ts', from_path: 'src/older/pay.ts', author_time: '2025-01-01T10:00:00Z' }), diff: { hunks: [{ header: null, old_start: 0, old_count: 0, new_start: 5, new_count: 1, lines: ['+old'] }] },
+                lines: [{ n: 5, edit: null, none: 'no_session', text: 'old' }], edits: {} },
+            { key: 'd', kind: 'commit', commit: commit('d'), diff: null, why: 'withheld', lines: [{ n: 5, edit: null, none: 'withheld', text: 'k' }], edits: {} },
+            { key: 'f', kind: 'commit', commit: commit('f'), diff: { hunks: [{ header: '@@ -0,0 +1,400 @@', old_start: 0, new_start: 1, lines: Array.from({ length: 200 }, (_, i) => `+l${i}`) }], truncated: true },
+                lines: [{ n: 5, edit: 'e3', match: 'past_cut', hunk: 0, text: 'l4' }], edits: { e3: edit('e3', { cursor: 3, truncated: true }) } },
+            { key: 'g', kind: 'commit', commit: commit('9'), diff: { hunks: [{ header: null, old_start: 4, old_count: 0, new_start: 5, new_count: 1, lines: ['+z'] }] },
+                lines: [{ n: 5, edit: null, none: 'between_turns', hand: 'h', match: 'text', hunk: 0, text: 'z' }],
+                edits: { h: { key: 'h', session: 's2', agent: 'codex', title: 'Format', cursor: 50, path: 'src/pay.ts', op: 'update', at: '2026-11-18T09:20:00Z', by: 'person', between, found_by: 'snapshots_before', others: [{ id: 'o1', agent: 'claude-code', title: 'Sync', names: 'path' }], request: null, then: null, prompts: 2, said: null, additions: 1, deletions: 0, lines: 1, hunks: [] } } },
+        ],
+    };
+}
+
+test('Earlier versions: newest first, the change not committed yet first, a commit’s edits as steps under it in the order of their turns, git’s own change a click away', () => {
+    const h = history();
+    const groups = versionGroups(h.versions);
+    assert.deepEqual(groups.map((g) => g.steps ? `${g.key}[${g.steps.map((s) => s.key).join(',')}]` : g.key), ['u', `c:${'a'.repeat(40)}[s1,s2]`, 'b', 'c', 'd', 'f', 'g']);
+    const html = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { keptSince: '2024-01-01T00:00:00Z' });
+    const t = text(html);
+    // The change not committed yet first, said so, its removed line shown.
+    assert.ok(t.indexOf('Not committed yet') < t.indexOf('2 changes of this place before one commit'));
+    assert.match(html, /<ol class="vers"><li class="v uncommitted" data-v="u" tabindex="-1"><div class="v-head"><span class="badge warn">Not committed yet<\/span>/);
+    // Said once (no commit line under it), its change named by the file as it is now.
+    assert.doesNotMatch(html, /<li class="v uncommitted"[^]*?Git has no commit for these lines yet[^]*?<li class="v-commit">/);
+    assert.match(versionsHtml('F:\\shop\\src\\pay.ts', h, { from: 5, to: 6 }), /<li class="v uncommitted"[^]*?<span class="p" title="pay\.ts">pay\.ts<\/span>/);
+    assert.match(html, /<span class="d"><i>5<\/i><em>−<\/em>    return null;<\/span>/);
+    // Two edits before one commit: one line for the commit, each edit its own change, in the order of their turns.
+    assert.match(t, /2 changes of this place before one commit, in the order of the session’s turns\s*aaaaaaa Commit a/);
+    assert.ok(t.indexOf('Change 1 of 2') < t.indexOf('Change 2 of 2'));
+    assert.match(t, /Change 1 of 2\s*before commit aaaaaaa.*turn 11.*Change 2 of 2\s*before commit aaaaaaa.*turn 21/s);
+    // The program gives a commit's edits newest first; here they read 1 then 2. The first one's lines were written over
+    // by the second before the commit: said, its edit still named, never "only removed".
+    assert.match(t, /Change 1 of 2\s*before commit aaaaaaa.*A later change before the commit wrote over what it wrote here\..*turn 11/s);
+    assert.doesNotMatch(t, /Change 1 of 2.{0,400}It only removed lines here/s);
+    // git's own change of the commit: there, folded (not shown by default).
+    assert.match(html, /<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="cd:a{40}" aria-expanded="false">The commit’s own change here<\/button><\/div>/);
+    const opened = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { all: new Set([`cd:${'a'.repeat(40)}`]) });
+    assert.match(opened, /aria-expanded="true">Hide the commit’s own change here<\/button><div class="chg">.*<span class="d"><i>5<\/i><em>−<\/em>old<\/span>/s);
+    // The way to the session's turn of an edit, naming the version (its own edits).
+    assert.match(html, /data-action="bl-open-session" data-key="e1" data-v="s1">Open the session at this turn/);
+    // More: the next page is a click (or the end of the list in view) away.
+    assert.match(html, /data-action="bl-hist-more"[^>]*>Older versions/);
+});
+
+test('Earlier versions say who and why in the words of the Why tab, and what is not known as such', () => {
+    const h = history();
+    const t = text(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { keptSince: '2024-01-01T00:00:00Z' }));
+    // The request and its prompt, as Why says it.
+    assert.match(t, /You asked · prompt 3 of 6/);
+    // Between turns: the same note as Why's, the session at work named.
+    assert.match(t, /Changed between turns\. The git snapshots saw this line change between .*by hand, or by this session:\s*Sync · Claude Code · its turns name this file/s);
+    // No session: Why's sentence.
+    assert.match(t, /No agent session\. No agent session is behind commit ccccccc in the time the index holds: committed by hand, or by a session this computer never had\./);
+    // Only removed lines: their diff, said so.
+    assert.match(t, /bbbbbbb Commit b.*It only removed lines here: what it took out is in its change\./s);
+    // The file's name then, and the rename.
+    assert.match(t, /The file was called src\/old\/pay\.ts then\./);
+    assert.match(t, /This commit renamed it from src\/older\/pay\.ts\./);
+    // Content not kept; a diff kept in part, the lines past it not checked.
+    assert.match(t, /ddddddd Commit d.*The file may hold secrets: KeepPlain keeps no content of its edits\./s);
+    assert.match(t, /The diff is cut at 300 lines or 20,000 characters: lines past it are not checked\./);
+    assert.match(t, /The lines are past the part of the diff kept: likely this edit’s, not checked\./);
+    // Not a second set of words: a line no session wrote is said here exactly as the Why tab says it of a line now.
+    const now = withEdits(fileDoc({ file: 'src/pay.ts', root: 'F:/shop', lines: [{ n: 1, commit: 'c'.repeat(40), text: 'old' }], commits: { ['c'.repeat(40)]: { short: 'ccccccc', author: 'Olga' } } }), { lines: [{ n: 1, edit: null, none: 'no_session' }], edits: {} });
+    const said = text(whyHtml(now, { from: 1, to: 1 })).match(/No agent session is behind commit ccccccc[^.]*\./)[0];
+    assert.ok(t.includes(said));
+});
+
+test('Earlier versions: a long change is cut in the page with a way to the rest; new lines, an index being built, the end, all said', () => {
+    const h = history();
+    const html = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 });
+    // The 200 lines of a file written whole: HUNK_SHOWN of them in the page, the rest a click away.
+    const shown = (s) => (s.match(/<pre class="diff">[\s\S]*?<\/pre>/g) ?? []).find((p) => p.includes('l0'))?.match(/<span class="a"/g)?.length;
+    assert.equal(shown(html), HUNK_SHOWN);
+    assert.ok(HUNK_SHOWN <= 30, 'a page of versions stays a few hundred nodes');
+    assert.ok(html.includes(`data-action="bl-hunk-all" data-id="v:f:0">Show the other ${200 - HUNK_SHOWN} lines`));
+    // Lazy: each version's body left out of the list for the screen to put in near the view, and it is the same body.
+    const lazy = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { lazy: true });
+    assert.equal((lazy.match(/<div class="v-body" data-v="[^"]+"><\/div>/g) ?? []).length, h.versions.length);
+    assert.doesNotMatch(lazy, /<pre class="diff">/);
+    assert.ok(html.includes(`<div class="v-body">${versionBodyHtml('F:/shop/src/pay.ts', h.versions[0])}</div>`));
+    assert.equal(shown(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { all: new Set(['v:f:0']) })), 200);
+    // Lines all new, not committed: no past in git. An index being built. The only version, and no more.
+    assert.match(text(versionsHtml('F:/shop/src/pay.ts', { ...h, head: null, versions: h.versions.slice(0, 1), next: null }, { from: 5, to: 6 })), /These lines are all new, not committed yet: git has nothing older for them\./);
+    assert.match(text(versionsHtml('F:/shop/src/pay.ts', { ...h, indexing: { status: 'running' } }, { from: 5, to: 6 })), /Your sessions are being indexed: a version may not name its session yet/);
+    assert.match(text(versionsHtml('F:/shop/src/pay.ts', { ...h, versions: h.versions.slice(4, 5), next: null }, { from: 5, to: 6 })), /No earlier versions: git has nothing older for these lines than this commit\./);
+    assert.match(text(versionsHtml('F:/shop/src/pay.ts', { versions: [], loading: true, next: null }, { from: 5, to: 6 })), /Reading the lines’ past from git/);
+});
+
+test('a version’s change is numbered as the file was then: from the program’s numbers, else from the hunk’s header, else none', () => {
+    assert.deepEqual([versionHunk({ header: '@@ -175,13 +175,52 @@', lines: [] })].map((h) => [h.old_start, h.new_start]), [[175, 175]]);
+    assert.deepEqual([versionHunk({ header: null, old_start: 7, old_count: 1, new_start: 6, new_count: 0, lines: [] })].map((h) => [h.header, h.old_start, h.new_start]), [['@@ -7,1 +6,0 @@', 7, 6]]);
+    assert.deepEqual([versionHunk({ header: 'Write (whole file)', lines: [] })].map((h) => [h.old_start, h.new_start]), [[null, null]]);
+    const html = versionsHtml('F:/shop/src/pay.ts', { versions: [{ key: 'x', kind: 'step', step: { n: 1, of: 1 }, edit: null, commit: { sha: 'a'.repeat(40), short: 'aaaaaaa', path: 'src/pay.ts' }, diff: { hunks: [{ header: '@@ -175,1 +175,2 @@', lines: [' a', '+b'] }] }, lines: [], edits: {} }], next: null, head: { from: 1, to: 1 } }, { from: 1, to: 1 });
+    assert.doesNotMatch(html, /NaN/);
+    assert.match(html, /<span class="x"><i>175<\/i><em><\/em>a<\/span><span class="a"><i>176<\/i>/);
+});
+
+test('the screen: the ticket kept for Earlier versions, a ticket too old made again unseen, a page at a time, H and [ ] on the keys', () => {
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    // The ticket is no longer taken once: blame.edits does not drop it.
+    assert.doesNotMatch(screen, /doc\.ticket = null/);
+    // -32002: blame.file asked again and the page asked once more, no error shown for it.
+    assert.match(screen, /if \(!r\.ok && r\.code === -32002 && b\.hist === h && \(await renewTicket\(\)\)\) r = await ask\(\);/);
+    assert.match(screen, /if \(r\.code === -32002\) return;/);
+    assert.match(screen, /serve\('blame\.history', \{ ticket: b\.doc\.ticket, from: b\.sel\.from, to: b\.sel\.to, limit: HISTORY_PAGE, \.\.\.\(more \? \{ before: h\.next \} : \{\}\) \}\)/);
+    assert.match(screen, /\(k === 'h' \|\| k === 'H'\) && b\.sel/);
+    assert.match(screen, /\(k === '\[' \|\| k === '\]'\) && b\.sel && b\.tab === 'history'/);
 });
 
 test('a range over several edits lists each, to pick one', () => {

@@ -623,6 +623,109 @@
     border-radius: 2px;
     background: var(--accent);
 }
+/* Why and Earlier versions: tabs the person picks (buttons); the one not shown in the muted colour. */
+.bl-page .tabs button.tab {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    font-family: inherit;
+    gap: 6px;
+    white-space: nowrap;
+}
+.bl-page .tabs button.tab:not(.on) {
+    color: var(--muted);
+    font-weight: 500;
+}
+.bl-page .tabs button.tab:hover {
+    color: var(--fg);
+}
+.bl-page .tabs button.tab:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: var(--r-sm);
+}
+.bl-page .tabs .count {
+    font: 500 11px/1 var(--mono);
+    color: var(--muted);
+    background: var(--sunken);
+    border-radius: var(--r-pill);
+    padding: 3px 6px;
+}
+
+/* Earlier versions: a timeline, the newest first; a commit's steps in a list of their own under its line. */
+.bl-page .vers,
+.bl-page .v-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 14px;
+}
+.bl-page .vers > li {
+    position: relative;
+    padding: 0 0 0 16px;
+    border-left: 2px solid var(--line);
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.bl-page .vers > li.uncommitted {
+    border-left-color: var(--warn-line);
+}
+.bl-page .v-steps {
+    gap: 10px;
+    margin-top: 2px;
+}
+.bl-page .v-steps > li {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.bl-page li.v {
+    outline: none;
+}
+.bl-page li.v.focus {
+    box-shadow: -3px 0 0 var(--accent);
+}
+.bl-page .v-steps > li.v.focus {
+    box-shadow: 0 0 0 2px var(--accent-line);
+}
+.bl-page .v-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.bl-page .v-path,
+.bl-page .v-only {
+    margin: 0;
+}
+.bl-page .v-of {
+    margin: 4px 0 -2px;
+}
+.bl-page .vers .diff {
+    max-height: 260px;
+}
+.bl-page .v-commit-diff summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+.bl-page .v-commit-diff[open] summary {
+    margin-bottom: 8px;
+}
+.bl-page .v-more {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0;
+}
+.bl-page .v-keys {
+    margin-top: 0;
+}
 .bl-page .why-body {
     flex: 1;
     min-height: 0;

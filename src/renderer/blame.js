@@ -419,7 +419,7 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
 }
 
 /** The keys of the screen, as small key caps. */
-export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between edits</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">Esc</span> close</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
+export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between edits</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
 
 /** The map of the whole file: each run of lines as its colour, at its place: [{top, height, cls}] in % of the file. */
 export function mapOf(doc, groups, mode = 'sessions') {
@@ -851,12 +851,32 @@ function whyHand(doc, picked, sel) {
     const sha = picked[0].line.commit;
     const unc = sha === UNCOMMITTED;
     const mine = o.none === 'by_hand';
-    const during = o.none === 'during_turns';
-    const span = h.between ? `between ${when(h.between.from)} and ${when(h.between.to)}` : '';
     const numbers = new Set(picked.map((p) => p.line.n));
     const hunks = h.hunks.filter((x) => x.lines);
     const marks = hunks.reduce((s, x) => s + hunkMarks(x, numbers).size, 0);
-    const these = picked.length === 1 ? 'this line' : 'these lines';
+    const { note, ask, open, how, span } = handParts(doc, o, picked.length);
+
+    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
+        <div class="who-line">${mine ? youMark('lg') : '<span class="am person lg" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
+        <div class="note-box warn">${note}</div>
+        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now${marks ? '; marked where the change holds them.' : '; the change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
+        ${ask}
+        ${open}
+        ${commitHtml(doc, sha)}
+        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p>${foundHtml(doc, h, sha)}</details>`;
+}
+
+/**
+ * The pieces of the panel for a change the snapshots saw (by_hand, between_turns, during_turns): its note (who could
+ * have done it, the sessions at work), the request before or after it, the way to it, how it is known. count: how many
+ * lines it is said of. attrs: more attributes of the way to it (a version of Earlier versions names its own).
+ */
+function handParts(doc, o, count, attrs = '') {
+    const h = doc.edits[o.hand];
+    const mine = o.none === 'by_hand';
+    const during = o.none === 'during_turns';
+    const span = h.between ? `between ${when(h.between.from)} and ${when(h.between.to)}` : '';
+    const these = count === 1 ? 'this line' : 'these lines';
     const others = h.others ?? [];
     const list = othersHtml(others);
     const title = `“${esc(h.title || 'Untitled session')}”`;
@@ -872,22 +892,15 @@ function whyHand(doc, picked, sel) {
             ? `<figure class="ask"><div class="cap"><span class="dot"></span>${askCap(h.request, h.prompts, { then: true })}${h.title ? ` · in “${esc(h.title)}”` : ''}</div><blockquote>${esc(h.request.text)}</blockquote></figure>`
             : '';
     const open = during
-        ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}">Open the session at that stretch <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`
-        : h.request ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}">Open the session at the prompt after it <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
+        ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}"${attrs}>Open the session at that stretch <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`
+        : h.request ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}"${attrs}>Open the session at the prompt after it <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
     const how = mine
         ? 'Between the agent’s stop and the next prompt this line changed, and no session of this computer, in any folder, was at work then. No edit or command of an agent’s wrote it as it is.'
         : during
             ? 'Between two snapshots of the session’s own turns this line changed. No edit call of its wrote it, and no command of its names the file in a way that writes it; other sessions of this computer were at work in that time, so which of them changed it is not known.'
             : 'Between the agent’s stop and the next prompt this line changed, while other sessions of this computer were at work. No edit or command of theirs shows writing it, so it was by hand or by one of them.';
 
-    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
-        <div class="who-line">${mine ? youMark('lg') : '<span class="am person lg" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
-        <div class="note-box warn">${note}</div>
-        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now${marks ? '; marked where the change holds them.' : '; the change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
-        ${ask}
-        ${open}
-        ${commitHtml(doc, sha)}
-        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p>${foundHtml(doc, h, sha)}</details>`;
+    return { note, ask, open, how, span };
 }
 
 /** Who a change the snapshots saw is, in a word: "You, by hand", "By hand, or another session", "Codex or another session". */
@@ -896,6 +909,204 @@ function handName(doc, o) {
     if (o.none === 'during_turns') return `${agentName(doc.edits[o.hand]?.agent)} or another session`;
 
     return 'By hand, or another session';
+}
+
+/* ---------- Earlier versions (blame.history) ---------- */
+
+/** Lines of a hunk drawn before "Show all": a hunk of a whole file written over would put thousands in the page. */
+export const HUNK_SHOWN = 24;
+
+/**
+ * A version of the block (blame.history's Version) as a doc of its own: its lines (as the file was then) with their
+ * LineEdits and edits, its commit, so that who wrote them is said by the same functions, in the same words, as the
+ * "Why" tab says it of the lines now. keptSince: the file's (blame.edits'), for "before KeepPlain".
+ */
+export function versionDoc(file, v, keptSince = null) {
+    const sha = v.commit?.sha ?? UNCOMMITTED;
+    const c = v.commit;
+    const commits = { [sha]: c ? { short: c.short, subject: c.subject, author: c.author, author_time: c.author_time, committed_at: c.committed_at, agent_sessions: c.agent_sessions ?? [] } : { short: '0000000', author: 'Not Committed Yet' } };
+    const doc = fileDoc({ file, lines: (v.lines ?? []).map((l) => ({ n: l.n, commit: sha, text: l.text })), commits });
+
+    return withEdits(doc, { lines: (v.lines ?? []).map(({ text, ...le }) => le), edits: v.edits ?? {}, kept_since: keptSince });
+}
+
+/** The versions of an answer (or several pages of it), the steps of one commit together: [{commit, steps: [Version]} | Version]. */
+export function versionGroups(versions) {
+    const out = [];
+    for (const v of versions) {
+        const last = out.at(-1);
+        if (v.kind === 'step' && last?.steps && last.commit.sha === v.commit?.sha) last.steps.push(v);
+        else if (v.kind === 'step') out.push({ commit: v.commit, key: `c:${v.commit?.sha}`, steps: [v] });
+        else out.push(v);
+    }
+    // The list is newest first; a commit's edits read in the order of the session's turns (the program gives them newest
+    // first too).
+    for (const g of out) if (g.steps) g.steps.sort((a, b) => a.step.n - b.step.n);
+
+    return out;
+}
+
+/**
+ * A version's hunk as hunkHtml draws it: git's with its header written as git writes it (the program gives the numbers),
+ * an edit's with its own header, its numbers read from that header when the program gives none (null where it says
+ * none: no number drawn).
+ */
+export function versionHunk(h) {
+    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(h.header ?? '');
+    const num = (v, fallback) => (Number.isInteger(v) ? v : fallback);
+
+    return {
+        ...h,
+        header: h.header ?? `@@ -${h.old_start ?? 0},${h.old_count ?? 0} +${h.new_start ?? 0},${h.new_count ?? 0} @@`,
+        old_start: num(h.old_start, m ? Number(m[1]) : null),
+        new_start: num(h.new_start, m ? Number(m[2]) : null),
+    };
+}
+
+/**
+ * A version's change of the block: its hunks, each cut at HUNK_SHOWN lines unless shown whole (all: keys of hunks
+ * shown whole, `${version}:${k}`), with what its diff cannot say (the same words as the "Why" tab).
+ */
+function versionDiffHtml(v, { all = new Set(), path = '', diff = v.diff, part = 'v' } = {}) {
+    if (!diff) return `<div class="note-box">${esc(v.why === 'withheld' ? 'The file may hold secrets: KeepPlain keeps no content of its edits.' : 'Its change is not kept.')}</div>`;
+    const hunks = diff.hunks.map((raw, k) => {
+        const h = versionHunk(raw);
+        const id = `${part}:${v.key}:${k}`;
+        if (all.has(id) || h.lines.length <= HUNK_SHOWN) return hunkHtml(h);
+        return `${hunkHtml({ ...h, lines: h.lines.slice(0, HUNK_SHOWN) })}<button class="link small v-all" type="button" data-action="bl-hunk-all" data-id="${esc(id)}">Show the other ${n(h.lines.length - HUNK_SHOWN)} lines</button>`;
+    });
+    const adds = diff.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '+').length, 0);
+    const dels = diff.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '-').length, 0);
+    const limits = diff.truncated ? '<span class="limit">The diff is cut at 300 lines or 20,000 characters: lines past it are not checked.</span>' : '';
+
+    return `<div class="chg"><div class="chg-head"><span class="p" title="${esc(path)}">${esc(path)}</span>${nums(adds, dels)}</div>${hunks.join('')}${limits ? `<div class="chg-foot">${limits}</div>` : ''}</div>`;
+}
+
+/**
+ * Who wrote a version's lines, and why: a block for each edit (or reason) behind them, put together from the pieces of
+ * the "Why" tab (the agent and its session, the request, a change the snapshots saw, by hand / between / during turns,
+ * no session, before KeepPlain), and the way to the session's turn. attrs names the version for the way to it.
+ */
+function versionWhoHtml(vd, attrs) {
+    const units = new Map();
+    vd.lines.forEach((_, i) => {
+        const o = lineOwner(vd, i);
+        const u = units.get(o.unit ?? o.key) ?? { owner: o, count: 0 };
+        u.count++;
+        units.set(o.unit ?? o.key, u);
+    });
+    const arrow = '<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+
+    return [...units.values()].map(({ owner: o, count }) => {
+        const many = units.size > 1 ? `<p class="eyebrow v-of">${n(count)} ${count === 1 ? 'line' : 'lines'}</p>` : '';
+        if (o.kind === 'edit') return `${many}${editWhoHtml(vd.edits[o.edit], o.match, attrs)}`;
+        if (o.kind === 'hand') {
+            const { note, ask, open, span } = handParts(vd, o, count, attrs);
+            return `${many}<div class="who-line">${o.none === 'by_hand' ? youMark() : '<span class="am person" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(vd, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div></div>
+                <div class="note-box warn">${note}</div>${ask}${open}`;
+        }
+        const c = vd.commits[o.commit] ?? {};
+        const mark = o.none === 'session_gone' || o.none === 'not_indexed_yet' ? goneMark() : o.commit === UNCOMMITTED ? '<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author);
+        const name = o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' || o.none === 'not_indexed_yet' ? 'An agent session' : (c.author ?? '?');
+        const warn = o.none === 'not_in_edits' || o.none === 'cut';
+        const last = o.last?.edit ? vd.edits[o.last.edit] : null;
+        const open = last ? `<button class="btn sm open-turn" type="button" data-action="bl-open-session" data-key="${esc(last.key)}"${attrs}>${last.basis === 'snapshot' || last.by === 'person' ? 'Open the session at that stretch' : `Open the agent’s edit at turn ${n(last.cursor + 1)}`} ${arrow}</button>` : '';
+        return `${many}<div class="who-line">${mark}<div class="grow"><div class="name">${esc(name)}</div><div class="stitle">${esc(NONE_WORDS[o.none]?.t ?? '')}</div></div></div>
+            <div class="note-box${warn ? ' warn' : ''}"><strong>${esc(capitalFirst(noneTitle(o)))}</strong> ${esc(capitalFirst(noneSentence(vd, o)))}</div>${open}`;
+    }).join('');
+}
+
+/** An edit behind a version: its agent and session, a change the snapshots saw, the request, the way to its turn. */
+function editWhoHtml(e, match, attrs) {
+    const arrow = '<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+    const who = e.subagent ? `Subagent · ${e.subagent.name || 'unnamed'}` : agentName(e.agent);
+    const turn = (e.subagent ? e.subagent.cursor : e.cursor) + 1;
+    const snap = e.basis === 'snapshot';
+    const label = e.subagent ? 'Open the subagent at this edit' : snap ? 'Open the session at that stretch' : 'Open the session at this turn';
+    const weak = match === 'past_cut' ? '<p class="small muted">The lines are past the part of the diff kept: likely this edit’s, not checked.</p>' : '';
+
+    return `<div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent)}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))} · turn ${n(turn)}</div></div></div>
+        ${snap ? snapshotHtml(e) : ''}${askHtml(e)}${weak}
+        <button class="btn sm open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}"${attrs}>${label} ${arrow}</button>`;
+}
+
+/** A commit's line in the list: the same as the "Why" tab's commit, with the file's name then when it was another. */
+function versionCommitHtml(vd, v, file) {
+    const sha = v.commit?.sha ?? UNCOMMITTED;
+    const now = String(file ?? '').replace(/\\/g, '/');
+    const then = v.commit?.path ?? '';
+    const named = then && !now.endsWith(then) ? `<p class="small muted v-path">The file was called <span class="mono">${esc(then)}</span> then.</p>` : '';
+    const moved = v.commit?.from_path ? `<p class="small muted v-path">This commit renamed it from <span class="mono">${esc(v.commit.from_path)}</span>.</p>` : '';
+
+    return `${commitHtml(vd, sha)}${named}${moved}`;
+}
+
+/** One version: its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
+function versionItemHtml(v, { file, keptSince, all, focus, lazy }) {
+    const vd = versionDoc(file, v, keptSince);
+    const head = v.kind === 'uncommitted'
+        ? '<div class="v-head"><span class="badge warn">Not committed yet</span><span class="small muted">The change in your working tree since the last commit</span></div>'
+        : v.kind === 'step'
+            ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">before commit ${esc(v.commit?.short ?? '')}</span></div>`
+            : '';
+    // The change not committed yet says so in its head; a step's commit is its group's line.
+    const commit = v.kind === 'step' || v.kind === 'uncommitted' ? '' : versionCommitHtml(vd, v, file);
+    // lazy: the body (its change, who wrote it) put in the page as it comes near the view (screens/blame.js).
+    const body = lazy ? `<div class="v-body" data-v="${esc(v.key)}"></div>` : `<div class="v-body">${versionBodyHtml(file, v, { keptSince, all })}</div>`;
+
+    return `<li class="v ${v.kind}${focus === v.key ? ' focus' : ''}" data-v="${esc(v.key)}" tabindex="-1">${head}${commit}${body}</li>`;
+}
+
+/** A version's body: its change of the block, what it did, who wrote its lines and why, the way to the session's turn. */
+export function versionBodyHtml(file, v, { keptSince = null, all = new Set() } = {}) {
+    const vd = versionDoc(file, v, keptSince);
+    const attrs = ` data-v="${esc(v.key)}"`;
+    // A change with no added line only removed lines; a commit's edit whose lines a later one wrote over has none left.
+    const added = v.diff?.hunks.some((h) => h.lines.some((l) => l[0] === '+'));
+    const only = v.diff && !added ? '<p class="small muted v-only">It only removed lines here: what it took out is in its change.</p>'
+        : !v.lines?.length && v.kind === 'step' ? '<p class="small muted v-only">A later change before the commit wrote over what it wrote here.</p>' : '';
+    // Who: its lines' edits (or why none); a step with no line left, its own edit.
+    const stepEdit = v.kind === 'step' && !v.lines?.length && v.edit ? v.edits?.[v.edit] : null;
+    const who = v.lines?.length ? versionWhoHtml(vd, attrs) : stepEdit ? editWhoHtml(stepEdit, 'text', attrs) : '';
+
+    // The file's name then (git's path of the commit), or as it is now for the change not committed yet.
+    const path = v.commit?.path ?? String(file ?? '').split(/[\\/]/).pop();
+
+    return `${versionDiffHtml(v, { all, path })}${only}${who}`;
+}
+
+/**
+ * The "Earlier versions" tab: the block's versions (blame.history), newest first, the steps of one commit under its
+ * line, git's own change of it a click away; what is not known said as such. hist: {versions, next, head, indexing,
+ * loading, error}; all: hunks shown whole; focus: the version the keys are on; lazy: each version's body left for the
+ * screen to put in as it comes near the view (versionBodyHtml), so a long past is not thousands of nodes at once.
+ */
+export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(), focus = null, lazy = false } = {}) {
+    const range = `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)} before now</p></div>`;
+    if (hist.error) return `${range}<div class="note-box warn">${esc(hist.error)}</div>`;
+    if (!hist.versions.length && hist.loading) return `${range}<p class="muted"><span class="spinner"></span> Reading the lines’ past from git, and the sessions behind each change…</p>`;
+    const notes = [];
+    if (hist.indexing) notes.push('<div class="note-box">Your sessions are being indexed: a version may not name its session yet. Look again once it is done.</div>');
+    if (hist.head === null) notes.push('<div class="note-box">These lines are all new, not committed yet: git has nothing older for them.</div>');
+    const items = versionGroups(hist.versions).map((g) => {
+        if (!g.steps) return versionItemHtml(g, { file, keptSince, all, focus, lazy });
+        const vd = versionDoc(file, { ...g.steps[0], lines: [], edits: {} }, keptSince);
+        // git's own change of the commit here: put in the page only when asked (not by default).
+        const id = `cd:${g.commit?.sha}`;
+        const open = all.has(id);
+        const whole = g.commit?.diff
+            ? `<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="${esc(id)}" aria-expanded="${open}">${open ? 'Hide the commit’s own change here' : 'The commit’s own change here'}</button>${open ? versionDiffHtml(g.steps[0], { all, path: g.commit.path, diff: g.commit.diff, part: 'c' }) : ''}</div>`
+            : '';
+        return `<li class="v-commit"><div class="v-head"><span class="small muted">${n(g.steps.length)} ${g.steps.length === 1 ? 'change' : 'changes'} of this place before one commit, in the order of the session’s turns</span></div>${versionCommitHtml(vd, g.steps[0], file)}${whole}
+            <ol class="v-steps">${g.steps.map((v) => versionItemHtml(v, { file, keptSince, all, focus, lazy })).join('')}</ol></li>`;
+    });
+    const end = hist.next
+        ? `<div class="v-more"><button class="btn sm" type="button" data-action="bl-hist-more" ${hist.loading ? 'disabled' : ''}>${hist.loading ? '<span class="spinner"></span> Reading older versions…' : 'Older versions'}</button></div>`
+        : hist.versions.length === 1 && hist.head !== null ? '<p class="small muted">No earlier versions: git has nothing older for these lines than this commit.</p>' : '';
+
+    return `${range}${notes.join('')}<ol class="vers">${items.join('')}</ol>${end}
+        <p class="small faint">From <span class="mono">git log -L</span> of these lines, each change looked up in this computer’s index, newest first.</p>
+        <div class="keys v-keys"><span><span class="kbd">[</span><span class="kbd">]</span> between versions</span><span><span class="kbd">H</span> Why</span><span><span class="kbd">Esc</span> close</span></div>`;
 }
 
 /**

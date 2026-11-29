@@ -142,6 +142,8 @@ export const SERVE_METHODS = {
     'blame.file': { timeoutMs: 60_000 },
     /** The ticket's second step: the agent's edit behind each line, the request before it, the sessions. */
     'blame.edits': { timeoutMs: 60_000 },
+    /** Earlier versions of a block of the ticket's lines, a page of commits at a time (git log -L; about 0.4 s). */
+    'blame.history': { timeoutMs: 60_000 },
     /** The files agents edited lately, the latest first (the file picker's first list). */
     'changes.recent': {},
     /** The files one session changed (the Session screen's "N files changed", each with Blame). */

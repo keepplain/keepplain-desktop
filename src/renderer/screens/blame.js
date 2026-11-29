@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, whyHtml, withEdits,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -39,7 +39,7 @@ const PART = 5_000;
  * screen Blame was opened from (session, search); part: {from, to} of a long file; times: ms to the code and to the
  * gutter; opened: the files opened here, kept across runs (main's settings).
  */
-state.blame = { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, mode: 'sessions', sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, goto: null, times: null, opened: [], seq: 0 };
+state.blame = { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, mode: 'sessions', sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, goto: null, times: null, opened: [], seq: 0, tab: 'why', hist: null, histAll: new Set(), histFocus: null };
 
 /** The DOM of the code and its panel, kept across renders (keepElement), and what it is built from. */
 const view = { el: null, groups: [], byLine: [], labels: new Map(), code: [], drawn: null, now: Date.now(), cols: 0 };
@@ -64,7 +64,7 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     const b = state.blame;
     const seq = ++b.seq;
     // A part of a long file keeps the file's length (said by the first answer that refused it whole).
-    Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, goto, times: null, scrollTop: 0 });
+    Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, goto, times: null, scrollTop: 0, hist: null, histAll: new Set(), histFocus: null });
     view.groups = [];
     keepElement('bl-body', null);
     view.el = null;
@@ -107,10 +107,12 @@ function pickGoto() {
 async function askEdits(seq, t0 = performance.now()) {
     const b = state.blame;
     const doc = b.doc;
-    if (!doc?.ticket || doc.lineEdits || state.view !== 'blame') return;
+    // The ticket stays (ten minutes): Earlier versions asks with it too. One ask at a time.
+    if (!doc?.ticket || doc.lineEdits || doc.asking || state.view !== 'blame') return;
     const ticket = doc.ticket;
-    doc.ticket = null;
+    doc.asking = true;
     const r = await serve('blame.edits', { ticket });
+    doc.asking = false;
     if (b.seq !== seq || b.doc !== doc) return;
     if (!r.ok) {
         // A ticket kept too long (the person was away more than ten minutes): git blame again, then this.
@@ -139,6 +141,146 @@ async function askEdits(seq, t0 = performance.now()) {
     // Opened at lines (an address): picked now if they were not yet; what the person picked meanwhile stays.
     else if (b.goto && !b.sel) pickGoto();
     else paintWhy();
+}
+
+/* ---------- Earlier versions ---------- */
+
+/** Versions asked a page at a time: the program counts commits (the steps of one never apart). */
+const HISTORY_PAGE = 10;
+
+/**
+ * The lines picked, their past (blame.history), a page at a time: the first page once the tab shows them, the next as
+ * the list's end comes into view (more). A ticket kept too long is made again by blame.file, unseen; a file that has
+ * changed meanwhile is blamed again at the same lines.
+ */
+async function loadHistory({ more = false } = {}) {
+    const b = state.blame;
+    const d = b.doc;
+    if (!d?.ticket || !b.sel) return;
+    const key = `${b.seq}:${b.sel.from}-${b.sel.to}`;
+    if (!more && b.hist?.key === key) return;
+    if (more && (b.hist?.key !== key || !b.hist.next || b.hist.loading)) return;
+    if (!more) {
+        b.hist = { key, versions: [], next: null, head: undefined, indexing: null, loading: true, error: null, t0: performance.now(), firstMs: null };
+        bodyHeights.clear();
+    }
+    const h = b.hist;
+    h.loading = true;
+    if (more) paintWhy();
+    const ask = () => serve('blame.history', { ticket: b.doc.ticket, from: b.sel.from, to: b.sel.to, limit: HISTORY_PAGE, ...(more ? { before: h.next } : {}) });
+    let r = await ask();
+    if (!r.ok && r.code === -32002 && b.hist === h && (await renewTicket())) r = await ask();
+    if (b.hist !== h) return;
+    h.loading = false;
+    if (!r.ok) {
+        if (r.code === -32002) return;
+        h.error = r.code === 'old_program' || r.code === -32601 ? 'Earlier versions need a newer KeepPlain: restart the app after it updates, or run keepplain update.' : `Could not read the lines’ past: ${friendly(r.error, r.code)}`;
+        return paintWhy();
+    }
+    h.versions.push(...r.result.versions);
+    h.next = r.result.next;
+    h.head = r.result.head;
+    h.indexing = r.result.indexing;
+    paintWhy();
+    if (h.firstMs === null) {
+        h.firstMs = Math.round(performance.now() - h.t0);
+        console.debug(`blame history ${b.sel.from}-${b.sel.to}: ${h.versions.length} versions, first page ${h.firstMs} ms`);
+    }
+}
+
+/**
+ * A new ticket for the file as it is shown (blame.file again, the same part): kept when git gives the same lines;
+ * when the file changed since, Blame shows it again, at the lines picked, with Earlier versions still open.
+ */
+async function renewTicket() {
+    const b = state.blame;
+    const d = b.doc;
+    const r = await serve('blame.file', { file: b.file, ...(b.part ? { from: b.part.from, to: b.part.to } : {}) });
+    if (!r.ok || b.doc !== d) return false;
+    const lines = r.result.lines ?? [];
+    if (lines.length === d.lines.length && lines.every((l, i) => l.text === d.lines[i].text)) {
+        d.ticket = r.result.ticket;
+        // For the developer's console and the checks, not the page.
+        console.debug(`blame ${d.file}: the ticket was too old; blame.file asked again, the same lines`);
+        return true;
+    }
+    openBlame(b.file, { back: b.back, part: b.part, goto: { ...b.sel } });
+    return false;
+}
+
+/** The version the keys are on ([ and ]): the next or the one before, in view; past the last, the next page. */
+function focusVersion(step) {
+    const b = state.blame;
+    const items = [...(view.el?.querySelectorAll('.why-body li.v') ?? [])];
+    if (!items.length) return;
+    const at = items.findIndex((li) => li.dataset.v === b.histFocus);
+    const next = Math.max(0, Math.min(items.length - 1, at < 0 ? (step > 0 ? 0 : items.length - 1) : at + step));
+    if (at === items.length - 1 && step > 0) loadHistory({ more: true });
+    b.histFocus = items[next].dataset.v;
+    for (const li of items) li.classList.toggle('focus', li === items[next]);
+    items[next].scrollIntoView({ block: 'nearest' });
+    items[next].focus({ preventScroll: true });
+}
+
+/** Why or Earlier versions, kept for the lines picked next. */
+function setTab(tab) {
+    const b = state.blame;
+    if (tab !== 'why' && tab !== 'history') return;
+    b.tab = tab;
+    b.histFocus = null;
+    paintWhy();
+    view.el?.querySelector(`.why .tabs [data-tab="${tab}"]`)?.focus({ preventScroll: true });
+}
+
+let bodyWatch = null;
+/** How tall a version's body was when it was taken out of the page, by its key: its place kept while it is out. */
+const bodyHeights = new Map();
+/**
+ * Each version's body (its change, who wrote it) put in the page as it comes within a screen or so of the view, and
+ * taken out again as it goes further (its height kept): a past of many versions stays a few hundred nodes.
+ */
+function watchBodies(why) {
+    bodyWatch?.disconnect();
+    const b = state.blame;
+    const list = why.querySelector('.why-body');
+    const fill = (el, v) => {
+        el.innerHTML = versionBodyHtml(b.file, v, { keptSince: b.doc.keptSince, all: b.histAll });
+        el.dataset.filled = '1';
+        el.style.minHeight = '';
+    };
+    const empty = (el) => {
+        bodyHeights.set(el.dataset.v, el.offsetHeight);
+        el.style.minHeight = `${el.offsetHeight}px`;
+        el.innerHTML = '';
+        delete el.dataset.filled;
+    };
+    const bodies = [...why.querySelectorAll('.v-body[data-v]')];
+    for (const el of bodies) if (bodyHeights.has(el.dataset.v)) el.style.minHeight = `${bodyHeights.get(el.dataset.v)}px`;
+    if (typeof IntersectionObserver === 'undefined') {
+        for (const el of bodies) fill(el, b.hist.versions.find((v) => v.key === el.dataset.v));
+        return;
+    }
+    bodyWatch = new IntersectionObserver((seen) => {
+        for (const s of seen) {
+            const v = b.hist?.versions.find((x) => x.key === s.target.dataset.v);
+            if (!v) continue;
+            if (s.isIntersecting && !s.target.dataset.filled) fill(s.target, v);
+            else if (!s.isIntersecting && s.target.dataset.filled) empty(s.target);
+        }
+    }, { root: list, rootMargin: '1200px 0px 1200px 0px' });
+    for (const el of bodies) bodyWatch.observe(el);
+}
+
+let histWatch = null;
+/** The list's end in view: the next page asked (the list holds what was read, a page of commits at a time). */
+function watchHistoryEnd(why) {
+    histWatch?.disconnect();
+    const more = why.querySelector('.v-more');
+    if (!more || typeof IntersectionObserver === 'undefined') return;
+    histWatch = new IntersectionObserver((seen) => {
+        if (seen.some((s) => s.isIntersecting)) loadHistory({ more: true });
+    }, { root: why.querySelector('.why-body'), rootMargin: '0px 0px 400px 0px' });
+    histWatch.observe(more);
 }
 
 async function rememberOpened(file) {
@@ -414,10 +556,25 @@ function paintWhy() {
         return;
     }
     const scroll = why.querySelector('.why-body')?.scrollTop ?? 0;
-    const same_ = why.dataset.sel === `${b.sel.from}-${b.sel.to}-${b.mode}-${Boolean(b.doc.lineEdits)}`;
-    why.dataset.sel = `${b.sel.from}-${b.sel.to}-${b.mode}-${Boolean(b.doc.lineEdits)}`;
-    why.innerHTML = `<div class="why-head"><div class="tabs"><span class="tab on">Why</span></div><button class="btn ghost icon sm" type="button" data-action="bl-close" title="Close (Esc)" aria-label="Close">${icon('x', 'sm')}</button></div><div class="why-body">${whyHtml(b.doc, b.sel, { now: view.now })}</div>`;
+    const history = b.tab === 'history';
+    const shown = `${b.sel.from}-${b.sel.to}-${b.mode}-${Boolean(b.doc.lineEdits)}-${b.tab}`;
+    const same_ = why.dataset.sel === shown;
+    why.dataset.sel = shown;
+    // Earlier versions of the lines picked (blame.history), beside Why; asked once the tab shows.
+    const h = b.hist?.key === `${b.seq}:${b.sel.from}-${b.sel.to}` ? b.hist : null;
+    const count = h && h.versions.length ? `<span class="count">${h.versions.length}${h.next ? '+' : ''}</span>` : '';
+    const tab = (id, label) => `<button type="button" role="tab" class="tab${b.tab === id ? ' on' : ''}" data-action="bl-tab" data-tab="${id}" aria-selected="${b.tab === id}">${label}</button>`;
+    const body = history
+        ? versionsHtml(b.file, h ?? { versions: [], loading: true, next: null }, b.sel, { keptSince: b.doc.keptSince, all: b.histAll, focus: b.histFocus, lazy: true })
+        : whyHtml(b.doc, b.sel, { now: view.now });
+    why.innerHTML = `<div class="why-head"><div class="tabs" role="tablist">${tab('why', 'Why')}${tab('history', `Earlier versions${count}`)}</div><button class="btn ghost icon sm" type="button" data-action="bl-close" title="Close (Esc)" aria-label="Close">${icon('x', 'sm')}</button></div><div class="why-body">${body}</div>`;
     if (same_) why.querySelector('.why-body').scrollTop = scroll;
+    if (history) {
+        if (!h) loadHistory();
+        watchBodies(why);
+        watchHistoryEnd(why);
+        return;
+    }
     // The diff in view: its first marked line.
     const here = why.querySelector('.diff .here');
     if (here && !same_) {
@@ -915,6 +1072,13 @@ function keydown(ev) {
             return;
         }
         focusGroup(start + (down ? 1 : -1));
+    } else if ((k === 'h' || k === 'H') && b.sel && !ev.shiftKey) {
+        // Why and Earlier versions of the lines picked.
+        ev.preventDefault();
+        setTab(b.tab === 'history' ? 'why' : 'history');
+    } else if ((k === '[' || k === ']') && b.sel && b.tab === 'history') {
+        ev.preventDefault();
+        focusVersion(k === ']' ? 1 : -1);
     } else if (k === 'Enter' && b.focus >= 0 && !ev.target.closest?.('.why, .head-actions, .bl-tools, .back, .nav, .side, .alert, .from-bar')) {
         ev.preventDefault();
         focusGroup(b.focus, { open: true });
@@ -992,6 +1156,19 @@ registerScreen({
                 paintWhy();
             },
             'bl-close': () => clearSelection(),
+            // Why, or Earlier versions of the lines picked.
+            'bl-tab': (el) => setTab(el.dataset.tab),
+            'bl-hist-more': () => loadHistory({ more: true }),
+            'bl-commit-diff': (el) => {
+                const all = state.blame.histAll;
+                if (all.has(el.dataset.id)) all.delete(el.dataset.id);
+                else all.add(el.dataset.id);
+                paintWhy();
+            },
+            'bl-hunk-all': (el) => {
+                state.blame.histAll.add(el.dataset.id);
+                paintWhy();
+            },
             'bl-legend': (el) => setOn(`k:${el.dataset.kind}`),
             'bl-owner': (el) => setOn(el.dataset.who),
             'bl-pick': (el) => {
@@ -1003,7 +1180,9 @@ registerScreen({
             // The session that sent a request (another session's message): its own page.
             'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame' }),
             'bl-open-session': (el) => {
-                const e = state.blame.doc?.edits?.[el.dataset.key];
+                // An edit of the lines now, or of a version of Earlier versions (its own edits).
+                const b = state.blame;
+                const e = el.dataset.v ? b.hist?.versions.find((v) => v.key === el.dataset.v)?.edits?.[el.dataset.key] : b.doc?.edits?.[el.dataset.key];
                 if (!e) return;
                 const sub = e.subagent ? { id: e.subagent.id, cursor: null } : null;
                 openSession(e.session, { cursor: e.cursor, back: 'blame', find: { text: '', query: '', path: e.path, sub } });
