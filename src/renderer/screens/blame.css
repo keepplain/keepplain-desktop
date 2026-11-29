@@ -884,6 +884,19 @@ code.inl {
     border: 1px solid var(--warn-line);
     background: var(--warn-soft);
 }
+.bl-page .note-box .snap-hint {
+    margin: 8px 0 0;
+}
+/* The sessions at work in a stretch, each a way to it. */
+.bl-page .bl-others {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 3px;
+}
+.bl-page .bl-others li {
+    overflow-wrap: anywhere;
+}
 
 /* Several edits in a range: one button each. */
 .bl-page .edits {

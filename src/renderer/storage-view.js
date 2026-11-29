@@ -8,6 +8,8 @@ import { plural } from './lib/html.js';
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 const sessions = (value) => `${n(value)} session${Number(value) === 1 ? '' : 's'}`;
 const files = (value) => `${n(value)} file${Number(value) === 1 ? '' : 's'}`;
+/** The worktree part's intervals: a stretch between two snapshots of a session. */
+const stretches = (value) => `${n(value)} stretch${Number(value) === 1 ? '' : 'es'} between turns`;
 
 /* ---------- sizes ---------- */
 
@@ -39,7 +41,7 @@ export function size(bytes, unit = base) {
 /* ---------- the parts ---------- */
 
 /**
- * The five parts of KeepPlain's folder, in the order the page shows them: what each is, where it comes from, and
+ * The six parts of KeepPlain's folder, in the order the page shows them: what each is, where it comes from, and
  * whether it can be cleared here (memory and other never are).
  */
 export const PARTS = [
@@ -62,6 +64,13 @@ export const PARTS = [
         title: 'Snapshots of your work',
         what: 'The state of the working tree at each turn of a session, kept 14 days: what /keepplain:build shows as changed per turn.',
         from: 'Taken by KeepPlain as your agents work.',
+        clear: true,
+    },
+    {
+        part: 'worktree',
+        title: 'What the snapshots saw change',
+        what: 'Which files changed between your sessions’ turns, as the snapshots of the working tree saw it: what Blame tells of lines no edit call wrote (an agent’s command, a change between turns, by hand).',
+        from: 'Kept after the snapshots go. Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session.',
         clear: true,
     },
     {
@@ -97,6 +106,7 @@ export function partCount(name, part) {
     if (name === 'index') return sessions(part.sessions);
     if (name === 'memory') return plural(Number(part.records ?? 0), 'record');
     if (name === 'other') return files((part.items ?? []).reduce((sum, i) => sum + Number(i.files ?? 0), 0));
+    if (name === 'worktree') return Number(part.intervals) ? `${stretches(part.intervals)} of ${sessions(part.sessions)}` : 'Empty';
     if (!Number(part.files)) return 'Empty';
 
     return `${files(part.files)} of ${sessions(part.sessions)}`;
@@ -168,6 +178,18 @@ export function clearConfirm(name, usage, { run = null } = {}) {
             yes: 'Clear the snapshots',
         };
     }
+    if (name === 'worktree') {
+        return {
+            message: 'Clear what the snapshots saw change?',
+            detail: [
+                `${back} That is ${stretches(part.intervals)} of ${sessions(part.sessions)}.`,
+                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame no longer says of their lines that an agent’s command, a change between turns or your own hand made them. That does not come back.',
+                'For sessions of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.',
+                `${UNTOUCHED} The index stays, without what it learned from the snapshots.`,
+            ].join('\n\n'),
+            yes: 'Clear it',
+        };
+    }
     if (name === 'readers') {
         const loose = Number(part.not_indexed?.sessions ?? 0);
         return {
@@ -228,7 +250,7 @@ export function clearOutcome(name, r) {
         return { kind: 'ok', cleared: done, text: `${what}: ${size(done.bytes)} back${count}.` };
     }
     const code = r?.code;
-    if (code === -32004 && (r.details?.why ?? 'indexing') === 'indexing') return { kind: 'later', text: 'Indexing is running right now: the index can be cleared once it is done. Nothing was cleared.' };
+    if (code === -32004 && (r.details?.why ?? 'indexing') === 'indexing') return { kind: 'later', text: `Indexing is running right now: ${name === 'index' ? 'the index' : 'this'} can be cleared once it is done. Nothing was cleared.` };
     if (code === -32001) return { kind: 'refused', text: REFUSED };
     if (code === 'old_program' || code === -32601) return { kind: 'old', text: 'This needs a newer KeepPlain: restart the app after it updates, or run keepplain update.' };
 

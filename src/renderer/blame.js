@@ -99,6 +99,9 @@ export function withEdits(doc, e) {
 /** Where a line is in the file's list: its number less the first one's. */
 export const indexOf = (doc, lineNumber) => lineNumber - (doc.lines[0]?.n ?? 1);
 
+/** The reasons a line has no edit but a change the git snapshots saw (LineEdit.hand). */
+const HANDS = new Set(['by_hand', 'between_turns', 'during_turns']);
+
 /**
  * What a line is in KeepPlain's gutter: the agent's edit that wrote it (edit: its key, match: how sure), why there is
  * none (none, last), or pending while the second step has not answered. key: what puts lines in one run: an edit's lines
@@ -113,9 +116,10 @@ export function lineOwner(doc, i) {
         const weak = le.match === 'past_cut';
         return { kind: 'edit', key: `e:${le.edit}${weak ? '|cut' : ''}`, unit: `e:${le.edit}`, edit: le.edit, match: le.match, hunk: le.hunk ?? null, commit: line.commit };
     }
-    // Changed by the person (by_hand), or between the agents' turns while another session was going on (between_turns):
-    // what the git snapshots saw, an edit of the person's (hand).
-    if ((le.none === 'by_hand' || le.none === 'between_turns') && le.hand && doc.edits[le.hand]) {
+    // Changed by the person (by_hand), between the agent's turns while other sessions were at work (between_turns), or in
+    // the agent's own turns with no command of its writing the file while others were at work (during_turns): what the
+    // git snapshots saw (hand), who did it said as far as it is known.
+    if (HANDS.has(le.none) && le.hand && doc.edits[le.hand]) {
         return { kind: 'hand', key: `h:${le.hand}`, unit: `h:${le.hand}`, none: le.none, hand: le.hand, match: le.match ?? null, hunk: le.hunk ?? null, commit: line.commit };
     }
     const unc = line.commit === UNCOMMITTED;
@@ -198,27 +202,44 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         // What the git snapshots saw change in the working tree while the session worked, no edit call of it writing
         // it: weaker than an edit (another program, a person, a session beside it could have changed it then), said so.
         const snap = e.basis === 'snapshot';
+        // A command of the agent's whose text writes the file (the program's command.writes): said as that, still no
+        // edit call; otherwise only that no edit call wrote it.
+        const byCommand = snap && e.command?.writes === 'writes';
         return {
             cls: `${agentClass(e.agent)}${unc ? ' unc' : ''}${weak || snap ? ' weak' : ''}${e.subagent ? ' sub' : ''}${snap ? ' snap' : ''}`,
             mark: agentMark(e.agent),
             t: ask ? `<span class="q">${esc(ask)}</span>` : `<span class="muted">${esc(e.title || 'Untitled session')}</span>`,
             when: esc(shortAgo(e.at, now)),
             dot: unc && len === 1,
-            meta: `<b>${esc(who)}</b> · turn ${n(turn)} · ${sha}${weak ? ' · <span class="nc">not checked</span>' : ''}${snap ? ' · <span class="nc">no edit call</span>' : ''}`,
-            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — not checked: past the part of the diff kept' : ''}${snap ? ' — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it' : ''}`,
+            meta: `<b>${esc(who)}</b> · turn ${n(turn)} · ${sha}${weak ? ' · <span class="nc">not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}`,
+            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}`,
         };
     }
     if (o.kind === 'hand') {
         const h = doc.edits[o.hand];
         const mine = o.none === 'by_hand';
+        const during = o.none === 'during_turns';
+        const others = h.others ?? [];
+        // Who else was at work: one session by its title, several by their number.
+        const or = others.length === 1 ? `“${others[0].title || 'Untitled session'}”` : others.length ? `one of ${n(others.length)} sessions` : 'a session';
+        const t = mine
+            ? `<span class="wh">You</span> <span class="muted">· by hand${unc ? ', not committed' : ''}</span>`
+            : during
+                ? `<span class="wh">${esc(agentName(h.agent))} or another session</span> <span class="muted">· while it worked</span>`
+                : '<span class="wh">You or a session</span> <span class="muted">· between turns</span>';
+        const meta = mine ? 'no session at work' : during ? `no edit call · ${others.length ? `${n(others.length)} other ${others.length === 1 ? 'session' : 'sessions'} at work` : 'others at work'}` : `by hand, or ${esc(or)}`;
         return {
-            cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}`,
+            cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}${during ? ' during' : ''}`,
             mark: mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>',
-            t: mine ? `<span class="wh">You</span> <span class="muted">· by hand${unc ? ', not committed' : ''}</span>` : '<span class="wh">You or a session</span> <span class="muted">· between turns</span>',
+            t,
             when: esc(shortAgo(h.at ?? h.between?.to, now)),
             dot: unc && len === 1,
-            meta: `${unc ? sha : `commit ${sha}`} · ${mine ? 'no session' : 'by hand, or a session working then'}`,
-            title: mine ? `Changed by hand${unc ? ', not committed' : ''}: the snapshots of your working tree saw it change while no agent and no other session was at work` : 'Changed between turns while other sessions of this working tree were going on: by hand, or by one of the sessions working then',
+            meta: `${unc ? sha : `commit ${sha}`} · ${meta}`,
+            title: mine
+                ? `Changed by hand${unc ? ', not committed' : ''}: the git snapshots saw it change after the agent stopped, while no session of this computer was at work`
+                : during
+                    ? `Changed while “${h.title || 'Untitled session'}” worked, with no edit call or command of its writing the file, and other sessions at work: its agent, or ${or}`
+                    : `Changed between turns, while other sessions were at work: by hand, or ${or}`,
         };
     }
     const words = NONE_WORDS[o.none] ?? NONE_WORDS.not_asked;
@@ -260,14 +281,15 @@ export function kindOf(doc, i) {
         const agent = doc.edits[o.edit].agent;
         return NAMES[agent] ? agent : 'other';
     }
-    if (o.kind === 'hand') return o.none === 'by_hand' ? 'hand' : 'between';
+    if (o.kind === 'hand') return HAND_KIND[o.none];
 
     return o.commit === UNCOMMITTED ? 'uncommitted' : 'none';
 }
 
-const KIND_ORDER = [...Object.keys(NAMES), 'other', 'hand', 'between', 'none', 'uncommitted'];
-const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session' })[k] ?? agentName(k);
-const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' ? `ag-person person${k === 'none' ? '' : ' you'}` : k === 'uncommitted' ? 'ag-person person unc' : agentClass(k));
+const HAND_KIND = { by_hand: 'hand', between_turns: 'between', during_turns: 'during' };
+const KIND_ORDER = [...Object.keys(NAMES), 'other', 'hand', 'between', 'during', 'none', 'uncommitted'];
+const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session', during: 'An agent or another session' })[k] ?? agentName(k);
+const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' || k === 'during' ? `ag-person person${k === 'none' ? '' : ' you'}` : k === 'uncommitted' ? 'ag-person person unc' : agentClass(k));
 
 /** The lines by kind, in the bar's order: [{kind, lines}] (none before the second step). */
 export function summaryOf(doc) {
@@ -299,7 +321,7 @@ export function whoOf(doc, i) {
     const o = lineOwner(doc, i);
     if (o.kind === 'pending') return null;
     if (o.kind === 'edit') return `s:${doc.edits[o.edit].session}`;
-    if (o.kind === 'hand') return o.none === 'by_hand' ? 'you' : 'between';
+    if (o.kind === 'hand') return { by_hand: 'you', between_turns: 'between', during_turns: 'during' }[o.none];
     if (o.commit === UNCOMMITTED) return 'unc';
     if (o.none === 'session_gone' || o.none === 'not_indexed_yet') return 'gone';
 
@@ -350,12 +372,17 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
             m = youMark();
             t = 'You, by hand';
             cls = 'ag-person person';
-            meta = `${o.units.size} ${o.units.size === 1 ? 'change' : 'changes'} the snapshots saw while no agent was at work${o.unc ? ' · <span class="nc">not committed</span>' : ''}`;
+            meta = `${o.units.size} ${o.units.size === 1 ? 'change' : 'changes'} the snapshots saw while no session was at work${o.unc ? ' · <span class="nc">not committed</span>' : ''}`;
         } else if (o.who === 'between') {
             m = '<span class="am person" aria-hidden="true">?</span>';
             t = 'By hand or another session';
             cls = 'ag-person person';
-            meta = 'Changed between turns while another session was going on';
+            meta = 'Changed between turns while other sessions were at work';
+        } else if (o.who === 'during') {
+            m = '<span class="am person" aria-hidden="true">?</span>';
+            t = 'An agent or another session';
+            cls = 'ag-person person';
+            meta = 'Changed while a session worked, with no command of its writing the file, and others at work';
         } else if (o.who === 'unc') {
             m = '<span class="am person unc" aria-hidden="true">±</span>';
             t = 'Not committed, no agent edit';
@@ -554,11 +581,44 @@ export function commandOf(text) {
  */
 function snapshotHtml(e) {
     const span = e.between ? ` between ${when(e.between.from)} and ${when(e.between.to)}` : '';
-    const hint = e.command?.text
-        ? `<p class="small muted snap-hint">The last command of that stretch that names the file, turn ${n(e.command.cursor + 1)}: <code class="inl">${esc(oneLine(commandOf(e.command.text)).slice(0, 300))}</code>. It may only read the file.</p>`
-        : '<p class="small muted snap-hint">No command of that stretch names the file.</p>';
+    const c = e.command;
+    // Schema 22 says whether the command's text writes the file; before it, the command was only one that names it.
+    const told = typeof c?.writes === 'string';
+    const typed = c ? esc(oneLine(c.command ?? commandOf(c.text)).slice(0, 300)) : '';
+    const at = !c ? '' : c.subagent ? `a subagent’s, its turn ${n(c.subagent.cursor + 1)}` : Number.isInteger(c.cursor) ? `turn ${n(c.cursor + 1)}` : '';
+    const hint = !c?.text && !c?.command
+        ? 'No command of that stretch names the file.'
+        : !told
+            ? `The last command of that stretch that names the file${at ? `, ${at}` : ''}: <code class="inl">${typed}</code>. It may only read the file.`
+            : c.writes === 'writes'
+                ? `A command of the agent’s${at ? `, ${at}` : ''}, writes the file by its text: <code class="inl">${typed}</code>.`
+                : c.writes === 'unknown'
+                    ? `The command of that stretch that names the file${at ? `, ${at}` : ''}: <code class="inl">${typed}</code>. It may write it (a script or a program), or not: its text does not say.`
+                    : `The command of that stretch that names the file${at ? `, ${at}` : ''}: <code class="inl">${typed}</code>. It only reads it, or names it in a text it writes elsewhere.`;
+    // Why it is put to this session: a command of its writes the file, or no other session of this computer was at
+    // work then (the program's rule since schema 22); another session's snapshots may be the ones that saw it.
+    const why = !told && !Array.isArray(e.subagents) ? ''
+        : c?.writes === 'writes' ? ''
+            : ' No other session of this computer was at work then, so it is put to this one.';
+    const subs = e.subagents?.length ? ` Its subagents at work then: ${esc(e.subagents.map((s) => s.name || 'unnamed').join(', '))}.` : '';
+    const seen = e.seen_in ? ` <button class="link" type="button" data-action="bl-open-by" data-id="${esc(e.seen_in)}">Another session’s git snapshots</button> saw the change.` : '';
 
-    return `<div class="note-box"><strong>Changed in the working tree while this session worked.</strong> The git snapshots saw it change${esc(span)}, up to turn ${n(e.cursor + 1)}; no edit call of the agent’s wrote it.${hint}</div>`;
+    return `<div class="note-box"><strong>Changed in the working tree while this session worked.</strong> The git snapshots saw it change${esc(span)}, up to turn ${n(e.cursor + 1)}; no edit call of the agent’s wrote it.${esc(why)}${seen}<p class="small muted snap-hint">${hint}${subs}</p></div>`;
+}
+
+/** Why a change the snapshots saw is put to its session, as the program decides it (schema 22; before it, by time). */
+function snapshotWhy(e) {
+    if (e.command?.writes === 'writes') return e.seen_in ? 'another session’s snapshots saw them change, and a command of this session’s, at work then, writes the file by its text.' : 'they are put to this session because a command of its, at work then, writes the file by its text.';
+    if (typeof e.command?.writes === 'string' || Array.isArray(e.subagents)) return 'they are put to this session because it was at work then and no other session of this computer was.';
+
+    return 'they are put to this session because it was at work then.';
+}
+
+/** The sessions at work in a stretch (others), each a way to it: its title, its agent, and what its turns there name. */
+function othersHtml(others) {
+    if (!others?.length) return '';
+
+    return `<ul class="bl-others">${others.map((o) => `<li><button class="link" type="button" data-action="bl-open-by" data-id="${esc(o.id)}" title="${esc(`${o.title || 'Untitled session'} · ${o.id}`)}">${esc(o.title || 'Untitled session')}</button> <span class="muted">· ${esc(agentName(o.agent))}${o.names === 'path' ? ' · its turns name this file' : o.names === 'folder' ? ' · its turns name this folder' : ''}</span></li>`).join('')}</ul>`;
 }
 
 /** What the edit's diff cannot say, said under it. */
@@ -615,7 +675,7 @@ function whyEdit(doc, picked, sel) {
         <button class="btn primary open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}">${e.subagent ? 'Open the subagent at this edit' : e.basis === 'snapshot' ? 'Open the session at that stretch' : 'Open the session at this turn'} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         ${commitHtml(doc, sha)}
         <details class="how"><summary>How KeepPlain knows</summary>${e.basis === 'snapshot'
-            ? `<p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between two of this session’s snapshots${e.between ? ` (${when(e.between.from)} and ${when(e.between.to)})` : ''} these lines changed, and no edit call of any agent wrote them as they are: they are put to this session because it was at work then. That is weaker than an edit call: a person, a program or a session working beside it could have changed them in that time too.`)}</p>`
+            ? `<p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between two snapshots${e.between ? ` (${when(e.between.from)} and ${when(e.between.to)})` : ''} these lines changed, and no edit call of any agent wrote them as they are: ${snapshotWhy(e)} That is weaker than an edit call: what changed the lines is not shown by any call, and a person or a program could have changed them in that time too.`)}</p>`
             : `<p>${esc(found)} Of the session’s edits to this file, this is the last one that wrote these lines as they are.</p>`}${[...matches].map((m) => `<p>${esc(MATCH[m] ?? '')}</p>`).join('')}</details>`;
 }
 
@@ -692,7 +752,7 @@ function whyMany(doc, picked, sel, now) {
         }
         if (o.kind === 'hand') {
             const mine = o.none === 'by_hand';
-            return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>'}<div class="grow"><div class="q2">${mine ? 'You, by hand' : 'By hand, or another session'}</div><div class="m">${where} · seen by the git snapshots${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
+            return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>'}<div class="grow"><div class="q2">${esc(handName(doc, o))}</div><div class="m">${where} · seen by the git snapshots${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
         }
         const c = doc.commits[o.commit] ?? {};
         const name = o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' ? 'A session not on this computer' : o.none === 'not_indexed_yet' ? 'A session not indexed yet' : (c.author ?? '?');
@@ -727,25 +787,51 @@ function whyHand(doc, picked, sel) {
     const sha = picked[0].line.commit;
     const unc = sha === UNCOMMITTED;
     const mine = o.none === 'by_hand';
+    const during = o.none === 'during_turns';
     const span = h.between ? `between ${when(h.between.from)} and ${when(h.between.to)}` : '';
     const numbers = new Set(picked.map((p) => p.line.n));
     const hunks = h.hunks.filter((x) => x.lines);
     const marks = hunks.reduce((s, x) => s + hunkMarks(x, numbers).size, 0);
+    const these = picked.length === 1 ? 'this line' : 'these lines';
+    const others = h.others ?? [];
+    const list = othersHtml(others);
+    const title = `“${esc(h.title || 'Untitled session')}”`;
     const note = mine
-        ? `<strong>Changed by hand.</strong> The git snapshots of your working tree saw ${picked.length === 1 ? 'this line' : 'these lines'} change ${span}: after the agent stopped and before your next prompt, while no agent and no other session of this working tree was at work.`
-        : `<strong>Changed between turns.</strong> The git snapshots saw ${picked.length === 1 ? 'this line' : 'these lines'} change ${span}, while other sessions of this working tree were going on: by hand, or by one of the sessions working then, in a way no edit or command of theirs shows. Which sessions those were, KeepPlain does not say here.`;
-    const ask = h.request?.text
-        ? `<figure class="ask"><div class="cap"><span class="dot"></span><b>Then you asked</b>${Number.isInteger(h.request.prompt) ? ` · prompt ${n(h.request.prompt)}${h.prompts ? ` of ${n(h.prompts)}` : ''}` : ''}${h.request.at ? ` · ${esc(when(h.request.at))}` : ''}${h.title ? ` · in “${esc(h.title)}”` : ''}</div><blockquote>${esc(h.request.text)}</blockquote></figure>`
-        : '';
+        ? `<strong>Changed by hand.</strong> The git snapshots of your working tree saw ${these} change ${esc(span)}: after the agent stopped and before your next prompt, while no session of this computer, in any folder, was at work.`
+        : during
+            ? `<strong>Changed while ${title} worked.</strong> The git snapshots saw ${these} change ${esc(span)}, in its turns, and no edit call or command of its writes the file. Other sessions of this computer were at work then: its agent, or ${!others.length ? 'one of them.' : others.length === 1 ? 'this one:' : 'one of these:'}${list}`
+            : `<strong>Changed between turns.</strong> The git snapshots saw ${these} change ${esc(span)}, after the agent of ${title} stopped and before the next prompt, while other sessions of this computer were at work: by hand, or by ${!others.length ? 'one of them.' : others.length === 1 ? 'this session:' : 'one of these sessions:'}${list}`;
+    // The person's change led to their next prompt; one in the agent's turns has the agent's request before it.
+    const ask = h.by === 'agent'
+        ? askHtml(h)
+        : h.request?.text
+            ? `<figure class="ask"><div class="cap"><span class="dot"></span><b>Then you asked</b>${Number.isInteger(h.request.prompt) ? ` · prompt ${n(h.request.prompt)}${h.prompts ? ` of ${n(h.prompts)}` : ''}` : ''}${h.request.at ? ` · ${esc(when(h.request.at))}` : ''}${h.title ? ` · in “${esc(h.title)}”` : ''}</div><blockquote>${esc(h.request.text)}</blockquote></figure>`
+            : '';
+    const open = during
+        ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}">Open the session at that stretch <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`
+        : h.request ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}">Open the session at the prompt after it <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
+    const how = mine
+        ? 'Between the agent’s stop and the next prompt this line changed, and no session of this computer, in any folder, was at work then. No edit or command of an agent’s wrote it as it is.'
+        : during
+            ? 'Between two snapshots of the session’s own turns this line changed. No edit call of its wrote it, and no command of its names the file in a way that writes it; other sessions of this computer were at work in that time, so which of them changed it is not known.'
+            : 'Between the agent’s stop and the next prompt this line changed, while other sessions of this computer were at work. No edit or command of theirs shows writing it, so it was by hand or by one of them.';
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
-        <div class="who-line">${mine ? youMark('lg') : '<span class="am person lg" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${mine ? 'You, by hand' : 'By hand, or another session'}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
+        <div class="who-line">${mine ? youMark('lg') : '<span class="am person lg" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
         <div class="note-box warn">${note}</div>
         ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now${marks ? '; marked where the change holds them.' : '; the change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
         ${ask}
-        ${h.request ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}">Open the session at the prompt after it <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : ''}
+        ${open}
         ${commitHtml(doc, sha)}
-        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between the agent’s stop and the next prompt this line changed${mine ? ', no agent was at work then, and no other session of this working tree was going on' : ', and another session of this working tree was going on then'}. No edit or command of an agent’s wrote it as it is.`)}</p></details>`;
+        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p></details>`;
+}
+
+/** Who a change the snapshots saw is, in a word: "You, by hand", "By hand, or another session", "Codex or another session". */
+function handName(doc, o) {
+    if (o.none === 'by_hand') return 'You, by hand';
+    if (o.none === 'during_turns') return `${agentName(doc.edits[o.hand]?.agent)} or another session`;
+
+    return 'By hand, or another session';
 }
 
 /**

@@ -1,4 +1,5 @@
-// Storage: the space KeepPlain takes on this computer, by part (index, memory, snapshots, readers' copies, other) with
+// Storage: the space KeepPlain takes on this computer, by part (index, memory, snapshots, what they saw change, readers'
+// copies, other) with
 // the index's and the copies' agents and projects; clearing a part (storage.clear, the person's decision, confirmed in
 // the window's own dialog); how long the index keeps sessions (storage.keep, applied in the background: storage.pruned);
 // and reading every session again (index.run with rebuild). A page of Settings, not of the sidebar: opened from the
@@ -221,7 +222,8 @@ function splitHtml(name, part) {
 function clearButton(name, label) {
     const busy = clearing.busy();
     const index = name === 'index';
-    const off = Boolean(busy) || refused() || (index && going()) || !Number(st.usage?.parts?.[name]?.bytes ?? 0) || (index && !Number(st.usage?.parts?.index?.sessions ?? 0));
+    // The index and what the snapshots saw are cleared under the index's lock: not while a run holds it.
+    const off = Boolean(busy) || refused() || ((index || name === 'worktree') && going()) || !Number(st.usage?.parts?.[name]?.bytes ?? 0) || (index && !Number(st.usage?.parts?.index?.sessions ?? 0));
 
     return `<button class="btn sm danger" id="st-clear-${name}" data-action="st-clear" data-part="${name}" ${off ? 'disabled' : ''}>${busy === name ? `<span class="spinner"></span> Clearing…` : label}</button>`;
 }
@@ -232,6 +234,7 @@ function whyOff(name) {
     if (refused()) return 'Clearing is off in this window (opened from an agent’s environment).';
     if (clearing.busy() && clearing.busy() !== name) return 'Another part is being cleared: one at a time.';
     if (name === 'index' && going()) return 'Indexing is running: the index can be cleared once it is done.';
+    if (name === 'worktree' && going()) return 'Indexing is running: this can be cleared once it is done.';
     if (name === 'index' && !Number(part?.sessions ?? 0)) return st.usage && !loc.status?.built ? 'There is no index yet: nothing to clear.' : 'The index is empty: nothing to clear.';
     if (!Number(part?.bytes ?? 0)) return 'Nothing here to clear.';
 
@@ -261,7 +264,7 @@ function partHtml(p) {
         if (items.length) extra = `<p class="small faint m0">${items.map((i) => `<span class="mono">${esc(i.name)}</span> ${esc(size(i.bytes))}`).join(' · ')}${(part.items ?? []).length > 6 ? ' · …' : ''}</p>`;
     } else {
         extra = splitHtml(p.part, part);
-        foot = clearButton(p.part, p.part === 'snapshots' ? 'Clear the snapshots…' : 'Clear the copies…');
+        foot = clearButton(p.part, { snapshots: 'Clear the snapshots…', worktree: 'Clear what they saw…' }[p.part] ?? 'Clear the copies…');
     }
     const why = p.clear ? whyOff(p.part) : '';
     const result = st.result?.part === p.part ? resultHtml(st.result) : '';

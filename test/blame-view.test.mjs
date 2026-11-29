@@ -131,22 +131,32 @@ test('the panel of lines no edit wrote: why, what an agent wrote there and what 
     assert.doesNotMatch(text(html), /by hand(?!,? or)|You,/);
 });
 
-/** A file of the program's git snapshots (schema 21): an agent's change by a command (1–2), the person's by hand (3–4),
- *  a change between turns while another session went on (5), a commit naming a session not indexed yet (6), lines no
- *  edit wrote with and without snapshots (7, 8). */
+/** A file of the program's git snapshots (schema 22): an agent's change by a command whose text writes the file (1–2),
+ *  the person's by hand (3–4), a change between turns while two other sessions were at work (5), a commit naming a
+ *  session not indexed yet (6), lines no edit wrote with and without snapshots (7, 8), an agent's change whose command
+ *  only names the file, no other session at work, a subagent at work (9), a change in an agent's turns while another
+ *  session was at work (10), an older program's change with a command that names the file, no more said (11). */
 function snapshots() {
-    const lines = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, commit: i < 5 ? UNCOMMITTED : A, text: `x${i + 1}` }));
+    const lines = Array.from({ length: 11 }, (_, i) => ({ n: i + 1, commit: i < 5 || i > 7 ? UNCOMMITTED : A, text: `x${i + 1}` }));
     const file = fileDoc({ file: 'src/pay.ts', root: 'F:/shop', lines, commits: { [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' }, [A]: { short: 'aaaaaaa', subject: 'Retries', author: 'Olga', author_time: '2026-11-20T10:00:00Z', agent_sessions: ['efaf2f8e-5c2e-4b03-a437-770a3507a228'] } } });
     const between = { from: '2026-11-29T09:00:00Z', to: '2026-11-29T09:20:00Z' };
+    const one = (n, over) => ({ key: `k${n}`, session: 's1', agent: 'codex', title: 'Format the code', cursor: 60 + n, path: 'src/pay.ts', op: 'update', at: '2026-11-29T10:00:00Z', own: true, found_by: 'after_last_commit', basis: 'snapshot', by: 'agent', between,
+        request: { cursor: 20, text: 'Format every file the way the repository says', from: 'person', prompt: 1 }, then: null, prompts: 2, said: null, additions: 1, deletions: 0, lines: 1,
+        hunks: [{ header: `@@ -${n - 1},0 +${n},1 @@`, old_start: n - 1, new_start: n, at: n, lines: [`+x${n}`], places: [n] }], ...over });
     const edits = {
-        cmd: { key: 'cmd', session: 's1', agent: 'codex', title: 'Format the code', cursor: 30, path: 'src/pay.ts', op: 'update', at: '2026-11-29T09:10:00Z', own: true, found_by: 'after_last_commit', basis: 'snapshot', by: 'agent', between, command: { cursor: 29, text: 'npx prettier --write src/pay.ts' },
+        cmd: { key: 'cmd', session: 's1', agent: 'codex', title: 'Format the code', cursor: 30, path: 'src/pay.ts', op: 'update', at: '2026-11-29T09:10:00Z', own: true, found_by: 'after_last_commit', basis: 'snapshot', by: 'agent', between, subagents: [],
+            command: { cursor: 29, text: 'Bash {"command":"npx prettier --wri', command: 'npx prettier --write src/pay.ts', writes: 'writes' },
             request: { cursor: 20, text: 'Format every file the way the repository says', from: 'session', message: 3, by: 'Memory plan review', by_id: 'local_dec98603', by_session: 'b7e1-session', at: '2026-11-29T08:55:00Z' }, then: null, prompts: 2, said: null, additions: 2, deletions: 2, lines: 2,
             hunks: [{ header: '@@ -1,2 +1,2 @@', old_start: 1, new_start: 1, at: 1, lines: ['-x 1', '+x1', '-x 2', '+x2'], places: [null, 1, null, 2] }] },
         hand: { key: 'hand', session: 's1', agent: 'codex', title: 'Format the code', cursor: 40, path: 'src/pay.ts', op: 'update', at: '2026-11-29T09:30:00Z', by: 'person', between,
             request: { cursor: 40, text: 'Now the tests, please, all of them', from: 'person', prompt: 2, at: '2026-11-29T09:31:00Z' }, then: null, prompts: 2, said: null, additions: 2, deletions: 0, lines: 2,
             hunks: [{ header: '@@ -2,0 +3,2 @@', old_start: 2, new_start: 3, at: 3, lines: ['+x3', '+x4'], places: [3, 4] }] },
         hand2: { key: 'hand2', session: 's1', agent: 'codex', title: 'Format the code', cursor: 50, path: 'src/pay.ts', op: 'update', at: '2026-11-29T09:40:00Z', by: 'person', between, request: null, then: null, prompts: 2, said: null, additions: 1, deletions: 0, lines: 1,
+            others: [{ id: 'o-sync', agent: 'claude-code', title: 'Sync the site’s renderer', names: 'path' }, { id: 'o-docs', agent: 'cursor', title: 'Docs <draft>', names: null }],
             hunks: [{ header: '@@ -4,0 +5,1 @@', old_start: 4, new_start: 5, at: 5, lines: ['+x5'], places: [5] }] },
+        rd: one(9, { subagents: [{ id: 'ag1', name: 'Gateway tests' }], command: { cursor: 68, text: 'Bash {"command":"grep -n retry src/pay', command: 'grep -n retry src/pay.ts', writes: 'names' } }),
+        dur: one(10, { others: [{ id: 'o-sync', agent: 'claude-code', title: 'Sync the site’s renderer', names: 'folder' }], command: null, subagents: [] }),
+        old: one(11, { command: { cursor: 70, text: 'Bash {"command":"cat src/pay.ts"}' } }),
     };
     const lineEdits = [
         { n: 1, edit: 'cmd', match: 'text', hunk: 0 }, { n: 2, edit: 'cmd', match: 'text', hunk: 0 },
@@ -154,6 +164,9 @@ function snapshots() {
         { n: 5, edit: null, none: 'between_turns', hand: 'hand2', match: 'text', hunk: 0 },
         { n: 6, edit: null, none: 'not_indexed_yet' },
         { n: 7, edit: null, none: 'not_in_edits', snapshots: true }, { n: 8, edit: null, none: 'not_in_edits', snapshots: false },
+        { n: 9, edit: 'rd', match: 'text', hunk: 0 },
+        { n: 10, edit: null, none: 'during_turns', hand: 'dur', match: 'text', hunk: 0 },
+        { n: 11, edit: 'old', match: 'text', hunk: 0 },
     ];
     return withEdits(file, { lines: lineEdits, edits, kept_since: '2026-11-01T00:00:00Z', indexing: { status: 'running', done: 5, total: 9 } });
 }
@@ -162,38 +175,81 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     const d = snapshots();
     const groups = groupsOf(d);
     // Lines no edit wrote, the snapshots taken (7) and none taken (8): a run each, each said as it is.
-    assert.deepEqual(groups.map((g) => `${g.from}-${g.to}`), ['1-2', '3-4', '5-5', '6-6', '7-7', '8-8']);
+    assert.deepEqual(groups.map((g) => `${g.from}-${g.to}`), ['1-2', '3-4', '5-5', '6-6', '7-7', '8-8', '9-9', '10-10', '11-11']);
     assert.match(labelOf(d, groups[4]).cls, /snaps-yes/);
     assert.match(labelOf(d, groups[5]).cls, /snaps-no/);
     // A shell call's command shown as typed, from its call's text (cut short or not).
     assert.equal(commandOf('Bash {"command":"npx prettier --write src/pay.ts","description":"fmt"}'), 'npx prettier --write src/pay.ts');
     assert.equal(commandOf('Bash {"command":"cd /f/x; grep -E \\"^# (pass|fail)\\" a.log; php artisan te'), 'cd /f/x; grep -E "^# (pass|fail)" a.log; php artisan te…');
     const words = (i) => text(labelOf(d, groups[i]).t + ' | ' + labelOf(d, groups[i]).meta);
-    // A change the snapshots saw is weaker than an edit call, and the gutter says so, as it says "not checked"; never
-    // that a command wrote it.
-    assert.match(words(0), /Format every file.*\| Codex · turn 31 · not committed · no edit call$/);
+    // A change the snapshots saw is weaker than an edit call, and the gutter says so, as it says "not checked": "by a
+    // command" only where the program says the command's text writes the file, else "no edit call".
+    assert.match(words(0), /Format every file.*\| Codex · turn 31 · not committed · by a command$/);
     assert.match(labelOf(d, groups[0]).cls, /\bweak\b/);
-    assert.doesNotMatch(words(0) + labelOf(d, groups[0]).title, /by a command/);
-    assert.equal(words(1), 'You · by hand, not committed | not committed · no session');
-    assert.match(words(2), /^You or a session · between turns \| not committed · by hand, or a session working then$/);
+    assert.match(words(6), /\| Codex · turn 70 · not committed · no edit call$/);
+    assert.match(labelOf(d, groups[6]).cls, /\bweak\b/);
+    assert.doesNotMatch(words(6) + labelOf(d, groups[6]).title + words(8) + labelOf(d, groups[8]).title, /by a command|writes the file/);
+    assert.equal(words(1), 'You · by hand, not committed | not committed · no session at work');
+    // Between turns: by hand, or one of the sessions at work then, named when there is one, counted when several.
+    assert.equal(words(2), 'You or a session · between turns | not committed · by hand, or one of 2 sessions');
+    const single = snapshots();
+    single.edits.hand2.others = single.edits.hand2.others.slice(0, 1);
+    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · by hand, or “Sync the site’s renderer”');
     assert.match(words(3), /Session not indexed yet \| commit aaaaaaa · session efaf2f8e/);
-    // What is known: changed in the working tree while the session worked; the command that names the file apart, as a
-    // hint that may only have read it. The request's time, the session that sent it with a way to it.
+    // In an agent's turns, no command of its writing the file, another session at work: the agent or it, never the agent.
+    assert.equal(words(7), 'Codex or another session · while it worked | not committed · no edit call · 1 other session at work');
+    assert.doesNotMatch(labelOf(d, groups[7]).cls, /\bag-codex\b/, 'not drawn as the agent’s');
+    // A command whose text writes the file: said so, the command as typed (not the call's text cut short).
     const cmd = whyHtml(d, { from: 1, to: 2 });
     assert.match(text(cmd), /Changed in the working tree while this session worked\. The git snapshots saw it change between .*, up to turn 31; no edit call of the agent’s wrote it\./);
-    assert.match(text(cmd), /The last command of that stretch that names the file, turn 30: npx prettier --write src\/pay\.ts\. It may only read the file\./);
-    assert.doesNotMatch(text(cmd), /Changed by a command|command (wrote|changed)/i);
-    assert.match(text(cmd), /How KeepPlain knows.*git snapshot of the working tree.*weaker than an edit call/s);
+    assert.match(text(cmd), /A command of the agent’s, turn 30, writes the file by its text: npx prettier --write src\/pay\.ts\./);
+    assert.doesNotMatch(text(cmd), /It may only read|No other session of this computer was at work/);
+    assert.match(text(cmd), /How KeepPlain knows.*git snapshot of the working tree.*a command of its, at work then, writes the file by its text.*weaker than an edit call/s);
     assert.match(cmd, /data-action="bl-open-by" data-id="b7e1-session"/);
     assert.match(text(cmd), /Memory plan review asked · message 3 · /);
     assert.match(text(cmd), /Weaker than an edit call: this is what the git snapshots saw change in that time/);
     assert.deepEqual([...cmd.matchAll(/<span class="a here"><i>(\d*)<\/i>/g)].map((m) => m[1]), ['1', '2'], 'marked by places');
-    // By hand: said so, the lines marked in what the snapshots saw change, the prompt it led to, its time.
+    // A command that only names the file: a hint, not the cause; put to the session because no other one was at work;
+    // its subagents at work then named.
+    const rd = text(whyHtml(d, { from: 9, to: 9 }));
+    assert.match(rd, /No other session of this computer was at work then, so it is put to this one\./);
+    assert.match(rd, /The command of that stretch that names the file, turn 69: grep -n retry src\/pay\.ts\. It only reads it, or names it in a text it writes elsewhere\. Its subagents at work then: Gateway tests\./);
+    assert.match(rd, /it was at work then and no other session of this computer was/);
+    assert.doesNotMatch(rd, /writes the file by its text/);
+    // No command named the file at all: put to the session the same way, since no other one was at work.
+    const bare = snapshots();
+    bare.edits.rd.command = null;
+    assert.match(text(whyHtml(bare, { from: 9, to: 9 })), /No other session of this computer was at work then, so it is put to this one\.\s*No command of that stretch names the file\./);
+    const unknown = snapshots();
+    unknown.edits.rd.command.writes = 'unknown';
+    assert.match(text(whyHtml(unknown, { from: 9, to: 9 })), /grep -n retry src\/pay\.ts\. It may write it \(a script or a program\), or not: its text does not say\./);
+    // Another session's snapshots saw a change put to this session's command: a way to that session.
+    const seen = snapshots();
+    seen.edits.cmd.seen_in = 'other-sess';
+    const seenHtml = whyHtml(seen, { from: 1, to: 2 });
+    assert.match(seenHtml, /data-action="bl-open-by" data-id="other-sess">Another session’s git snapshots<\/button> saw the change/);
+    assert.match(text(seenHtml), /another session’s snapshots saw them change, and a command of this session’s/);
+    // An older program's answer (no writes): only that the command names the file, and that it may only read it.
+    assert.match(text(whyHtml(d, { from: 11, to: 11 })), /The last command of that stretch that names the file, turn 71: cat src\/pay\.ts\. It may only read the file\./);
+    assert.doesNotMatch(text(whyHtml(d, { from: 11, to: 11 })), /No other session of this computer/);
+    // By hand: said so, only when no session of this computer was at work; the lines marked, the prompt it led to.
     const hand = text(whyHtml(d, { from: 3, to: 4 }));
     assert.match(hand, /You, by hand/);
-    assert.match(hand, /Changed by hand\. The git snapshots of your working tree saw these lines change between/);
+    assert.match(hand, /Changed by hand\. The git snapshots of your working tree saw these lines change between .*while no session of this computer, in any folder, was at work\./);
     assert.match(hand, /Then you asked · prompt 2 of 2 · /);
-    assert.match(text(whyHtml(d, { from: 5, to: 5 })), /Changed between turns\..*by hand, or by one of the sessions working then/);
+    // Between turns: the sessions at work then, each a way to it, what its turns named said.
+    const btw = whyHtml(d, { from: 5, to: 5 });
+    assert.match(text(btw), /Changed between turns\..*by hand, or by one of these sessions:\s*Sync the site’s renderer · Claude Code · its turns name this file\s*Docs &lt;draft&gt; · Cursor/s);
+    assert.deepEqual([...btw.matchAll(/data-action="bl-open-by" data-id="([^"]+)"/g)].map((m) => m[1]), ['o-sync', 'o-docs']);
+    assert.doesNotMatch(text(btw), /does not say/);
+    // During an agent's turns: its agent or the other session, which one not known; a way to that stretch and to it.
+    const dur = whyHtml(d, { from: 10, to: 10 });
+    assert.match(text(dur), /Codex or another session/);
+    assert.match(text(dur), /Changed while “Format the code” worked\..*no edit call or command of its writes the file\. Other sessions of this computer were at work then: its agent, or this one:\s*Sync the site’s renderer · Claude Code · its turns name this folder/s);
+    assert.match(text(dur), /Open the session at that stretch/);
+    assert.match(text(dur), /You asked · prompt 1 of 2/);
+    assert.match(dur, /data-action="bl-open-by" data-id="o-sync"/);
+    assert.match(text(dur), /which of them changed it is not known/);
     // A line no edit wrote: snapshots taken and the line not in them (changed outside the sessions' turns), or none
     // taken (nothing to tell by); "by hand" never said as a fact without them.
     assert.match(text(whyHtml(d, { from: 7, to: 7 })), /git snapshots were taken, and this line is not in them: it changed outside the sessions’ turns/);
@@ -201,7 +257,7 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     assert.doesNotMatch(text(whyHtml(d, { from: 7, to: 8 }) + whyHtml(d, { from: 8, to: 8 })), /by hand(?!,? or)/);
     assert.match(text(whyHtml(d, { from: 6, to: 6 })), /it is on this computer, and the index has not read it yet/);
     // The bar: the person's lines apart from the agents' and from those no edit wrote.
-    assert.deepEqual(summaryOf(d), [{ kind: 'codex', lines: 2 }, { kind: 'hand', lines: 2 }, { kind: 'between', lines: 1 }, { kind: 'none', lines: 3 }]);
+    assert.deepEqual(summaryOf(d), [{ kind: 'codex', lines: 4 }, { kind: 'hand', lines: 2 }, { kind: 'between', lines: 1 }, { kind: 'during', lines: 1 }, { kind: 'none', lines: 3 }]);
     assert.deepEqual(d.indexing, { status: 'running', done: 5, total: 9 });
 });
 

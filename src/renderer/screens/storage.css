@@ -14,6 +14,10 @@
 .st-readers {
     --st-c: var(--warn-line);
 }
+/* What the snapshots saw: a hue none of the others has, as soft as theirs. */
+.st-worktree {
+    --st-c: color-mix(in srgb, var(--subagent) 55%, var(--surface));
+}
 .st-other {
     --st-c: var(--line-strong);
 }

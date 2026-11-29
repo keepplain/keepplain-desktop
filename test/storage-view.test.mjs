@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, prunedText, readTime, rebuildConfirm, size } from '../src/renderer/storage-view.js';
+import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, shares, size } from '../src/renderer/storage-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const agents = [{ agent: 'claude-code', agent_name: 'Claude Code', sessions: 1770, bytes: 129_492_965 }];
@@ -159,8 +159,54 @@ test('sizes are written one way, as the system\'s file manager writes them', () 
     assert.equal(readTime({ ...fullRun, scope: 'sessions' }, 2002), null);
 });
 
+test('what the snapshots saw change is a part of its own: its line, its share of the bar, its count, said as what Blame answers from', () => {
+    // A copy of this computer's index: about 11 MB, 228 sessions, 554 stretches between turns.
+    const u = usage({ worktree: { bytes: 11_534_336, sessions: 228, intervals: 554 } });
+    u.total += 11_534_336;
+    const part = PARTS.find((p) => p.part === 'worktree');
+    assert.ok(part, 'a line of its own');
+    assert.ok(part.clear);
+    assert.match(part.what, /changed between your sessions’ turns/);
+    assert.match(part.what, /Blame/);
+    // One line: the index's clear and reading it again leave it; the keeping time takes a session's part.
+    assert.match(part.from, /Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session\./);
+    assert.equal(partCount('worktree', u.parts.worktree), '554 stretches between turns of 228 sessions');
+    assert.equal(partCount('worktree', { bytes: 4096, sessions: 0, intervals: 0 }), 'Empty');
+    // The bar adds up to the total: every byte the program counts is some part's.
+    const s = shares(u);
+    assert.equal(s.reduce((sum, p) => sum + p.bytes, 0), u.total);
+    assert.ok(Math.abs(s.reduce((sum, p) => sum + p.share, 0) - 1) < 1e-9);
+    assert.equal(s.find((p) => p.part === 'worktree').bytes, 11_534_336);
+    // Its own colour in the bar, the legend and the card.
+    assert.match(readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.css'), 'utf8'), /\.st-worktree \{\s*--st-c:/);
+});
+
+test('clearing what the snapshots saw is confirmed with its truth: the only copy past 14 days, Blame’s answers lost for good, the fresh ones read again', async () => {
+    const u = usage({ worktree: { bytes: 11_534_336, sessions: 228, intervals: 554 } });
+    const c = clearConfirm('worktree', u);
+    assert.equal(c.message, 'Clear what the snapshots saw change?');
+    assert.match(c.detail, /^11 MB goes back to the disk\. That is 554 stretches between turns of 228 sessions\./);
+    assert.match(c.detail, /The snapshots themselves are kept 14 days\. For sessions older than that this is the only copy/);
+    assert.match(c.detail, /Blame no longer says of their lines that an agent’s command, a change between turns or your own hand made them\. That does not come back\./);
+    assert.match(c.detail, /For sessions of the last 14 days it comes back from their snapshots when the index reads them again/);
+    assert.match(c.detail, /memory are not touched/);
+    // It goes as storage.clear of that part alone, once the person said yes (the screen asks before it clears).
+    const sent = [];
+    const clearing = createClearing({ serve: async (method, params) => (sent.push([method, params]), { ok: true, result: { cleared: [{ part: 'worktree', bytes: 11_534_336, files: 1, failed: 0 }], usage: u } }) });
+    const done = await clearing.clear('worktree');
+    assert.deepEqual(sent, [['storage.clear', { parts: ['worktree'] }]]);
+    assert.match(done.text, /What the snapshots saw change: cleared: 11 MB back \(1 file\)\./);
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
+    const clearPart = screen.slice(screen.indexOf('async function clearPart('), screen.indexOf('async function rebuild('));
+    assert.match(clearPart, /const ask = clearConfirm\(name, st\.usage[^;]*;\s*if \(!\(await call\('confirm', ask\)\)\) return;[\s\S]*clearing\.clear\(name\)/, 'the confirmation first, the clear after a yes');
+    // An index run holds what it is cleared under: "later", said of it, not of the index.
+    const later = clearOutcome('worktree', { ok: false, code: -32004, error: 'An index run is going on', details: { why: 'indexing' } });
+    assert.equal(later.kind, 'later');
+    assert.match(later.text, /this can be cleared once it is done\. Nothing was cleared\./);
+});
+
 test('the memory is never cleared from the app', () => {
-    assert.deepEqual(PARTS.filter((p) => p.clear).map((p) => p.part), ['index', 'snapshots', 'readers']);
+    assert.deepEqual(PARTS.filter((p) => p.clear).map((p) => p.part), ['index', 'snapshots', 'worktree', 'readers']);
     assert.throws(() => clearConfirm('memory', usage()), /not cleared here/);
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
     assert.doesNotMatch(screen, /parts: \[['"]memory/);
