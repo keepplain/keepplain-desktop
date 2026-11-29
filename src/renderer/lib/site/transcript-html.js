@@ -1,6 +1,6 @@
 // Generated from the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`. Do not edit here: change the
 // site's file and sync again. The sha256 of everything below this header:
-// sha256:12cd349cd2f23d4d04bae22634db6ce133a8ac14a63deee628df479fabc801e6
+// sha256:f797c5c3f5d19ce6d1867afa3e586237daf60d495eeedc404e5859043ea7ef64
 
 /** AgentSafety::HIDDEN. */
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
@@ -44,8 +44,8 @@ export function transcriptStats(turns, subagents = []) {
     let calls = 0;
     let unseen = 0;
     for (const sub of subagents) {
-        // A subagent whose conversation did not come: its head's counts.
-        if (!sub.turns.length) {
+        // A subagent whose conversation did not come, or came in part (SubagentView.partial): its head's counts.
+        if (!sub.turns.length || sub.partial) {
             calls += sub.stats.calls;
             unseen += sub.stats.files;
             continue;
@@ -556,10 +556,10 @@ function callInput(call) {
 }
 /** A subagent's own calls and changed files (its hand-back is no call), and how many of those files are outside the project. */
 function subCounts(sub) {
-    // Not read yet, or read in part (a view that loads a conversation as it opens): its turns as its head says
-    // (turnCount, transcriptTurns.ts subagentTurnCount); counted here the same way only without one.
-    if (!sub.turns.length)
-        return { turns: sub.turnCount ?? 0, calls: sub.stats.calls, files: sub.stats.files, outside: 0 };
+    // Not read yet, or read in part (SubagentView.partial: a view that loads a conversation as it opens): all its
+    // numbers as its head says (turnCount, stats, filesOutside), never the part's; counted here only from a whole one.
+    if (!sub.turns.length || sub.partial)
+        return { turns: sub.turnCount ?? 0, calls: sub.stats.calls, files: sub.stats.files, outside: Math.min(sub.filesOutside ?? 0, sub.stats.files) };
     const changed = new Map(sub.turns.filter((t) => t.change).map((t) => [`${t.change.root ?? ''}/${t.change.path}`, t.change.outside === true]));
     return {
         turns: sub.turnCount ?? sub.turns.filter((t) => t.role !== 'tool').length,

@@ -24,7 +24,7 @@ import { indexNote, turnOn } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
-import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
+import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
@@ -154,6 +154,7 @@ function withKeptTurns(id, subs) {
         // Its whole task and report, read with its turns.
         if (typeof read.task === 'string') head.task = read.task;
         if (read.report !== undefined) head.report = read.report;
+        markPartial(head);
     }
 
     return subs;
@@ -188,12 +189,11 @@ async function readSub(sv, head, { more = false } = {}) {
         const whole = {};
         if (typeof r.result.task === 'string' && r.result.task !== head.task) whole.task = r.result.task;
         if (typeof r.result.report === 'string' && r.result.report !== head.report) whole.report = r.result.report;
-        if (Object.keys(whole).length) {
-            Object.assign(head, whole, { cut: { task: false, report: false } });
-            sv.subs = { ...sv.subs };
-        }
+        if (Object.keys(whole).length) Object.assign(head, whole, { cut: { task: false, report: false } });
         head.next = r.result.next_cursor;
         head.total = r.result.total ?? head.total;
+        // Read in part, or all of it now: its numbers are the head's until it is all read (markPartial).
+        if (markPartial(head) || Object.keys(whole).length) sv.subs = { ...sv.subs };
         keptOf(sv.id).turns.set(head.id, { turns: head.turns, next: head.next, task: head.task, report: head.report });
     }
     paintSub(sv, head);
@@ -201,16 +201,25 @@ async function readSub(sv, head, { more = false } = {}) {
 
 /**
  * A subagent's block drawn again where it is, its conversation as read now: only its body is put in, so what is above it
- * does not move, and the block stays where it is on the screen.
+ * does not move, and the block stays where it is on the screen. An agent of a workflow run: the run's first line too
+ * (its sum of calls is its agents'), its words put in its summary, which stays (and the focus on it).
  */
 function paintSub(sv, head) {
     const anchor = anchorOf(sv.subs, head);
+    const at = head.run ? sv.subs.workflows.findIndex((w) => w.id === head.run) : -1;
+    const run = at >= 0 ? `kt-r-${at + 1}` : null;
     for (const [key, el] of sv.rendered) {
         const old = el.querySelector(`#${anchor}`);
         if (!old) continue;
         const item = sv.items[sv.index.get(key)];
         if (!item) continue;
-        const fresh = blockElement(sv, item).querySelector(`#${anchor}`);
+        const drawn = blockElement(sv, item);
+        const fresh = drawn.querySelector(`#${anchor}`);
+        if (run) {
+            const line = el.querySelector(`#${run} > summary`);
+            const now = drawn.querySelector(`#${run} > summary`);
+            if (line && now && line.innerHTML !== now.innerHTML) line.innerHTML = now.innerHTML;
+        }
         const body = old.querySelector(':scope > .kt-sa-body');
         const next = fresh?.querySelector(':scope > .kt-sa-body');
         if (!body || !next) continue;
@@ -254,35 +263,8 @@ function decorateSubs(sv, el) {
         const add = (html) => (end ? end.insertAdjacentHTML('beforebegin', html) : body.insertAdjacentHTML('beforeend', html));
         if (head.error) add(`<p class="sv-sub-note bad">${esc(head.error)} <button class="link" data-action="sv-sub-more" data-anchor="${block.id}">Try again</button></p>`);
         else if (head.reading) add(`<p class="sv-sub-note"><span class="spinner"></span> Reading its conversation…</p>`);
-        else if (head.turns.length && moreToRead(head)) {
-            add(`<p class="sv-sub-note">${esc(partWords(head))} <button class="btn sm" data-action="sv-sub-more" data-anchor="${block.id}">Read the next part</button></p>`);
-            // The renderer takes its turns from the head (turnCount), but counts calls and files in the turns it was
-            // given: in its first line and its foot they are the whole conversation's (the head's). Without turnCount
-            // (an older program) no number of turns until it is all read: the part's would be wrong.
-            const whole = Number.isInteger(head.turnCount);
-            const stat = block.querySelector(':scope > summary .kt-sa-stat');
-            if (stat) {
-                const calls = Number(head.stats?.calls ?? 0);
-                const parts = [...stat.querySelectorAll(':scope > span')].filter((s) => whole || !/^[\d,]+ turns?$/.test(s.textContent)).map((s) => (/^[\d,]+ calls?$/.test(s.textContent) ? `<span>${calls.toLocaleString('en-US')} ${calls === 1 ? 'call' : 'calls'}</span>` : s.outerHTML));
-                stat.innerHTML = parts.join(' · ');
-            }
-            // Its calls and files changed: the head's, as before its conversation is read (how many of them are outside
-            // the project only the whole conversation says). Its subagents, tokens, cost and model are the head's
-            // already, and "↑ fold" stays. Each part by what it says: the renderer's foot has parts that come and go.
-            const foot = body.querySelector(':scope > .kt-sa-foot');
-            if (foot) {
-                const n = (k, one, many) => `<span>${esc(`${k.toLocaleString('en-US')} ${k === 1 ? one : many}`)}</span>`;
-                const files = Number(head.stats?.files ?? 0);
-                const parts = [...foot.children].flatMap((s) => {
-                    const t = s.textContent;
-                    if (/^[\d,]+ turns?$/.test(t)) return whole ? [s.outerHTML] : [];
-                    if (/^[\d,]+ tool calls?$/.test(t)) return [n(Number(head.stats?.calls ?? 0), 'tool call', 'tool calls')];
-                    if (/^(?:no files changed|[\d,]+ files? changed)/.test(t)) return [files ? n(files, 'file changed', 'files changed') : '<span>no files changed</span>'];
-                    return [s.outerHTML];
-                });
-                foot.innerHTML = parts.join(' · ');
-            }
-        }
+        // Read in part: how much, and the next part. Its numbers are the head's (markPartial: the renderer says them).
+        else if (head.turns.length && moreToRead(head)) add(`<p class="sv-sub-note">${esc(partWords(head))} <button class="btn sm" data-action="sv-sub-more" data-anchor="${block.id}">Read the next part</button></p>`);
     }
 }
 

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { renderTurns, renderUnplacedSubagents } from '../src/renderer/lib/site/transcript-html.js';
 import { subagentWhere, whoseTurn } from '../src/renderer/search-view.js';
 import { addPart, changeNth, emptyTurns, itemsOf } from '../src/renderer/session-view.js';
-import { byAnchor, cursorOf, hasUnplaced, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../src/renderer/session-subagents.js';
+import { byAnchor, cursorOf, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../src/renderer/session-subagents.js';
 
 const usage = (n) => ({ models: { 'claude-opus-5-5': { input: n, output: 0, cache_read: 0, cache_write: 0 } } });
 const head = (over) => ({
@@ -114,6 +114,47 @@ test('a conversation read in parts says one number of turns folded, read in part
     assert.equal(moreToRead(long), true);
     long.next = null;
     assert.equal(moreToRead(long), false, 'the program says no next part');
+});
+
+test('an agent read in part says the numbers of its whole conversation, as its run does, before, while and after it is read', () => {
+    // A run of two agents: 53 and 18 calls in their heads; the first one's conversation read 50 calls at a time.
+    const subs = subagentsOf({
+        subagents: {
+            subagents: [
+                head({ id: 'r1a', run: 'run-1', phase: 'Find', description: 'Finder A', cursor: null, turns: 106, turn_count: 2, files_outside: 1, stats: { calls: 53, files: 2, lines: 9 } }),
+                head({ id: 'r1b', run: 'run-1', phase: 'Find', description: 'Finder B', cursor: null, turns: 36, turn_count: 2, stats: { calls: 18, files: 0, lines: 0 } }),
+            ],
+            workflows: [{ id: 'run-1', name: 'audit', summary: 'Audit the code', started: 0, status: 'done', cursor: 8 }],
+        },
+    });
+    const a = subs.subagents[0];
+    let shown = subs;
+    const draw = () => renderTurns(TURNS.slice(4), { agent: 'Claude Code', prompts: 0, before: 0, subagents: shown });
+    const numbers = (html) => ({
+        row: html.slice(html.indexOf('id="kt-s-1"')).match(/<span class="kt-sa-stat">(.*?)<\/span><\/span>/)?.[1].replace(/<[^>]+>/g, ''),
+        run: html.slice(html.indexOf('id="kt-r-1"')).match(/<span class="kt-sa-stat">(.*?)<\/span><\/span>/)?.[1].replace(/<[^>]+>/g, ''),
+        // Its foot: its files changed, and how many of them are outside the project (the program's files_outside).
+        foot: html.slice(html.indexOf('id="kt-s-1"')).match(/class="kt-sa-foot">(.*?)<\/p>/)?.[1].replace(/<[^>]+>/g, '').match(/[^·]*files? changed[^·]*/)?.[0].trim(),
+    });
+    const whole = numbers(draw());
+    assert.match(whole.row, /^53 calls · 2 files/);
+    assert.match(whole.run, /^71 calls/);
+    assert.equal(whole.foot, '2 files changed, 1 outside the project');
+    // Read in part: its calls so far are 50 of 53, its files 1 of 2.
+    const call = (i) => turn({ role: 'tool', call: 'Edit', text: `Edit {"file_path":"f${i}.md"}`, ...(i < 1 ? { change: { path: 'f0.md', op: 'update' } } : {}) });
+    a.turns.push(turn({ role: 'user', text: 'Find it.' }), ...Array.from({ length: 50 }, (_, i) => call(i)));
+    a.next = 51;
+    if (markPartial(a)) shown = { ...subs };
+    assert.deepEqual(numbers(draw()), whole, 'read in part: the same numbers');
+    assert.equal(a.partial, true);
+    // Read to its end: no longer partial, and still the same.
+    a.turns.push(...Array.from({ length: 3 }, (_, i) => call(50 + i)), turn({ role: 'tool', reply: true, text: 'done', change: { path: 'f1.md', op: 'add', outside: true } }));
+    a.next = null;
+    if (markPartial(a)) shown = { ...subs };
+    assert.deepEqual(numbers(draw()), whole, 'read whole: the same numbers');
+    assert.equal(a.partial, undefined);
+    assert.equal(markPartial(a), false, 'unchanged: no new object needed');
+    assert.equal(markPartial(subs.subagents[1]), false, 'not read at all: no mark');
 });
 
 test('the subagents and runs no call starts come after the session’s last turn, once it is read, drawn as the site draws them', () => {

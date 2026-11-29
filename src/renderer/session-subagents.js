@@ -14,7 +14,8 @@ export const SUB_PART = 100;
 /**
  * The renderer's Subagents from sessions.get's: each head with turns [] (the program's turns, the rows of its
  * conversation to read a part at a time, kept as total), its turnCount (turn_count: its turns as the renderer counts
- * them, the site's rule, the same before it is read, read in part and whole), the workflows, price (the usd the program
+ * them, the site's rule, the same before it is read, read in part and whole) and filesOutside (files_outside: of the
+ * files it changed, those outside the project, by the same rule), the workflows, price (the usd the program
  * priced each head's usage at), and unplaced: the subagents and runs no call of the session starts (unplaced in their
  * heads, the site's rule), drawn after the session's last turn. null when the session has none.
  */
@@ -25,6 +26,9 @@ export function subagentsOf(info) {
     const subagents = given.subagents.map((h) => {
         const head = { ...h, total: Number(h.turns ?? 0), turns: [], next: 0 };
         if (Number.isInteger(h.turn_count)) head.turnCount = h.turn_count;
+        // How many of the files it changed are outside the project, in its whole conversation: said while it is read in
+        // part (the renderer's filesOutside), where the part read would say fewer.
+        if (Number.isInteger(h.files_outside)) head.filesOutside = h.files_outside;
         if (head.usage && typeof head.usage === 'object') usd.set(head.usage, h.usd ?? null);
         return head;
     });
@@ -126,6 +130,21 @@ const HAND_BACK = 'SubagentHandback';
 
 /** Whether more of a head's conversation is there to read. */
 export const moreToRead = (head) => head.next !== null && head.turns.length < head.total;
+
+/**
+ * The renderer's SubagentView.partial on a head as read now: true while its conversation is read in part (some of it,
+ * not all), so every number of it (its folded line, its foot, its row in a run, the run's sum) is the head's, not the
+ * part's; none before any of it is read (the renderer takes the head's then anyway) or once all of it is. Returns whether
+ * it changed: the renderer's index copies the heads, so a change needs a new Subagents object.
+ */
+export function markPartial(head) {
+    const partial = head.turns.length > 0 && moreToRead(head);
+    if (Boolean(head.partial) === partial) return false;
+    if (partial) head.partial = true;
+    else delete head.partial;
+
+    return true;
+}
 
 /**
  * Where a background subagent's report came in the session, as the renderer takes it (SubagentView.reported): the turn
