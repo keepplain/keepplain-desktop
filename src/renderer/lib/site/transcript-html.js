@@ -1,6 +1,6 @@
 // Generated from the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`. Do not edit here: change the
 // site's file and sync again. The sha256 of everything below this header:
-// sha256:f797c5c3f5d19ce6d1867afa3e586237daf60d495eeedc404e5859043ea7ef64
+// sha256:14a06bf0a9c6a3f8391c375d4fcfab1ef7236ab4b438e04251f3ff34a32ad8a0
 
 /** AgentSafety::HIDDEN. */
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
@@ -444,7 +444,9 @@ function toolItems(turns) {
         if (turn.call) {
             last = { call: turn, results: [] };
             items.push(last);
-            waiting.push(last);
+            // A call whose answer had nothing to read (no_output, transcriptTurns.ts turnsOf) waits for none.
+            if (!turn.flags.includes('no_output'))
+                waiting.push(last);
         }
         else if (turn.commit) {
             items.push({ alone: turn });
