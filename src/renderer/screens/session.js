@@ -798,20 +798,16 @@ function gapElement(item) {
  */
 function draw(sv) {
     if (sv.dead || sv.phase !== 'ready' || !sv.dom.scroll.isConnected) return;
-    const { scroll, padTop, padBottom } = sv.dom;
+    const { scroll, padBottom } = sv.dom;
     // A view at the end stays at the end, whatever the turns above it turn out to measure; not when a turn in it was
     // opened (it opens downwards, as anywhere else), nor while the scrollbar is dragged.
     const stick = sv.stickEnd && !sv.target && !sv.resized && !sv.dragging && atEnd(sv);
     sv.resized = false;
     for (let pass = 0; pass < 6; pass++) {
         const { offsets } = layout(sv);
-        const height = offsets[sv.items.length];
-        const viewTop = stick ? Math.max(0, height - scroll.clientHeight) : viewTopFor(sv, offsets);
+        const viewTop = stick ? Math.max(0, offsets[sv.items.length] - scroll.clientHeight) : viewTopFor(sv, offsets);
         const usedTop = viewTop + listTop(sv);
-        const { start, end } = visibleRange(offsets, viewTop, viewTop + scroll.clientHeight, OVERSCAN);
-        place(sv, start, end, offsets);
-        padTop.style.height = `${offsets[start] ?? 0}px`;
-        padBottom.style.height = `${height - (offsets[end] ?? height)}px`;
+        placeAround(sv, offsets, viewTop);
         if (stick) scroll.scrollTop = scroll.scrollHeight;
 
         let changed = false;
@@ -838,6 +834,19 @@ function draw(sv) {
     }
     if (stick) scroll.scrollTop = scroll.scrollHeight;
     afterDraw(sv);
+}
+
+/**
+ * The items of the list laid out as $offsets around a view whose top is $viewTop (OVERSCAN around it) put in the page,
+ * the spacers taking the room of the rest.
+ */
+function placeAround(sv, offsets, viewTop) {
+    const { scroll, padTop, padBottom } = sv.dom;
+    const height = offsets[sv.items.length];
+    const { start, end } = visibleRange(offsets, viewTop, viewTop + scroll.clientHeight, OVERSCAN);
+    place(sv, start, end, offsets);
+    padTop.style.height = `${offsets[start] ?? 0}px`;
+    padBottom.style.height = `${height - (offsets[end] ?? height)}px`;
 }
 
 /** Puts items start..end-1 in the list in order, reusing those drawn already; the rest leave the page. */
@@ -1041,9 +1050,17 @@ function settle(sv) {
     // The line jumped to (a prompt, a message) is the one marked in the list, though a short one may show the next one in
     // the top quarter of the view, until the person scrolls.
     sv.pinned = sv.prompts.some((p) => p.cursor === cursor) ? cursor : null;
+    // The turns of the place jumped to go in the page before the view goes there. The browser picks what it keeps in
+    // place (its scroll anchor) at the first layout after the view moved, and keeps it until the view moves again: with
+    // the turns still drawn for where the view was, it would see only the spacers there, which are never an anchor, and
+    // take the list itself, which nothing above moves; a later pass that lands on the same scrollTop does not move the
+    // view, so the list would stay the anchor and the turns measured above (a block opened there, a part read) would push
+    // the place out of view.
     for (let pass = 0; pass < 3; pass++) {
         const { offsets } = layout(sv);
-        scroll.scrollTop = Math.max(0, topOf(sv.items, offsets, cursor) + listTop(sv) + (delta ?? -JUMP_MARGIN));
+        const at = Math.max(0, topOf(sv.items, offsets, cursor) + listTop(sv) + (delta ?? -JUMP_MARGIN));
+        placeAround(sv, offsets, at - listTop(sv));
+        scroll.scrollTop = at;
         draw(sv);
     }
     sv.target = null;
