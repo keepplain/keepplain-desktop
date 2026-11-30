@@ -7,10 +7,11 @@
 // is put once (the app keeps the answer per site and account); the comparison shows only what is there; and only the
 // index methods the app calls are let through.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -174,9 +175,11 @@ test('the comparison: what leaves first, only what is there, no numbers', () => 
 test('only the index, storage and statistics methods the app calls get through', () => {
     const index = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('index.'));
     assert.deepEqual(index.sort(), ['index.count', 'index.enable', 'index.run', 'index.status']);
-    // The Storage page (screens/storage.js) calls these three.
+    // The Storage page (screens/storage.js) calls these four (19: storage.restore, the way back of a clear), the long
+    // ones given the time they take.
     const storage = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('storage.'));
-    assert.deepEqual(storage.sort(), ['storage.clear', 'storage.keep', 'storage.usage']);
+    assert.deepEqual(storage.sort(), ['storage.clear', 'storage.keep', 'storage.restore', 'storage.usage']);
+    assert.ok(SERVE_METHODS['storage.restore'].timeoutMs >= 5 * 60_000, 'reading the snapshots takes minutes');
     // The Statistics screen (screens/stats.js) calls these two, and nothing else of stats.*.
     const stats = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('stats.'));
     assert.deepEqual(stats.sort(), ['stats.prices', 'stats.usage']);
@@ -194,4 +197,28 @@ test('a run going on that nothing was heard of for a while is asked after, so th
     assert.equal(askAgain({ enabled: false, built: true, run: null }, 0, at), false);
     assert.equal(askAgain({ ...going, built: true, run: { ...going.run, scope: 'sessions' } }, 0, at), false);
     assert.ok(PROGRESS_QUIET_MS <= 15_000, 'the count catches up within seconds');
+});
+
+test('the sidebar says an index that is empty, or left sessions unread, while no run goes (finding 2: it said nothing after a clear)', () => {
+    const done = { status: 'done', scope: 'all', done: 1799, total: 1799, failed: 0 };
+    // Cleared: empty, the way to Storage (where it is read back).
+    const empty = idleIndexLine({ enabled: true, built: true, sessions: 0, run: done });
+    assert.equal(empty.text, 'Index is empty');
+    assert.deepEqual(empty.action, ['ix-storage', 'Open Storage']);
+    assert.match(empty.body, /it was cleared\..*until it is read back, on the Storage page\./);
+    // The last run of every session could not read some (a full disk): said, with the way to read them again.
+    const unread = idleIndexLine({ enabled: true, built: true, sessions: 1591, run: { ...done, failed: 206, error: 'claude-code fb779ee1: database or disk is full' } });
+    assert.equal(unread.text, '206 sessions not read');
+    assert.deepEqual(unread.action, ['ix-run', 'Read them again']);
+    assert.match(unread.body, /could not read 206 sessions: claude-code fb779ee1: database or disk is full\./);
+    // Nothing to say: read through; a run going (its own line); off; a hook's run of a few sessions that failed one.
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 1799, run: done }), null);
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 0, run: { ...done, status: 'running' } }), null);
+    assert.equal(idleIndexLine({ enabled: false, built: true, sessions: 0, run: done }), null);
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 9, run: { ...done, scope: 'sessions', failed: 1 } }), null);
+    // The sidebar asks it before its "N sessions indexed", and the line opens to its words.
+    const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
+    const asked = part.indexOf('const idle = idleIndexLine(st);\n    if (idle) return idle;');
+    assert.ok(asked > 0 && asked < part.indexOf("if (loc.finished) return { kind: 'done'"), 'asked, before "N sessions indexed"');
+    assert.match(part, /\} else if \(line\.body\) \{\s*body = `<p>\$\{esc\(line\.body\)\}<\/p>`;/);
 });

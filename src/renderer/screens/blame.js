@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -60,11 +60,13 @@ const join = (root, path) => `${String(root).replace(/[\\/]+$/, '')}/${path}`;
  * from; part: {from, to} of a long file; goto: {from, to}, lines to pick and show with the panel open (an address from an
  * editor, keepplain://blame: app.js).
  */
-export async function openBlame(file, { at = null, back = null, part = null, goto = null, editor = null } = {}) {
+export async function openBlame(file, { at = null, back = null, part = null, goto = null, editor = null, again = false } = {}) {
     const b = state.blame;
     // editor: opened from an editor's address ({line, to}), said above the code; one the app could not read ({refused}):
     // Blame shows what it showed, and says nothing was opened.
     b.editor = editor;
+    // again: the file changed on the disk while it was shown, and it is shown again at the lines picked (blameAgain).
+    b.again = again;
     if (!file) {
         if (state.view !== 'blame') go('blame');
         else render();
@@ -83,10 +85,12 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     if (b.seq !== seq) return;
     if (!r.ok) {
         b.phase = 'failed';
+        // A part asked past the file's end (it got shorter since): the part that holds its last line, or the whole file.
+        const has = r.details?.lines;
+        if (part && r.code === -32602 && Number.isInteger(has) && has > 0) {
+            return openBlame(file, { back, goto, editor, again, part: has > MAX_LINES ? partAt(Math.min(part.from, has), has, PART) : null });
+        }
         b.why = r.details?.why ?? (r.code === -32602 ? 'not_whole' : null);
-        // Outside any repository git cannot tell a file that is not there from one it does not track: asked of the disk.
-        if (b.why === 'not_git' && (await call('fileExists', { file })) === false) b.why = 'not_found';
-        if (b.seq !== seq) return;
         b.lines = r.details?.lines ?? null;
         b.error = r.code === 'old_program' || r.code === -32601 ? 'old' : friendly(r.error, r.code);
         // Kept in Opened in Blame: a file there (a long one too), never one that is not.
@@ -186,6 +190,9 @@ async function loadHistory({ more = false } = {}) {
     let r = await ask();
     if (!r.ok && r.code === -32002 && b.hist === h && (await renewTicket())) r = await ask();
     if (b.hist !== h) return;
+    // The file changed on the disk since it was blamed: its past would be of other lines. Blamed again at the same lines,
+    // this tab still open, and said so once.
+    if (!r.ok && r.code === -32007) return blameAgain();
     h.loading = false;
     if (!r.ok) {
         if (r.code === -32002) return;
@@ -220,8 +227,15 @@ async function renewTicket() {
         console.debug(`blame ${d.file}: the ticket was too old; blame.file asked again, the same lines`);
         return true;
     }
-    openBlame(b.file, { back: b.back, part: b.part, goto: { ...b.sel } });
+    blameAgain();
     return false;
+}
+
+/** The file as it is on the disk now, blamed again at the lines picked (the tab open stays), and said so once. */
+function blameAgain() {
+    const b = state.blame;
+    if (!b.file) return;
+    openBlame(b.file, { back: b.back, part: b.part, editor: b.editor, goto: b.sel ? { ...b.sel } : null, again: true });
 }
 
 /** The version the keys are on ([ and ]): the next or the one before, in view; past the last, the next page. */
@@ -622,9 +636,31 @@ function stepsHtml() {
 
 /* ---------- selecting, the keys' focus, scrolling ---------- */
 
+/** How often at most the file shown is asked after (checkChanged). */
+const CHANGED_CHECK_MS = 3000;
+let changedAsked = 0;
+
+/**
+ * Whether the file shown changed on the disk since Blame read it: blame.edits asked again with its ticket (the same
+ * answer, and changed true once the file is not as read), when the window comes back into focus and when a line is
+ * picked, at most every CHANGED_CHECK_MS. A changed file is said above the code (diskNote), with Blame again.
+ */
+async function checkChanged() {
+    const b = state.blame;
+    const d = b.doc;
+    if (state.view !== 'blame' || !d?.lineEdits || d.changed || !d.ticket || Date.now() - changedAsked < CHANGED_CHECK_MS) return;
+    changedAsked = Date.now();
+    const r = await serve('blame.edits', { ticket: d.ticket });
+    if (b.doc !== d || !r.ok || r.result?.changed !== true) return;
+    d.changed = true;
+    render();
+}
+window.addEventListener('focus', () => checkChanged());
+
 function select(from, to, { scroll = true, focusGroup: withFocus = true } = {}) {
     const b = state.blame;
     if (!b.doc) return;
+    checkChanged();
     b.sel = { from: Math.min(from, to), to: Math.max(from, to) };
     if (withFocus) b.focus = view.byLine[indexOf(b.doc, b.sel.from)]?.i ?? -1;
     paintRows();
@@ -996,6 +1032,9 @@ function notesHtml() {
     const b = state.blame;
     const e = b.editsError;
     let out = editorBarHtml();
+    // The file changed on the disk since it was read, or was shown again for it.
+    const disk = diskNote(b.doc, b.again);
+    if (disk) out += `<div class="from-bar disk-bar${disk.kind === 'warn' ? ' warn' : ''}" role="status">${icon(disk.kind === 'warn' ? 'alert' : 'refresh', 'sm')}<span class="grow">${esc(disk.text)}</span>${disk.action ? `<button class="btn xs" data-action="${disk.action.name}">${esc(disk.action.label)}</button>` : ''}</div>`;
     if (e) {
         if (e.code === -32005) {
             const going = indexState(state.local?.status) === 'going';
@@ -1190,6 +1229,7 @@ registerScreen({
         click: {
             'bl-palette': () => openPalette(),
             'bl-reload': () => state.blame.file && openBlame(state.blame.file, { part: state.blame.part }),
+            'bl-again': () => blameAgain(),
             'bl-part': (el) => openBlame(state.blame.file, { part: { from: Number(el.dataset.from), to: Number(el.dataset.to) }, back: state.blame.back }),
             'bl-mode': (el) => {
                 const b = state.blame;

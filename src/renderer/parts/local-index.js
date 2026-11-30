@@ -10,8 +10,8 @@
 // Words and pieces: ../setup.js. Its state is state.local.
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
-import { registerActions, setSideStatus } from '../shell.js';
-import { PROGRESS_QUIET_MS, askAgain, countParts, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { go, registerActions, setSideStatus } from '../shell.js';
+import { PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -227,6 +227,9 @@ export function indexLine() {
     if (!st.enabled && loc.hello?.allowed === false && !st.built) return { kind: 'warn', text: 'Index is off in this window' };
     if (s === 'stopped') return { kind: 'warn', text: 'Indexing stopped', action: ['ix-run', 'Continue'] };
     if (s === 'failed' || s === 'busy') return { kind: s === 'failed' ? 'bad' : 'warn', text: s === 'failed' ? 'Indexing failed' : 'Indexing did not start', action: ['ix-run', 'Try again'] };
+    // Empty (cleared), or the last run of every session left some unread: said while no run goes.
+    const idle = idleIndexLine(st);
+    if (idle) return idle;
     if (loc.finished) return { kind: 'done', text: `${plural(st.sessions, 'session')} indexed` };
 
     return null;
@@ -251,6 +254,8 @@ function detailsHtml(line) {
     } else if (line.kind === 'done') {
         const failed = Number(loc.finished?.run?.failed) ? ` ${plural(loc.finished.run.failed, 'session')} could not be read.` : '';
         body = `<p>${plural(st.sessions, 'session')} in ${plural(st.tasks, 'task')}, on this computer. ${connectedAgents().length ? 'Your agents keep it up to date as they work.' : 'No agent is connected: index again from Home to add new sessions.'}${esc(failed)}</p>`;
+    } else if (line.body) {
+        body = `<p>${esc(line.body)}</p>`;
     } else if (line.text === 'Index is off in this window') {
         body = `<p>This KeepPlain was started from an agent's environment. Turning the index on changes what every agent's hooks do, so it is yours to decide, and an agent could otherwise do it for you.</p>
             <p class="muted">Open KeepPlain on its own, not from an agent's terminal: indexing then starts by itself.</p>`;
@@ -387,6 +392,10 @@ registerActions({
         },
         'ix-on': () => turnOn(),
         'ix-run': () => runIndex(),
+        'ix-storage': () => {
+            loc.open = false;
+            go('storage');
+        },
         'ix-retry': () => retry(),
         'ix-update': async () => {
             state.updateAsked = true;

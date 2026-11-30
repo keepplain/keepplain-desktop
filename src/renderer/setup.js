@@ -194,6 +194,26 @@ export function runProgress(run) {
     }
 }
 
+/**
+ * The sidebar's line for an index that is not read through while no run goes (index.status: it says no more than this):
+ * {kind, text, action: [name, label], body} or null. Empty (built, no session: cleared on the Storage page) — the way
+ * to Storage, where it is read back; the last run of every session left sessions unread (it failed on them: a full
+ * disk, a locked file) — read them again.
+ */
+export function idleIndexLine(st) {
+    if (indexState(st) !== 'ready') return null;
+    if (st.built && !Number(st.sessions ?? 0)) {
+        return { kind: 'warn', text: 'Index is empty', action: ['ix-storage', 'Open Storage'], body: 'The index holds no session: it was cleared. Sessions, Search, Tasks and Blame show only the sessions your agents add as they end until it is read back, on the Storage page.' };
+    }
+    const run = st.run;
+    const failed = Number(run?.failed ?? 0);
+    if (run?.scope === 'all' && run.status === 'done' && failed > 0) {
+        return { kind: 'warn', text: `${n(failed)} ${failed === 1 ? 'session' : 'sessions'} not read`, action: ['ix-run', 'Read them again'], body: `The last indexing could not read ${sessions(failed)}${run.error ? `: ${String(run.error).replace(/\.?$/, '.')}` : '.'} Until they are read, Blame and Search do not know of them. Reading again picks them up; the Storage page shows what the index holds.` };
+    }
+
+    return null;
+}
+
 /** A run in a few words for the sidebar: {text, value, max}; the bar only once the total is known. */
 export function runShort(run) {
     if (!run) return null;

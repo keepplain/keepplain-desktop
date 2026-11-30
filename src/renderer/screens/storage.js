@@ -9,9 +9,9 @@ import { agentName, alertHtml, esc, icon, mark, AGENTS } from '../lib/html.js';
 import { call, render, serve, state, toast } from '../core.js';
 import { projectLabel } from '../memory.js';
 import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-index.js';
-import { indexState } from '../setup.js';
+import { indexState, runProgress } from '../setup.js';
 import { go, registerActions, registerScreen } from '../shell.js';
-import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, shares, size, worktreeCleared } from '../storage-view.js';
+import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
 import './storage.css';
 
 /** Projects a part shows before "All N projects". */
@@ -144,6 +144,28 @@ async function clearPart(name) {
     if (r.usage || r.kind === 'later') loadStorage({ quiet: true });
 }
 
+/**
+ * What the snapshots saw of the cleared sessions, brought back (storage.restore; no confirmation: it loses nothing). The
+ * call reads their snapshots under the index's lock (a minute or more), then starts a run that reads them again: the
+ * card says each, the run's count from the sidebar's own state.
+ */
+async function restorePart() {
+    const part = st.usage?.parts?.worktree;
+    if (st.restoring || restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) !== '') return;
+    st.restoring = true;
+    st.result = { kind: 'going', text: 'Reading the snapshots of the cleared sessions… This takes a minute or more; then the index reads those sessions again.', part: 'worktree', spin: true };
+    render();
+    const r = await serve('storage.restore', { parts: ['worktree'] });
+    st.restoring = false;
+    st.result = { ...restoreOutcome(r), part: 'worktree', run: r.ok };
+    if (r.code === -32001) loc.hello = { ...(loc.hello ?? {}), allowed: false };
+    if (r.ok && r.result?.usage) st.usage = r.result.usage;
+    render();
+    // The run it started: the sidebar and this card count it from index.status.
+    if (r.ok || r.code === -32004) await loadLocal();
+    loadStorage({ quiet: true });
+}
+
 async function rebuild() {
     if (going() || clearing.busy() || !st.usage) return;
     if (!(await call('confirm', rebuildConfirm(st.usage, { run: loc.status?.run ?? null })))) return;
@@ -270,10 +292,20 @@ function partHtml(p) {
         // Cleared before: said, so the part does not look as if nothing had ever been there.
         const cleared = p.part === 'worktree' ? worktreeCleared(part) : null;
         if (cleared) extra += `<p class="small muted m0 st-cleared">${esc(cleared)}</p>`;
-        foot = clearButton(p.part, { snapshots: 'Clear the snapshots…', worktree: 'Clear what they saw…' }[p.part] ?? 'Clear the copies…');
+        foot = clearButton(p.part, { snapshots: 'Clear the snapshots…', worktree: 'Clear these changes…' }[p.part] ?? 'Clear the copies…');
+        // Cleared before, its snapshots still there: the way back, with how many it would bring.
+        const back = p.part === 'worktree' ? restoreState(part) : null;
+        if (back) {
+            const off = st.restoring || restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) !== '';
+            foot += `<button class="btn sm" id="st-restore" data-action="st-restore" ${off ? 'disabled' : ''}>${st.restoring ? '<span class="spinner"></span> Bringing back…' : `${icon('refresh', 'sm')}Bring back (${back.count.toLocaleString('en-US')} ${back.count === 1 ? 'session' : 'sessions'})`}</button>`;
+        }
     }
-    const why = p.clear ? whyOff(p.part) : '';
-    const result = st.result?.part === p.part ? resultHtml(st.result) : '';
+    // Why the way back is off says more than why the clear is (there is nothing left to clear once it was).
+    const backOff = p.part === 'worktree' && !st.restoring ? restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) : null;
+    const why = backOff || (p.clear ? whyOff(p.part) : '');
+    // Bringing back: the run it started, counted as it goes.
+    const run = st.result?.part === p.part && st.result.run && going() ? runProgress(loc.status?.run) : null;
+    const result = st.result?.part === p.part ? resultHtml(run ? { ...st.result, text: `${st.result.text} ${/[.…]$/.test(run.text) ? run.text : `${run.text}.`}`, spin: true } : st.result) : '';
 
     return `<section class="card st-part st-${p.part}" aria-labelledby="st-h-${p.part}">
         <div class="card-head"><div class="grow"><h2 id="st-h-${p.part}"><span class="st-dot st-${p.part}" aria-hidden="true"></span>${esc(p.title)}</h2>
@@ -289,7 +321,7 @@ function resultHtml(r) {
     if (!r) return '';
     const kind = { ok: 'ok', partly: 'warn', later: 'warn', refused: 'warn', old: 'warn', going: 'ok', failed: 'bad' }[r.kind] ?? 'warn';
 
-    return `<div class="notice ${kind}" role="status">${icon(kind === 'ok' ? 'check' : 'alert', 'sm')}<div class="grow">${esc(r.text)}</div><button class="btn ghost icon sm" id="st-dismiss" data-action="st-dismiss" aria-label="Close">${icon('x', 'sm')}</button></div>`;
+    return `<div class="notice ${kind}" role="status">${r.spin ? '<span class="spinner"></span>' : icon(kind === 'ok' ? 'check' : 'alert', 'sm')}<div class="grow">${esc(r.text)}</div><button class="btn ghost icon sm" id="st-dismiss" data-action="st-dismiss" aria-label="Close">${icon('x', 'sm')}</button></div>`;
 }
 
 /** The index emptied (cleared here, or before): what waits to be read back, and the button that reads it. */
@@ -432,6 +464,7 @@ registerScreen({
                 loadStorage();
             },
             'st-clear': (el) => clearPart(el.dataset.part),
+            'st-restore': () => restorePart(),
             'st-rebuild': () => rebuild(),
             'st-projects': (el) => {
                 st.open[el.dataset.part] = !st.open[el.dataset.part];

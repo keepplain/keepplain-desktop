@@ -192,7 +192,10 @@ async function blameFile(g, s) {
     if (!s) return null;
     const r = await serve('sessions.files', { id: s.session_id });
 
-    return r.ok ? (r.result.files.find((f) => f.path === g.path)?.file ?? null) : null;
+    // A file in no git repository has no way into Blame (sessions.files repository false).
+    const f = r.ok ? r.result.files.find((x) => x.path === g.path) : null;
+
+    return f && f.repository !== false ? (f.file ?? null) : null;
 }
 
 /** Blame of a file found (the group's Blame), or of it at one session's edit (a hit's Blame). */

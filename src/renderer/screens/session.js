@@ -24,6 +24,7 @@ import { indexNote, turnOn } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
+import { blameWay } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
@@ -772,7 +773,7 @@ const CHANGE_WORDS = new Set(['new', 'changed', 'deleted', 'moved']);
  */
 function blameButtons(sv, el, item) {
     if (!sv.files) return;
-    const files = sv.files.filter((f) => f.file);
+    const files = sv.files.filter((f) => blameWay(f) === 'blame');
     if (!files.length) return;
     const shown = (c) => (c.root ? `${c.root}/${c.path}` : c.path);
     // The session's file a change is of: its path from the project's root, or (a subagent's, read from its call) a
@@ -807,6 +808,7 @@ function blameFromSession(el, event) {
     event?.stopPropagation();
     const sv = state.session;
     const f = sv?.files?.find((x) => x.path === el.dataset.path);
+    if (blameWay(f) === 'not_git') return toast('That file is not in a git repository: Blame tells of files in one.', 'bad');
     if (!f?.file) return toast('That file is not on this computer: its project’s folder is elsewhere.', 'bad');
     const given = el.dataset.turn !== undefined && el.dataset.turn !== '';
     const cursor = given ? Number(el.dataset.turn) : el.dataset.sub ? null : f.cursor;
@@ -830,12 +832,23 @@ async function loadFiles(sv) {
 }
 
 /** "N files changed" opened: each file with its lines added and removed, and Blame when the file is on this computer. */
+/**
+ * A changed file's way into Blame in "Files this session changed": the button, or why there is none — a file in no git
+ * repository (Blame cannot tell of it), or one not on this computer.
+ */
+function fileWayHtml(f) {
+    const way = blameWay(f);
+    if (way === 'blame') return `<button class="btn xs blame-btn" type="button" data-action="sv-blame" data-path="${esc(f.path)}" title="Blame ${esc(f.path)}, this session’s last edit of it opened">${icon('blame', 'sm')}Blame</button>`;
+
+    return way === 'not_git' ? '<span class="away" title="Blame tells of files in a git repository">not in a git repository</span>' : '<span class="away">not on this computer</span>';
+}
+
 function filesHtml(sv) {
     if (!sv.filesOpen) return '';
     const rows = sv.files === undefined || sv.files === null
         ? '<div class="fp"><span class="spinner"></span><span class="muted small">Listing the files…</span></div>'
         : sv.files.length
-            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${f.by_command ? '<span class="badge" title="The git snapshots saw the agent change it by a command: no edit of its shows it">by a command</span>' : ''}<span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${f.file ? `<button class="btn xs blame-btn" type="button" data-action="sv-blame" data-path="${esc(f.path)}" title="Blame ${esc(f.path)}, this session’s last edit of it opened">${icon('blame', 'sm')}Blame</button>` : '<span class="away">not on this computer</span>'}</div>`).join('')
+            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${f.by_command ? '<span class="badge" title="The git snapshots saw the agent change it by a command: no edit of its shows it">by a command</span>' : ''}<span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${fileWayHtml(f)}</div>`).join('')
             : `<p class="small muted">${esc(sv.filesError ?? 'The index lists no file this session changed.')}</p>`;
 
     return `<div class="sv-files-pop" role="dialog" aria-label="Files this session changed"><p class="eyebrow">Files this session changed</p>${rows}</div>`;

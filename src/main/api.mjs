@@ -107,6 +107,11 @@ export const SERVE_METHODS = {
     'storage.usage': { timeoutMs: 15_000 },
     /** The person's decision: clear parts of KeepPlain's copies. The index takes seconds (3.5 s for 480 MB) and is answered when done. */
     'storage.clear': { timeoutMs: 5 * 60_000 },
+    /**
+     * The person's decision: bring back what the snapshots saw of the cleared sessions whose snapshots are still there.
+     * It reads their snapshots under the index's lock (74 s for 229 sessions), then starts a run: answered when read.
+     */
+    'storage.restore': { timeoutMs: 15 * 60_000 },
     /** How long the index keeps sessions, and what each choice takes out now; with {days}, the person's decision. */
     'storage.keep': {},
 

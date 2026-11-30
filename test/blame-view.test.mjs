@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandOf, diskNote, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -282,13 +282,13 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     assert.match(labelOf(d, groups[2]).mark, />who\?</);
     assert.doesNotMatch(labelOf(d, groups[2]).mark + labelOf(d, groups[7]).mark, />\?</);
     // Between turns: by hand, or one of the sessions at work then, counted (the panel names them).
-    assert.equal(words(2), 'By hand or another session | not committed · not sure who: 2 other sessions at work');
+    assert.equal(words(2), 'By hand or another session | not committed · not sure who · 2 other sessions');
     const single = snapshots();
     single.edits.hand2.others = single.edits.hand2.others.slice(0, 1);
-    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · not sure who: 1 other session at work');
+    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · not sure who · 1 other session');
     assert.match(words(3), /Session not indexed yet \| commit aaaaaaa · session efaf2f8e/);
     // In an agent's turns, no command of its writing the file, another session at work: the agent or it, never the agent.
-    assert.equal(words(7), 'Codex or another session | not committed · not sure who: 1 other session at work');
+    assert.equal(words(7), 'Codex or another session | not committed · not sure who · 1 other session');
     for (const [i, n] of [[1, 3], [2, 5], [7, 10]]) {
         const name = text(labelOf(d, groups[i]).t).split(' · ')[0];
         assert.match(text(whyHtml(d, { from: n, to: n })), new RegExp(`^Lines? ${n}\\s*(?:who[?]|you)?\\s*${name}`), `line ${n}: “${name}” in the panel too`);
@@ -309,13 +309,13 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     // its subagents at work then named.
     const rd = text(whyHtml(d, { from: 9, to: 9 }));
     assert.match(rd, /No other session of this computer was at work then, so it is put to this one\./);
-    assert.match(rd, /The command of that stretch that names the file, turn 69: grep -n retry src\/pay\.ts\. It only reads it, or names it in a text it writes elsewhere\. Its subagents at work then: Gateway tests\./);
+    assert.match(rd, /The command of that time that names the file, turn 69: grep -n retry src\/pay\.ts\. It only reads it, or names it in a text it writes elsewhere\. Its subagents at work then: Gateway tests\./);
     assert.match(rd, /it was at work then and no other session of this computer was/);
     assert.doesNotMatch(rd, /writes the file by its text/);
     // No command named the file at all: put to the session the same way, since no other one was at work.
     const bare = snapshots();
     bare.edits.rd.command = null;
-    assert.match(text(whyHtml(bare, { from: 9, to: 9 })), /No other session of this computer was at work then, so it is put to this one\.\s*No command of that stretch names the file\./);
+    assert.match(text(whyHtml(bare, { from: 9, to: 9 })), /No other session of this computer was at work then, so it is put to this one\.\s*No command of that time names the file\./);
     const unknown = snapshots();
     unknown.edits.rd.command.writes = 'unknown';
     assert.match(text(whyHtml(unknown, { from: 9, to: 9 })), /grep -n retry src\/pay\.ts\. It may write it \(a script or a program\), or not: its text does not say\./);
@@ -326,7 +326,7 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     assert.match(seenHtml, /data-action="bl-open-by" data-id="other-sess">Another session’s git snapshots<\/button> saw the change/);
     assert.match(text(seenHtml), /another session’s snapshots saw them change, and a command of this session’s/);
     // An older program's answer (no writes): only that the command names the file, and that it may only read it.
-    assert.match(text(whyHtml(d, { from: 11, to: 11 })), /The last command of that stretch that names the file, turn 71: cat src\/pay\.ts\. It may only read the file\./);
+    assert.match(text(whyHtml(d, { from: 11, to: 11 })), /The last command of that time that names the file, turn 71: cat src\/pay\.ts\. It may only read the file\./);
     assert.doesNotMatch(text(whyHtml(d, { from: 11, to: 11 })), /No other session of this computer/);
     // By hand: said so, only when no session of this computer was at work; the lines marked, the prompt it led to.
     const hand = text(whyHtml(d, { from: 3, to: 4 }));
@@ -342,7 +342,7 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     const dur = whyHtml(d, { from: 10, to: 10 });
     assert.match(text(dur), /Codex or another session/);
     // 18 (finding 5): only what the answer says of the stretch's commands (none names the file here), never "no command writes it".
-    assert.match(text(dur), /Changed while “Format the code” worked\..*No edit call of its wrote this line, and no command of its in that stretch names the file\. Other sessions of this computer were at work then: its agent, or this one:\s*Sync the site’s renderer · Claude Code · its turns mention this folder/s);
+    assert.match(text(dur), /Changed while “Format the code” worked\..*No edit call of its wrote this line, and no command of its at that time names the file\. Other sessions of this computer were at work then: its agent, or this one:\s*Sync the site’s renderer · Claude Code · its turns mention this folder/s);
     assert.doesNotMatch(text(dur), /worked on this/);
     assert.doesNotMatch(text(dur), /command of its writes the file/);
     // A command of the stretch names the file: whether it only reads it, or may write it, as the answer says.
@@ -354,7 +354,7 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     const mayText = text(whyHtml(may, { from: 10, to: 10 }));
     assert.match(mayText, /a command of its names the file and may write it \(a script or a program\): its text does not tell\./);
     assert.match(labelOf(may, groupsOf(may).find((g) => g.from === 10)).title, /no edit call of its; a command of its names the file and may write it/);
-    assert.match(text(dur), /Open the session at that stretch/);
+    assert.match(text(dur), /Open the session at that time/);
     assert.match(text(dur), /You asked · prompt 1 of 2/);
     assert.match(dur, /data-action="bl-open-by" data-id="o-sync"/);
     assert.match(text(dur), /which of them changed it is not known/);
@@ -401,7 +401,7 @@ test('a commit that names no session: its lines found by the git snapshots in it
     assert.match(btw, /Changed between turns\./);
     assert.match(btw, /Memory plan review/);
     assert.match(btw, /12b010f chore\(sync\)/);
-    assert.match(btw, /This session was found by the git snapshots, not by an edit of an agent’s: they saw the file change in its stretch after the commit before 12b010f \(within 7 days\), up to 12b010f\./);
+    assert.match(btw, /This session was found by the git snapshots, not by an edit of an agent’s: they saw the file change while it was at work, after the commit before 12b010f \(within 7 days\), up to 12b010f\./);
     assert.doesNotMatch(btw, /[Nn]ot committed/);
     assert.match(btw, /Then you asked · prompt 4 of 9 · /);
     // The request after the change was another session's message, not the person's: said as that session's.
@@ -417,9 +417,9 @@ test('a commit that names no session: its lines found by the git snapshots in it
     assert.doesNotMatch(cmd, /this session’s agent edited the file after the commit before it/);
     // A line of that commit no stretch holds: what is known, never "committed by hand".
     const left = text(whyHtml(d, { from: 3, to: 3 }));
-    assert.match(left, /Commit 12b010f names no session\. The git snapshots saw other lines of this commit change in sessions’ stretches, but none holds this one/);
+    assert.match(left, /Commit 12b010f names no session\. The git snapshots saw other lines of this commit change while sessions were at work, but none holds this one/);
     assert.doesNotMatch(left, /committed by hand/);
-    assert.match(left, /and the stretches in that time in which the git snapshots saw the file change\. None of them holds these lines\./);
+    assert.match(left, /and the times in it when the git snapshots saw the file change\. None of them holds these lines\./);
     // A commit the snapshots saw nothing of: as before.
     assert.match(text(whyHtml(d, { from: 4, to: 4 })), /committed by hand, or by a session this computer never had/);
     assert.match(text(whyHtml(d, { from: 4, to: 4 })), /There are none\./);
@@ -462,7 +462,9 @@ test('what the snapshots saw, cleared on the Storage page, is said so: not “no
     assert.match(text(label(1).meta), /snapshots cleared/);
     for (const n of [1, 2, 3]) {
         const panel = text(whyHtml(d, { from: n, to: n }));
-        assert.match(panel, /cleared on the Storage page \(for sessions of the last 14 days it comes back when the index reads them again\)/, `line ${n}`);
+        // 19: the clear holds — no promise that it comes back by itself; where it is brought back, and for which sessions.
+        assert.match(panel, /cleared on the Storage page \(for sessions of the last 14 days it can be brought back on the Storage page, while their snapshots are kept\)/, `line ${n}`);
+        assert.doesNotMatch(panel, /comes back|reads them again/, `line ${n}`);
         assert.doesNotMatch(panel, /had no git snapshots|this line is not in them|committed by hand/, `line ${n}`);
     }
     assert.match(text(whyHtml(d, { from: 3, to: 3 })), /What the snapshots saw in that time was cleared on the Storage page\./);
@@ -478,7 +480,7 @@ test('what the snapshots saw, cleared on the Storage page, is said so: not “no
     const cut = whyHtml(d, { from: 4, to: 4 });
     assert.match(text(cut), /the git snapshots saw the file change between .* while “L3: the Session screen” \(Claude Code\) was at work, but kept that change only in part .* whose it is cannot be told\./i);
     assert.doesNotMatch(text(cut), /The last agent edit here/);
-    assert.match(text(cut), /Open the session at that stretch/);
+    assert.match(text(cut), /Open the session at that time/);
     // Its panel names nobody either (seen live: the gutter said so, the panel's line under the author said "likely").
     assert.doesNotMatch(text(cut), /likely/);
     assert.match(text(label(3).meta), /its change kept only in part/);
@@ -702,10 +704,10 @@ test('the full check’s findings on the screen: Shift + click a range on the co
     assert.match(screen, /for \(const x of runs\) x\.tabIndex = x === stop \? 0 : -1;/);
     // 18. A path outside the projects: no "/" before its first part.
     assert.match(screen, /parts\.map\(\(p, k\) => `\$\{k \|\| project \? '<span class="cs">\/<\/span>' : ''\}<span>/);
-    // 18. Outside a repository, a file that is not there is said not to be there (asked of the disk).
-    assert.match(screen, /if \(b\.why === 'not_git' && \(await call\('fileExists', \{ file \}\)\) === false\) b\.why = 'not_found';/);
-    const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /if \(method === 'fileExists'\) return typeof params\?\.file === 'string' && params\.file\.length <= 1000 && \/\^\(\?:\[A-Za-z\]:\[\\\\\/\]\|\\\/\)\/\.test\(params\.file\) && existsSync\(params\.file\);/);
+    // 18. Outside a repository, a file that is not there: the program says not_found itself now (plugin-blame-9), so the
+    // app no longer asks the disk.
+    assert.doesNotMatch(screen, /fileExists/);
+    assert.doesNotMatch(readFileSync(new URL('../main.mjs', import.meta.url), 'utf8'), /fileExists/);
     // 18. A file dropped on the window on another screen: opened in Blame, not ignored.
     const shell = readFileSync(new URL('../src/renderer/shell.js', import.meta.url), 'utf8');
     assert.match(shell, /if \(screen\?\.drop\) return screen\.drop\(event\);\s*const file = event\.dataTransfer\?\.files\?\.\[0\];\s*const path = file \? window\.ct\.pathOf\?\.\(file\) : null;\s*if \(path\) openBlame\(path\);/);
@@ -832,4 +834,65 @@ test('the wording table as accepted: what each label says is what is known, in t
     // "no session found" in the gutter and the panel alike; the panel's sentence still says what that means.
     const ns = text(whyHtml(d, { from: 14, to: 14 }));
     assert.match(ns, /no session found\s*No session found\. No agent session is behind commit bbbbbbb in the time the index holds: committed by hand, or by a session this computer never had\./);
+});
+
+test('“stretch” is said nowhere on the screen: every panel, card and version speaks of “that time”', () => {
+    const all = [];
+    for (const d of [doc(), snapshots(), step6()]) {
+        for (const g of groupsOf(d)) {
+            const l = labelOf(d, g);
+            all.push(l.t, l.meta, l.title, whyHtml(d, { from: g.from, to: g.to }));
+        }
+        all.push(whyHtml(d, { from: d.lines[0].n, to: d.lines.at(-1).n }), ownersHtml(d), summaryHtml(d));
+    }
+    const h = history();
+    all.push(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { all: new Set(h.versions.map((v) => v.key)) }));
+    for (const v of h.versions) all.push(versionBodyHtml('F:/shop/src/pay.ts', v));
+    // What a person reads: the text, and the titles shown on hover (not the attributes that carry the program's keys).
+    const seen = all.map((h) => `${text(h)} ${[...String(h).matchAll(/ (?:title|aria-label)="([^"]*)"/g)].map((m) => m[1]).join(' ')}`).join('\n');
+    assert.doesNotMatch(seen, /stretch/i);
+    assert.match(seen, /Open the session at that time/);
+});
+
+test('decision 1: a change not known for sure, its second gutter line short enough beside the panel; the whole in its title', () => {
+    const d = snapshots();
+    const g = groupsOf(d).find((x) => x.from === 5);
+    const l = labelOf(d, g);
+    assert.equal(text(l.meta), 'not committed · not sure who · 2 other sessions');
+    assert.doesNotMatch(text(l.meta), /at work/);
+    assert.match(l.title, /while other sessions were at work/);
+});
+
+test('16. the file changed on the disk: said above the code with Blame again; shown again, said once', () => {
+    const d = { ...doc(), changed: true };
+    assert.deepEqual(diskNote(d), { kind: 'warn', text: 'The file changed on the disk since Blame read it: what is shown is the file as it was then.', action: { name: 'bl-again', label: 'Blame again' } });
+    assert.equal(withEdits(fileDoc({ file: 'a', root: 'F:/x', lines: [], commits: {} }), { lines: [], edits: {}, changed: true }).changed, true);
+    assert.equal(withEdits(fileDoc({ file: 'a', root: 'F:/x', lines: [], commits: {} }), { lines: [], edits: {} }).changed, false);
+    assert.deepEqual(diskNote(doc(), true), { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now, at the lines you picked.', action: null });
+    assert.equal(diskNote(doc(), false), null);
+    // The screen: Earlier versions of a file changed since (-32007) blames it again at the same lines, the tab kept;
+    // a part past the file's end (-32602 with lines) opens the part that holds its last line, or the whole file.
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /if \(!r\.ok && r\.code === -32007\) return blameAgain\(\);/);
+    assert.match(screen, /openBlame\(b\.file, \{ back: b\.back, part: b\.part, editor: b\.editor, goto: b\.sel \? \{ \.\.\.b\.sel \} : null, again: true \}\);/);
+    assert.match(screen, /if \(part && r\.code === -32602 && Number\.isInteger\(has\) && has > 0\) \{\s*return openBlame\(file, \{ back, goto, editor, again, part: has > MAX_LINES \? partAt\(Math\.min\(part\.from, has\), has, PART\) : null \}\);/);
+    // Noticed while it is shown: blame.edits asked again with the ticket on the window's focus and on a line picked
+    // (at most every few seconds), its changed said.
+    const check = screen.slice(screen.indexOf('async function checkChanged('), screen.indexOf('function select('));
+    assert.match(check, /const r = await serve\('blame\.edits', \{ ticket: d\.ticket \}\);\s*if \(b\.doc !== d \|\| !r\.ok \|\| r\.result\?\.changed !== true\) return;\s*d\.changed = true;/);
+    assert.match(check, /window\.addEventListener\('focus', \(\) => checkChanged\(\)\);/);
+    assert.match(screen, /function select\(from, to, [^)]*\) \{\s*const b = state\.blame;\s*if \(!b\.doc\) return;\s*checkChanged\(\);/);
+    // 17: a binary file has its own card.
+    assert.match(screen, /binary: \['This is a binary file', 'Blame shows text files/);
+});
+
+test('a file a session changed outside any git repository: no way into Blame, said so (sessions.files repository false)', () => {
+    assert.equal(blameWay({ file: 'F:/x/a.ts', repository: true }), 'blame');
+    assert.equal(blameWay({ file: 'C:/notes/plan.md', repository: false }), 'not_git');
+    assert.equal(blameWay({ file: null, repository: null }), 'away');
+    assert.equal(blameWay({ file: 'F:/x/gone.ts', repository: null }), 'away', 'null: not on this disk, whatever path it had');
+    assert.equal(blameWay({ file: 'F:/x/a.ts' }), 'blame', 'an older program: no field, as before');
+    const session = readFileSync(new URL('../src/renderer/screens/session.js', import.meta.url), 'utf8');
+    assert.match(session, /way === 'not_git' \? '<span class="away" title="Blame tells of files in a git repository">not in a git repository<\/span>'/);
+    assert.match(session, /const files = sv\.files\.filter\(\(f\) => blameWay\(f\) === 'blame'\);/);
 });

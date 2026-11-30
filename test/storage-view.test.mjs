@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, shares, size, worktreeCleared } from '../src/renderer/storage-view.js';
+import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../src/renderer/storage-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const agents = [{ agent: 'claude-code', agent_name: 'Claude Code', sessions: 1770, bytes: 129_492_965 }];
@@ -181,7 +181,12 @@ test('what the snapshots saw change is a part of its own: its line, its share of
     // Once cleared, the part does not look as if nothing had been there: for how many sessions, and what comes back.
     assert.equal(partCount('worktree', { bytes: 49_152, sessions: 0, intervals: 0, cleared: 228 }), 'Cleared for 228 sessions');
     assert.equal(partCount('worktree', { bytes: 700_000, sessions: 2, intervals: 74, cleared: 226 }), 'Changes seen in 2 sessions (74 intervals), cleared for 226 sessions');
-    assert.equal(worktreeCleared({ cleared: 228 }), 'The changes seen by snapshots were cleared for 228 sessions. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.');
+    // 19: the clear holds (it no longer comes back by a reading); what can be brought back, by the program's count.
+    assert.equal(worktreeCleared({ cleared: 228, restorable: 0 }), 'The changes seen by snapshots were cleared for 228 sessions, and that holds: they do not come back by themselves, in Blame or in what is sent to the site. None can be brought back: the snapshots of all 228 sessions are gone (they are kept 14 days).');
+    assert.match(worktreeCleared({ cleared: 228, restorable: 228 }), /It can be brought back for all 228 sessions: their snapshots are still here\.$/);
+    assert.match(worktreeCleared({ cleared: 228, restorable: 30 }), /It can be brought back for 30 sessions of the 228 cleared; the others’ snapshots are gone\.$/);
+    assert.match(worktreeCleared({ cleared: 1, restorable: 1 }), /It can be brought back for that session: its snapshots are still here\.$/);
+    assert.doesNotMatch(worktreeCleared({ cleared: 228, restorable: 30 }), /comes back when|reads them again/);
     assert.equal(worktreeCleared({ cleared: 0 }), null);
     // Its clear is off with no stretch left, though a small file stays (bytes not 0).
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
@@ -202,14 +207,15 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     const c = clearConfirm('worktree', u);
     assert.equal(c.message, 'Clear the changes seen by snapshots?');
     assert.doesNotMatch(`${c.message} ${c.detail}`, /stretch|between turns/);
-    // A small file stays (which sessions had snapshots): not all of it goes back.
-    assert.match(c.detail, /^Most of its 11 MB goes back to the disk: the changes seen in 228 sessions \(554 intervals\)\. A small file stays, with which sessions had snapshots\./);
-    assert.match(c.detail, /The snapshots themselves are kept 14 days\. For sessions older than that this is the only copy/);
-    assert.match(c.detail, /Blame says their snapshots were cleared, and no longer that an agent’s command, another session at work or your own hand made a line\. That does not come back\./);
-    assert.match(c.detail, /For sessions of the last 14 days it comes back from their snapshots when the index reads them again/);
-    // A send to the site takes a session's working tree's changes from this store: after clearing, without them.
-    assert.match(c.detail, /A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here\./);
-    assert.match(c.detail, /memory are not touched/);
+    // 19 (the owner's decision), shorter: what goes back; it does not come back by itself, in Blame nor in sends; the
+    // last 14 days can be brought back with the button, older cannot; the snapshots are not touched; new sessions as usual.
+    assert.equal(c.detail, [
+        'Most of its 11 MB goes back to the disk: the changes seen in 228 sessions (554 intervals).',
+        'What is cleared does not come back by itself: Blame no longer says that an agent’s command, another session at work or your own hand made a line, and a session sent to the site goes without these changes.',
+        'For sessions of the last 14 days you can bring it back with the button on this card, from their snapshots. For older ones it is gone.',
+        'The snapshots themselves are not touched, nor your agents’ session files or the memory. New sessions are recorded as usual.',
+    ].join('\n\n'));
+    assert.doesNotMatch(c.detail, /reads them again|comes back from their snapshots when/);
     // It goes as storage.clear of that part alone, once the person said yes (the screen asks before it clears).
     const sent = [];
     const clearing = createClearing({ serve: async (method, params) => (sent.push([method, params]), { ok: true, result: { cleared: [{ part: 'worktree', bytes: 11_534_336, files: 1, failed: 0 }], usage: u } }) });
@@ -223,6 +229,37 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     const later = clearOutcome('worktree', { ok: false, code: -32004, error: 'An index run is going on', details: { why: 'indexing' } });
     assert.equal(later.kind, 'later');
     assert.match(later.text, /this can be cleared once it is done\. Nothing was cleared\./);
+});
+
+test('19. what was cleared is brought back by the person’s button: its honest count, off when nothing can come back or while indexing, no confirmation, its course and its result said', () => {
+    // The count is the program's (restorable): those whose snapshots are still there; none cleared, no way back at all.
+    assert.equal(restoreState({ cleared: 0, restorable: 0 }), null);
+    assert.deepEqual(restoreState({ cleared: 229, restorable: 200 }), { text: 'It can be brought back for 200 sessions of the 229 cleared; the others’ snapshots are gone.', count: 200, can: true });
+    assert.equal(restoreState({ cleared: 5, restorable: 0 }).can, false);
+    // Off, with why: nothing can come back; indexing (the program refuses it under a run); this window may not decide.
+    assert.equal(restoreOff({ cleared: 5, restorable: 0 }), 'Nothing can be brought back: the snapshots it would come from are gone.');
+    assert.equal(restoreOff({ cleared: 5, restorable: 5 }, { going: true }), 'Indexing is running: this can be brought back once it is done.');
+    assert.match(restoreOff({ cleared: 5, restorable: 5 }, { refused: true }), /off in this window/);
+    assert.equal(restoreOff({ cleared: 5, restorable: 5 }), '');
+    assert.equal(restoreOff({ cleared: 0 }), null);
+    // The result: how many came back, their intervals, those whose snapshots were gone; the run it started.
+    const ok = restoreOutcome({ ok: true, result: { restored: [{ part: 'worktree', sessions: 229, gone: 3, intervals: 644, run: { pid: 1 }, ms: 74_000 }] } });
+    assert.deepEqual(ok, { kind: 'going', text: 'Came back for 229 sessions, 644 intervals; 3 sessions had no snapshots left. The index reads those sessions again now: Blame answers by them as it does.' });
+    assert.equal(restoreOutcome({ ok: true, result: { restored: [{ part: 'worktree', sessions: 0, gone: 2, intervals: 0 }] } }).text, 'Nothing came back; 2 sessions had no snapshots left.');
+    assert.equal(restoreOutcome({ ok: false, code: -32004, details: { why: 'indexing' } }).kind, 'later');
+    assert.equal(restoreOutcome({ ok: false, code: -32601 }).kind, 'old');
+    // The page: storage.restore of that part alone, no confirmation (it loses nothing), "reading the snapshots" while it
+    // is out, then the run's own count; the button named with its count.
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
+    const restore = screen.slice(screen.indexOf('async function restorePart('), screen.indexOf('async function rebuild('));
+    assert.match(restore, /serve\('storage\.restore', \{ parts: \['worktree'\] \}\)/);
+    assert.doesNotMatch(restore, /confirm/);
+    assert.match(restore, /text: 'Reading the snapshots of the cleared sessions…/);
+    assert.match(screen, /runProgress\(loc\.status\?\.run\)/);
+    // One stop at the end of the run's words, whatever they end with (seen live: "waits for it..", "folders….").
+    assert.match(screen, /\$\{\/\[\.…\]\$\/\.test\(run\.text\) \? run\.text : `\$\{run\.text\}\.`\}/);
+    assert.match(screen, /Bring back \(\$\{back\.count\.toLocaleString\('en-US'\)\} \$\{back\.count === 1 \? 'session' : 'sessions'\}\)/);
+    assert.match(screen, /worktree: 'Clear these changes…'/);
 });
 
 test('the memory is never cleared from the app', () => {

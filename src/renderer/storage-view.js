@@ -129,7 +129,59 @@ export function worktreeCleared(part) {
     const cleared = Number(part?.cleared ?? 0);
     if (!cleared) return null;
 
-    return `The changes seen by snapshots were cleared for ${sessions(cleared)}. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.`;
+    return `The changes seen by snapshots were cleared for ${sessions(cleared)}, and that holds: they do not come back by themselves, in Blame or in what is sent to the site. ${restoreState(part).text}`;
+}
+
+/**
+ * The way back of what was cleared (storage.restore, the person's to ask): {text, count, can}. restorable: of the
+ * sessions cleared, those whose snapshots are still there (14 days); the others cannot come back. null when nothing
+ * was cleared.
+ */
+export function restoreState(part) {
+    const cleared = Number(part?.cleared ?? 0);
+    if (!cleared) return null;
+    const restorable = Math.min(cleared, Number(part?.restorable ?? 0));
+    const text = !restorable
+        ? `None can be brought back: the snapshots of ${cleared === 1 ? 'that session are' : `all ${sessions(cleared)} are`} gone (they are kept 14 days).`
+        : restorable === cleared
+            ? `It can be brought back for ${cleared === 1 ? 'that session' : `all ${sessions(cleared)}`}: ${cleared === 1 ? 'its snapshots are' : 'their snapshots are'} still here.`
+            : `It can be brought back for ${sessions(restorable)} of the ${n(cleared)} cleared; the others’ snapshots are gone.`;
+
+    return { text, count: restorable, can: restorable > 0 };
+}
+
+/** Why the button that brings it back is off, in one line (nothing when it works). */
+export function restoreOff(part, { going = false, busy = false, refused = false } = {}) {
+    const state = restoreState(part);
+    if (!state) return null;
+    if (refused) return 'Bringing back is off in this window (opened from an agent’s environment).';
+    if (!state.can) return 'Nothing can be brought back: the snapshots it would come from are gone.';
+    if (going) return 'Indexing is running: this can be brought back once it is done.';
+    if (busy) return 'Another part is being cleared or brought back: one at a time.';
+
+    return '';
+}
+
+/**
+ * A storage.restore answer for the person: {kind, text}. Came back: for how many sessions and intervals, those whose
+ * snapshots were gone, and that the index reads them again now (the sidebar says how far).
+ */
+export function restoreOutcome(r) {
+    if (r?.ok) {
+        const done = (r.result?.restored ?? []).find((x) => x.part === 'worktree') ?? {};
+        const back = Number(done.sessions ?? 0);
+        const gone = Number(done.gone ?? 0);
+        const lost = gone ? `; ${sessions(gone)} had no snapshots left` : '';
+        if (!back) return { kind: 'warn', text: `Nothing came back${lost}.` };
+
+        return { kind: 'going', text: `Came back for ${sessions(back)}, ${n(done.intervals)} ${Number(done.intervals) === 1 ? 'interval' : 'intervals'}${lost}. The index reads ${back === 1 ? 'that session' : 'those sessions'} again now: Blame answers by them as it does.` };
+    }
+    const code = r?.code;
+    if (code === -32004) return { kind: 'later', text: 'Indexing is running right now: this can be brought back once it is done. Nothing was changed.' };
+    if (code === -32001) return { kind: 'refused', text: REFUSED };
+    if (code === 'old_program' || code === -32601) return { kind: 'old', text: 'This needs a newer KeepPlain: restart the app after it updates, or run keepplain update.' };
+
+    return { kind: 'failed', text: `Could not bring it back: ${r?.error || 'KeepPlain did not answer.'}` };
 }
 
 /** The sessions of the index its agents still keep (those a clear or a rebuild reads back). */
@@ -202,11 +254,10 @@ export function clearConfirm(name, usage, { run = null } = {}) {
         return {
             message: 'Clear the changes seen by snapshots?',
             detail: [
-                `Most of its ${size(part.bytes)} goes back to the disk: the ${seenIn(part)}. A small file stays, with which sessions had snapshots.`,
-                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame says their snapshots were cleared, and no longer that an agent’s command, another session at work or your own hand made a line. That does not come back.',
-                'For sessions of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.',
-                'A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here.',
-                `${UNTOUCHED} The index stays, without what it learned from the snapshots.`,
+                `Most of its ${size(part.bytes)} goes back to the disk: the ${seenIn(part)}.`,
+                'What is cleared does not come back by itself: Blame no longer says that an agent’s command, another session at work or your own hand made a line, and a session sent to the site goes without these changes.',
+                'For sessions of the last 14 days you can bring it back with the button on this card, from their snapshots. For older ones it is gone.',
+                'The snapshots themselves are not touched, nor your agents’ session files or the memory. New sessions are recorded as usual.',
             ].join('\n\n'),
             yes: 'Clear it',
         };
