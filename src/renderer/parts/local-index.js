@@ -11,7 +11,7 @@
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { go, registerActions, setSideStatus } from '../shell.js';
-import { PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -173,7 +173,9 @@ window.ct.onServe?.(({ method, params } = {}) => {
         loc.status = { ...(loc.status ?? {}), run: params.run };
         render();
     } else if (method === 'index.finished' && params?.run) {
-        loc.status = { ...(loc.status ?? {}), run: params.run };
+        // Its end and the index as it is (index: from the index itself, told also when the run's state file could not
+        // be written on a full disk, run.state_unwritten): what the sidebar, Home, Storage and Blame say goes by it.
+        loc.status = { ...(loc.status ?? {}), run: params.run, ...('index' in params ? { index: params.index } : {}) };
         // What waited before the run is not what waits after it; the sessions and tasks it read are in index.status.
         loc.count = null;
         // A hook's run of one session is no news; a run of every one that ended well is said for a moment.
@@ -225,11 +227,11 @@ export function indexLine() {
     if (s === 'going' || loc.busy) return { kind: 'going', ...(runShort(st.run) ?? { text: 'Indexing…' }) };
     if (loc.error) return { kind: 'bad', text: 'Indexing did not start', action: ['ix-run', 'Try again'] };
     if (!st.enabled && loc.hello?.allowed === false && !st.built) return { kind: 'warn', text: 'Index is off in this window' };
-    if (s === 'stopped') return { kind: 'warn', text: 'Indexing stopped', action: ['ix-run', 'Continue'] };
-    if (s === 'failed' || s === 'busy') return { kind: s === 'failed' ? 'bad' : 'warn', text: s === 'failed' ? 'Indexing failed' : 'Indexing did not start', action: ['ix-run', 'Try again'] };
-    // Empty (cleared), or the last run of every session left some unread: said while no run goes.
+    // The index not read through (the program's IndexState, or what an older one's status shows): said while no run goes.
     const idle = idleIndexLine(st);
     if (idle) return idle;
+    if (s === 'stopped') return { kind: 'warn', text: 'Indexing stopped', action: ['ix-run', 'Continue'] };
+    if (s === 'failed' || s === 'busy') return { kind: s === 'failed' ? 'bad' : 'warn', text: s === 'failed' ? 'Indexing failed' : 'Indexing did not start', action: ['ix-run', 'Try again'] };
     if (loc.finished) return { kind: 'done', text: `${plural(st.sessions, 'session')} indexed` };
 
     return null;
@@ -255,7 +257,7 @@ function detailsHtml(line) {
         const failed = Number(loc.finished?.run?.failed) ? ` ${plural(loc.finished.run.failed, 'session')} could not be read.` : '';
         body = `<p>${plural(st.sessions, 'session')} in ${plural(st.tasks, 'task')}, on this computer. ${connectedAgents().length ? 'Your agents keep it up to date as they work.' : 'No agent is connected: index again from Home to add new sessions.'}${esc(failed)}</p>`;
     } else if (line.body) {
-        body = `<p>${esc(line.body)}</p>`;
+        body = `<p>${esc(line.body)}</p>${line.detail ? `<details class="ix-error"><summary>What went wrong</summary><p class="mono small">${esc(line.detail)}</p></details>` : ''}`;
     } else if (line.text === 'Index is off in this window') {
         body = `<p>This KeepPlain was started from an agent's environment. Turning the index on changes what every agent's hooks do, so it is yours to decide, and an agent could otherwise do it for you.</p>
             <p class="muted">Open KeepPlain on its own, not from an agent's terminal: indexing then starts by itself.</p>`;
@@ -316,6 +318,11 @@ export function indexSection() {
     } else if (going) {
         const p = runProgress(st.run);
         status = `<span class="spinner"></span> ${esc(p.text)}. It goes on in the background, also when KeepPlain is closed.`;
+    } else if (s !== 'off' && st.index?.complete === false) {
+        // Not read through (the program's IndexState): the same words as the sidebar, Storage and Blame.
+        const w = indexStateWords(st.index, { error: st.run?.error ?? null });
+        status = `${esc(w.title)} ${esc(w.text)}${w.detail ? `<details class="ix-error"><summary>What went wrong</summary><span class="mono small">${esc(w.detail)}</span></details>` : ''}`;
+        action = w.action ? `<button class="btn" data-action="${w.action[0]}" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}${esc(w.action[1])}</button>` : '';
     } else if (s === 'ready' && emptied(st) && Number(loc.count?.waiting ?? 0)) {
         // Cleared on the Storage page: nothing reads it back by itself.
         status = `The index is empty: ${plural(loc.count.waiting, 'session')} your agents keep can be read back. Until then your agents add each session as it ends.`;

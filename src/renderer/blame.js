@@ -5,6 +5,7 @@
 // sessions, so everything is escaped. The screen (screens/blame.js) keeps the state and the DOM.
 
 import { AGENTS, LOCALE } from './lib/html.js';
+import { indexStateWords } from './setup.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -140,6 +141,8 @@ const INDEX_WHY = {
     cleared: 'the index was cleared on the Storage page and has not read your sessions back',
     rebuild: 'the index is read again from the start, and that is not over',
     upgrade: 'the index reads your sessions again after an update of KeepPlain, and that is not over',
+    failed: 'the index could not read some of your sessions, which wait to be read again',
+    stopped: 'the last indexing stopped before the end',
 };
 const indexWhy = (doc) => INDEX_WHY[doc?.index?.why] ?? 'the index has not read all your sessions yet';
 
@@ -159,31 +162,20 @@ export function indexNote(doc, going, run = null) {
     const why = doc.index.why;
     const unread = (doc.lineEdits ?? []).filter((l) => l.none === 'not_read_yet').length;
     const lines = unread ? `${unread.toLocaleString('en-US')} ${unread === 1 ? 'line is' : 'lines are'} of sessions it has not read: ${unread === 1 ? 'it says' : 'they say'} so, not who wrote ${unread === 1 ? 'it' : 'them'}.` : 'Lines of sessions it has not read would say so, not who wrote them.';
-    const held = Number(doc.index.sessions ?? 0);
     // A run of every session started after this answer and read them all: the answer is from before it.
     const readSince = !going && run?.status === 'done' && run.scope === 'all' && !Number(run.failed) && doc.answeredAt && run.started_at > doc.answeredAt;
     if (readSince) return { kind: 'info', title: 'Indexing is done.', text: 'This answer is from before it: Blame again for what it read.', action: { name: 'bl-reload', label: 'Blame again' } };
     if (going) {
-        const title = { new: 'Your sessions are being indexed for the first time.', cleared: 'Your sessions are being read back.', rebuild: 'The index is being read again from the start.', upgrade: 'The index is being updated: it reads your sessions again.' }[why] ?? 'Your sessions are being indexed.';
+        const title = { new: 'Your sessions are being indexed for the first time.', cleared: 'Your sessions are being read back.', rebuild: 'The index is being read again from the start.', upgrade: 'The index is being updated: it reads your sessions again.', failed: 'The sessions not read are being read.', stopped: 'Indexing goes on where it stopped.' }[why] ?? 'Your sessions are being indexed.';
         return { kind: 'warn', title, text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
     }
     // The answer came during a run that is over now: what it read since is not in this answer.
     if (doc.indexing) return { kind: 'info', title: 'Indexing is done.', text: `This answer is from while it was going. ${lines} Blame again for what it read.`, action: { name: 'bl-reload', label: 'Blame again' } };
-    if (why === 'cleared') {
-        return {
-            kind: 'warn',
-            title: held ? `The index was cleared: it holds only the ${held.toLocaleString('en-US')} ${held === 1 ? 'session' : 'sessions'} added since.` : 'The index is empty: it was cleared.',
-            text: `${lines} Read your sessions back, and Blame again.`,
-            action: { name: 'ix-run', label: 'Read my sessions back' },
-        };
-    }
+    // The same words as the sidebar, Home and Storage (setup.js indexStateWords): by why (new, cleared, rebuild,
+    // upgrade, stopped) and by the sessions a run could not write (a full disk, a held index, other).
+    const w = indexStateWords(doc.index, { error: run?.error ?? null });
 
-    // An update reads the index again by itself (the program starts that run); a first indexing or a rebuild stopped
-    // half way goes on when asked.
-    if (why === 'upgrade') return { kind: 'warn', title: 'The index is being updated: it reads your sessions again after an update of KeepPlain.', text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
-    const title = why === 'rebuild' ? 'The index was being read again from the start, and stopped before the end.' : 'The index has not read all your sessions yet: its first indexing stopped before the end.';
-
-    return { kind: 'warn', title, text: `${lines} Go on with it, and Blame again once it is done.`, action: { name: 'ix-run', label: 'Continue indexing' } };
+    return { kind: 'warn', title: w.title, text: `${lines} ${w.text} Blame again once ${w.why === 'upgrade' ? 'it is done' : 'they are read'}.`, action: w.action ? { name: w.action[0], label: w.action[1] } : null, detail: w.detail };
 }
 
 /** Where a line is in the file's list: its number less the first one's. */

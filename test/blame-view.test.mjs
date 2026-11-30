@@ -170,7 +170,20 @@ test('15. while the index has not read the sessions through, a line no edit read
     // The note above the code, by why: cleared → read them back; new → the first indexing; update → it reads again.
     const cleared = indexNote(d, false);
     assert.equal(cleared.title, 'The index was cleared: it holds only the 12 sessions added since.');
-    assert.equal(cleared.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Read your sessions back, and Blame again.');
+    assert.equal(cleared.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Read your sessions back. Blame again once they are read.');
+    // Step 10: a run could not write sessions (a full disk), or a run of every session did not get to its end — the
+    // same words as the sidebar, Home and Storage say (indexStateWords); the lines still not "by hand".
+    const full = indexNote(answer('failed', { index: { complete: false, why: 'failed', sessions: 12, failed: { sessions: 3, disk_full: 3, locked: 0, other: 0 } } }), false);
+    assert.equal(full.title, 'There is no space left on the disk: 3 sessions were not read.');
+    assert.equal(full.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Free some space and read them. Blame again once they are read.');
+    assert.deepEqual(full.action, { name: 'ix-run', label: 'Read them' });
+    const stopped = indexNote(answer('stopped', { index: { complete: false, why: 'stopped', sessions: 12, failed: null } }), false);
+    assert.equal(stopped.title, 'Indexing stopped before the end.');
+    assert.deepEqual(stopped.action, { name: 'ix-run', label: 'Continue' });
+    const fd = answer('failed', { index: { complete: false, why: 'failed', sessions: 12, failed: { sessions: 1, disk_full: 1, locked: 0, other: 0 } } });
+    // One pair of brackets (seen live: "(they wait to be read again) (it holds 1,800 sessions so far)").
+    assert.match(text(whyHtml(fd, { from: 2, to: 2 })), /Not read yet\. The index could not read some of your sessions, which wait to be read again \(it holds 12 sessions so far\): /);
+    assert.doesNotMatch(text(whyHtml(fd, { from: 2, to: 2 })), /by hand|no session found/);
     assert.deepEqual(cleared.action, { name: 'ix-run', label: 'Read my sessions back' });
     assert.equal(indexNote(withEdits(file, { lines: [], edits: {}, index: { complete: false, why: 'cleared', sessions: 0 } }), false).title, 'The index is empty: it was cleared.');
     assert.deepEqual(indexNote(answer('cleared'), true), { kind: 'warn', title: 'Your sessions are being read back.', text: '2 lines are of sessions it has not read: they say so, not who wrote them. Blame again once it is done.', action: { name: 'ix-toggle', label: 'See how far it is' } });

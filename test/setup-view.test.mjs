@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -199,6 +199,55 @@ test('a run going on that nothing was heard of for a while is asked after, so th
     assert.ok(PROGRESS_QUIET_MS <= 15_000, 'the count catches up within seconds');
 });
 
+test('step 10: one place says the index not read through, by its cause, the same words for the sidebar, Home, Storage and Blame; never from the error’s text', () => {
+    const ix = (why, failed = null, sessions = 1799) => ({ complete: false, why, sessions, failed });
+    const f = (o) => ({ sessions: (o.disk_full ?? 0) + (o.locked ?? 0) + (o.other ?? 0), disk_full: 0, locked: 0, other: 0, ...o });
+    // Read through, or no IndexState (an older program): nothing.
+    assert.equal(indexStateWords({ complete: true, why: null, sessions: 1799, failed: null }), null);
+    assert.equal(indexStateWords(null), null);
+    // A full disk: its words and the run to read them.
+    assert.deepEqual(indexStateWords(ix('failed', f({ disk_full: 206 }))), { why: 'failed', title: 'There is no space left on the disk: 206 sessions were not read.', text: 'Free some space and read them.', short: 'Disk full: 206 not read', action: ['ix-run', 'Read them'], detail: null });
+    assert.equal(indexStateWords(ix('failed', f({ disk_full: 1 }))).title, 'There is no space left on the disk: 1 session was not read.');
+    // Another program held the index.
+    assert.deepEqual(indexStateWords(ix('failed', f({ locked: 2 }))), { why: 'failed', title: '2 sessions could not be read while another program held the index.', text: 'Read them again.', short: '2 sessions not read', action: ['ix-run', 'Read them again'], detail: null });
+    // Other: the error as it is, on opening; its text is never read for a kind (a "disk is full" in it is not a full disk).
+    const other = indexStateWords(ix('failed', f({ other: 1 })), { error: 'claude-code 1a2b: the disk is full of surprises' });
+    assert.equal(other.title, '1 session could not be read.');
+    assert.equal(other.detail, 'claude-code 1a2b: the disk is full of surprises');
+    assert.equal(indexStateWords(ix('failed', f({ disk_full: 1 })), { error: 'x' }).detail, null, 'the error is shown for "other" only');
+    // Several kinds: the full disk first, the others said too.
+    const both = indexStateWords(ix('failed', f({ disk_full: 3, locked: 1 })));
+    assert.equal(both.title, 'There is no space left on the disk: 3 sessions were not read.');
+    assert.equal(both.text, '1 session could not be read while another program held the index. Free some space and read them.');
+    // A run of everything that did not get to its end.
+    assert.deepEqual(indexStateWords(ix('stopped')), { why: 'stopped', title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue'], detail: null });
+    // new, cleared, rebuild, upgrade: as Blame says them; failed sessions with them said too.
+    assert.equal(indexStateWords(ix('cleared', null, 0)).title, 'The index is empty: it was cleared.');
+    assert.deepEqual(indexStateWords(ix('cleared', null, 0)).action, ['ix-run', 'Read my sessions back']);
+    assert.equal(indexStateWords(ix('new')).short, 'Indexing stopped');
+    assert.deepEqual(indexStateWords(ix('upgrade')).action, ['ix-toggle', 'See how far it is']);
+    assert.equal(indexStateWords(ix('stopped', f({ locked: 1 }))).text, '1 session could not be read while another program held the index. Continue it.');
+    // The sidebar: the program's IndexState, not a guess from the run (a run "done" with failures the index does not
+    // hold is not said; one without failures whose index says disk_full is).
+    const done = { status: 'done', scope: 'all', done: 1800, total: 1800, failed: 0 };
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 1591, run: { ...done, failed: 206 }, index: { complete: true, why: null, sessions: 1591, failed: null } }), null);
+    const said = idleIndexLine({ enabled: true, built: true, sessions: 1591, run: done, index: ix('failed', f({ disk_full: 206 })) });
+    assert.deepEqual([said.text, said.action, said.body], ['Disk full: 206 not read', ['ix-run', 'Read them'], 'There is no space left on the disk: 206 sessions were not read. Free some space and read them.']);
+    // A stopped run's status and an index that says stopped: the index's words.
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 5, run: { ...done, status: 'stopped' }, index: ix('stopped') }).text, 'Indexing stopped');
+    // A run going: its own line, not this one.
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 5, run: { ...done, status: 'running' }, index: ix('failed', f({ disk_full: 1 })) }), null);
+    // The run's state not written: the count is not shown as one that stands.
+    assert.match(runProgress({ status: 'running', done: 10, total: 1800, state_unwritten: 'disk_full' }).text, /how far it is could not be written \(the disk is full\): the count may be behind/);
+    assert.deepEqual(runShort({ status: 'running', done: 10, total: 1800, state_unwritten: 'disk_full' }), { text: 'Indexing…', value: null, max: null });
+    // index.finished's index is kept (its end, from the index itself), and Home, Storage and Blame ask the one place.
+    const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
+    assert.match(part, /loc\.status = \{ \.\.\.\(loc\.status \?\? \{\}\), run: params\.run, \.\.\.\('index' in params \? \{ index: params\.index \} : \{\}\) \};/);
+    assert.match(part, /\} else if \(s !== 'off' && st\.index\?\.complete === false\) \{\s*\/\/[^\n]*\n\s*const w = indexStateWords\(st\.index/);
+    assert.match(readFileSync(new URL('../src/renderer/screens/storage.js', import.meta.url), 'utf8'), /const w = ix\?\.enabled && !going\(\) \? indexStateWords\(ix\.index/);
+    assert.match(readFileSync(new URL('../src/renderer/blame.js', import.meta.url), 'utf8'), /const w = indexStateWords\(doc\.index, \{ error: run\?\.error \?\? null \}\);/);
+});
+
 test('the sidebar says an index that is empty, or left sessions unread, while no run goes (finding 2: it said nothing after a clear)', () => {
     const done = { status: 'done', scope: 'all', done: 1799, total: 1799, failed: 0 };
     // Cleared: empty, the way to Storage (where it is read back).
@@ -214,11 +263,13 @@ test('the sidebar says an index that is empty, or left sessions unread, while no
     // Nothing to say: read through; a run going (its own line); off; a hook's run of a few sessions that failed one.
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 1799, run: done }), null);
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 0, run: { ...done, status: 'running' } }), null);
+    // An older program's run that stopped: the sidebar's own "Indexing stopped" says it, not this guess.
+    assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 0, run: { ...done, status: 'stopped' } }), null);
     assert.equal(idleIndexLine({ enabled: false, built: true, sessions: 0, run: done }), null);
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 9, run: { ...done, scope: 'sessions', failed: 1 } }), null);
     // The sidebar asks it before its "N sessions indexed", and the line opens to its words.
     const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
     const asked = part.indexOf('const idle = idleIndexLine(st);\n    if (idle) return idle;');
     assert.ok(asked > 0 && asked < part.indexOf("if (loc.finished) return { kind: 'done'"), 'asked, before "N sessions indexed"');
-    assert.match(part, /\} else if \(line\.body\) \{\s*body = `<p>\$\{esc\(line\.body\)\}<\/p>`;/);
+    assert.match(part, /\} else if \(line\.body\) \{\s*body = `<p>\$\{esc\(line\.body\)\}<\/p>\$\{line\.detail \? `<details class="ix-error"><summary>What went wrong<\/summary>/);
 });

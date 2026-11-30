@@ -181,6 +181,11 @@ export function runProgress(run) {
     const total = Number(run.total ?? 0);
     const done = Number(run.done ?? 0);
     const failed = Number(run.failed ?? 0) ? `, ${n(run.failed)} could not be read` : '';
+    // Its state could not be written at some moment (a full disk): the count told may be behind; its end is told all
+    // the same (index.finished), so it is not shown as a count that stands.
+    if (run.state_unwritten && (run.status === 'running' || run.status === 'listing' || run.status === 'starting')) {
+        return { text: `Indexing goes on, but how far it is could not be written${run.state_unwritten === 'disk_full' ? ' (the disk is full)' : ''}: the count may be behind. Its end is told all the same`, value: null, max: null };
+    }
     switch (run.status) {
         case 'starting':
             return { text: 'Starting… if an agent is indexing a session right now, this waits for it.', value: null, max: null };
@@ -195,13 +200,57 @@ export function runProgress(run) {
 }
 
 /**
+ * The one place that says an index not read through (IndexState: index.status index, index.finished index, blame.edits
+ * index), the same words in the sidebar, Home, Storage and Blame: {why, title, text, short, action: [name, label] |
+ * null, detail}, or null when it is read through (or there is no IndexState: an older program). By why: new, cleared,
+ * rebuild, upgrade, stopped; and the sessions a run could not write, by kind (failed: disk_full, locked, other), whatever
+ * why is. error: the last run's error text, only shown as it is (detail) for the "other" kind, never read for its kind.
+ */
+export function indexStateWords(index, { error = null } = {}) {
+    if (!index || index.complete !== false) return null;
+    const why = index.why ?? null;
+    const held = Number(index.sessions ?? 0);
+    const failed = index.failed ?? null;
+    const were = (count) => `${sessions(count)} ${Number(count) === 1 ? 'was' : 'were'}`;
+    // The sessions a run could not write, by kind: each its fact and what to do; the full disk first.
+    const kinds = [];
+    if (Number(failed?.disk_full)) kinds.push({ fact: `There is no space left on the disk: ${were(failed.disk_full)} not read.`, advice: 'Free some space and read them.', short: `Disk full: ${n(failed.disk_full)} not read`, label: 'Read them' });
+    if (Number(failed?.locked)) kinds.push({ fact: `${sessions(failed.locked)} could not be read while another program held the index.`, advice: 'Read them again.', short: `${sessions(failed.locked)} not read`, label: 'Read them again' });
+    if (Number(failed?.other)) kinds.push({ fact: `${sessions(failed.other)} could not be read.`, advice: 'Read them again.', short: `${sessions(failed.other)} not read`, label: 'Read them again', detail: true });
+    const detail = kinds.some((k) => k.detail) && error ? String(error) : null;
+    const facts = (list) => list.map((k) => k.fact).join(' ');
+    const base = {
+        new: { title: 'The first indexing of your sessions stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue indexing'] },
+        cleared: { title: held ? `The index was cleared: it holds only the ${n(held)} ${held === 1 ? 'session' : 'sessions'} added since.` : 'The index is empty: it was cleared.', text: 'Read your sessions back.', short: held ? 'Index cleared' : 'Index is empty', action: ['ix-run', 'Read my sessions back'] },
+        rebuild: { title: 'Reading every session again stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue indexing'] },
+        upgrade: { title: 'The index is being updated: it reads your sessions again after an update of KeepPlain.', text: 'It goes on by itself.', short: 'Index updating', action: ['ix-toggle', 'See how far it is'] },
+        stopped: { title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue'] },
+    }[why];
+    if (base) return { why, ...base, text: kinds.length ? `${facts(kinds)} ${base.text}` : base.text, detail };
+    if (kinds.length) {
+        const [first, ...rest] = kinds;
+        return { why: why ?? 'failed', title: first.fact, text: `${rest.length ? `${facts(rest)} ` : ''}${first.advice}`, short: first.short, action: ['ix-run', first.label], detail };
+    }
+
+    return { why, title: 'The index has not read all your sessions yet.', text: 'Read them.', short: 'Index not read through', action: ['ix-run', 'Read them'], detail };
+}
+
+/**
  * The sidebar's line for an index that is not read through while no run goes (index.status: it says no more than this):
  * {kind, text, action: [name, label], body} or null. Empty (built, no session: cleared on the Storage page) — the way
  * to Storage, where it is read back; the last run of every session left sessions unread (it failed on them: a full
  * disk, a locked file) — read them again.
  */
 export function idleIndexLine(st) {
-    if (indexState(st) !== 'ready') return null;
+    const s = indexState(st);
+    if (s === null || s === 'going' || s === 'off') return null;
+    // The program says it (index.status index, plugin-blame-10): its words, no guess from the run.
+    if ('index' in st) {
+        const w = indexStateWords(st.index, { error: st.run?.error ?? null });
+        return w ? { kind: 'warn', text: w.short, action: w.action, body: `${w.title} ${w.text}`, detail: w.detail } : null;
+    }
+    // An older program, without IndexState: what index.status shows of it.
+    if (s !== 'ready') return null;
     if (st.built && !Number(st.sessions ?? 0)) {
         return { kind: 'warn', text: 'Index is empty', action: ['ix-storage', 'Open Storage'], body: 'The index holds no session: it was cleared. Sessions, Search, Tasks and Blame show only the sessions your agents add as they end until it is read back, on the Storage page.' };
     }
@@ -218,7 +267,7 @@ export function idleIndexLine(st) {
 export function runShort(run) {
     if (!run) return null;
     const total = Number(run.total ?? 0);
-    if (run.status === 'starting' || run.status === 'listing' || !total) return { text: 'Indexing…', value: null, max: null };
+    if (run.status === 'starting' || run.status === 'listing' || !total || run.state_unwritten) return { text: 'Indexing…', value: null, max: null };
 
     return { text: `Indexing ${n(run.done)} of ${n(total)}`, value: Number(run.done ?? 0), max: total };
 }

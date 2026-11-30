@@ -9,7 +9,7 @@ import { agentName, alertHtml, esc, icon, mark, AGENTS } from '../lib/html.js';
 import { call, render, serve, state, toast } from '../core.js';
 import { projectLabel } from '../memory.js';
 import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-index.js';
-import { indexState, runProgress } from '../setup.js';
+import { indexState, indexStateWords, runProgress } from '../setup.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
 import './storage.css';
@@ -327,6 +327,14 @@ function resultHtml(r) {
 /** The index emptied (cleared here, or before): what waits to be read back, and the button that reads it. */
 function readBackHtml() {
     const ix = loc.status;
+    // Not read through (the program's IndexState, plugin-blame-10): the same words as the sidebar, Home and Blame; an
+    // emptied index adds what waits to be read back.
+    const w = ix?.enabled && !going() ? indexStateWords(ix.index, { error: ix.run?.error ?? null }) : null;
+    if (w && !(w.why === 'cleared' && !Number(ix.sessions ?? 0))) {
+        const button = w.action ? `<button class="btn primary" id="st-readback" data-action="${w.action[0]}" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}${esc(w.action[1])}</button>` : '';
+        return `<div class="banner st-readback"><span class="dot">${icon('alert', 'sm')}</span><div class="grow"><strong>${esc(w.title)}</strong>
+            <p class="small muted m0">${esc(w.text)}</p>${w.detail ? `<details class="ix-error"><summary class="small">What went wrong</summary><p class="mono small m0">${esc(w.detail)}</p></details>` : ''}</div>${button}</div>`;
+    }
     if (!ix?.enabled || going() || Number(ix.sessions ?? 0) || !ix.built) return '';
     const waiting = Number(loc.count?.waiting ?? 0);
     const what = loc.count
