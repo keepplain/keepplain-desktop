@@ -193,12 +193,16 @@ function render() {
     const focused = document.activeElement;
     const control = controlOf(focused);
     const keptScroll = keptScrolls();
-    const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
+    // What rises into view as it is shown (data-enter: a toast, the index line's details) rises once: drawn again with the
+    // page (a run's progress, an index.status asked), it stays where it is instead of rising again (it blinked).
+    const shown = new Set([...root.querySelectorAll('[data-enter]')].map((el) => el.dataset.enter));
+    const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}" data-enter="toast:${esc(t.text)}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
     const html = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
     if (!drawAround(root, html)) {
         root.innerHTML = html;
         restoreKept(root, keptScroll, focused);
     }
+    for (const el of root.querySelectorAll('[data-enter]')) if (shown.has(el.dataset.enter)) el.classList.add('entered');
     // A part's share of a bar: the page may set no style of its own (the CSP), the script may.
     for (const el of root.querySelectorAll('[data-grow]')) el.style.flexGrow = el.dataset.grow;
     // Long lists get their items before the scroll goes back, so the page is as tall as before.
@@ -252,7 +256,8 @@ export function go(view) {
 
 registerActions({
     click: {
-        go: (el) => go(el.dataset.view),
+        // A screen's button clicked while it is shown: the screen's own "again" (Blame: back to its lists), else go.
+        go: (el) => (el.dataset.view === state.view && current()?.again ? current().again() : go(el.dataset.view)),
         open: (el) => call('open', { url: el.dataset.url }),
         'install-update': () => call('installUpdate'),
         'cancel-login': () => call('cancelLogin'),

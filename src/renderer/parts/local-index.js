@@ -287,7 +287,7 @@ function detailsHtml(line) {
     const error = loc.error && line.kind !== 'bad' ? alertHtml('bad', loc.error) : '';
     const action = line.action ? `<button class="btn sm ${line.kind === 'going' ? '' : 'primary'}" data-action="${line.action[0]}" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}${line.action[1]}</button>` : '';
 
-    return `<div class="ix-pop" role="dialog" aria-label="Index on this computer">
+    return `<div class="ix-pop" data-enter="ix-pop" role="dialog" aria-label="Index on this computer">
         <div class="ix-pop-head">${icon('disk', 'sm')}<strong>Index on this computer</strong><button class="btn ghost icon sm" data-action="ix-toggle" aria-label="Close">${icon('x', 'sm')}</button></div>
         ${line.kind === 'going' && st?.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
         <div class="ix-pop-body small">${body}${refreshed}${error}</div>

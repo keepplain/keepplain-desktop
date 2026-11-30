@@ -1,13 +1,13 @@
 // Blame: a file of a git repository with the agent's edit behind each line: the request that led to it in the gutter,
-// the "why" panel of what is selected (the request, what the agent said, the edit itself, its commit), a map of the
-// whole file. Asked of `keepplain serve` in two steps (blame.file: the code at once; blame.edits: the gutter after), so
+// the "why" panel of what is selected (the request, what the agent said, the edit itself, its commit); one scroller,
+// no map beside it (the owner's word: two scrollbars were one too many). Asked of `keepplain serve` in two steps (blame.file: the code at once; blame.edits: the gutter after), so
 // the code shows while the index is asked. What needs no window is ../blame.js; here are the state (state.blame), the
 // DOM of the code (kept across renders: a long file draws only the lines in view), the keys and the file picker.
 import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -20,8 +20,6 @@ import { openSession } from './session.js';
 const ROW = 21;
 /** Lines drawn above and below the view. */
 const OVERSCAN = 30;
-/** The most marks the map of a file draws: a long file's runs are put together into this many. */
-const MAP_MARKS = 400;
 /** Files of words, not code: no extension (LICENSE), notes, logs, lock files. */
 const PLAIN = /(?:^|\/)[^./]+$|\.(?:md|markdown|txt|rst|log|lock|csv)$/i;
 /** The program's limit (lib/blame.mjs, MAX_LINES): a longer file is blamed a part at a time. */
@@ -44,7 +42,7 @@ state.blame = { file: null, doc: null, phase: 'empty', error: null, why: null, l
 /** The DOM of the code and its panel, kept across renders (keepElement), and what it is built from. */
 const view = { el: null, groups: [], byLine: [], labels: new Map(), code: [], drawn: null, now: Date.now(), cols: 0 };
 /** The picker's sources: changes.recent's files, the projects, each project's files (git ls-files), loaded as asked. */
-const picker = { recent: null, projects: null, files: new Map(), project: null, loading: false, active: 0, items: [], target: null, list: null, filesError: null };
+const picker = { recent: null, projects: null, files: new Map(), recentOf: new Map(), project: null, loading: false, active: 0, items: [], target: null, list: null, filesError: null };
 
 const isWhole = (p) => /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/.test(p);
 /** A path as one string to compare: forward slashes, no slash at the end, one case. */
@@ -357,7 +355,8 @@ function rebuild() {
     if (view.el) {
         view.drawn = null;
         draw();
-        paintMap();
+        paintRows();
+        paintContext();
         paintSummary();
     }
 }
@@ -404,7 +403,6 @@ function buildBody() {
             <div class="codecard">
                 <div class="bl-code" tabindex="-1" data-scroll aria-label="The file’s lines"><div class="rows"><div class="rows-in"></div></div></div>
                 <div class="ctx" role="button" tabindex="-1"></div>
-                <div class="map" title="The whole file: click to go there"></div>
             </div>
             <aside class="why" aria-label="Why these lines are here"></aside>
         </div>`;
@@ -418,11 +416,6 @@ function buildBody() {
     code.addEventListener('mouseover', onMouseOver);
     code.addEventListener('click', onCodeClick);
     el.querySelector('.ctx').addEventListener('click', (ev) => focusGroup(Number(ev.currentTarget.dataset.g), { open: true }));
-    el.querySelector('.map').addEventListener('click', (ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        const f = (ev.clientY - r.top) / r.height;
-        code.scrollTo({ top: Math.max(0, f * state.blame.doc.lines.length * ROW - code.clientHeight / 2) });
-    });
     new ResizeObserver(() => {
         draw();
         paintContext();
@@ -495,59 +488,9 @@ function paintRows() {
     const runs = [...el.querySelectorAll('.rows-in button.g')];
     const stop = runs.find((x) => Number(x.dataset.g) === fg?.i) ?? runs[0];
     for (const x of runs) x.tabIndex = x === stop ? 0 : -1;
-    // The map's mark of the selection.
-    const map = el.querySelector('.map');
-    map.querySelector('b')?.remove();
-    if (sel) {
-        const mark = document.createElement('b');
-        mark.style.top = `${(indexOf(doc, sel.from) / doc.lines.length) * 100}%`;
-        map.append(mark);
-    }
 }
 
-/** The map of the whole file: its runs as colour, at most MAP_MARKS marks (a long file's small runs put together). */
-function paintMap() {
-    const el = view.el;
-    const b = state.blame;
-    if (!el || !b.doc) return;
-    let marks = mapOf(b.doc, view.groups, b.mode);
-    // Neighbours of one colour as one mark; then, still too many, buckets by place, each the colour most of it has.
-    const merged = [];
-    for (const m of marks) {
-        const last = merged.at(-1);
-        if (last && last.cls === m.cls) last.height = m.top + m.height - last.top;
-        else merged.push({ ...m });
-    }
-    marks = merged;
-    if (marks.length > MAP_MARKS) {
-        const size = 100 / MAP_MARKS;
-        const buckets = [];
-        for (const m of marks) {
-            for (let at = Math.floor(m.top / size); at <= Math.min(MAP_MARKS - 1, Math.floor((m.top + m.height) / size)); at++) {
-                const over = Math.min(m.top + m.height, (at + 1) * size) - Math.max(m.top, at * size);
-                const bucket = (buckets[at] ??= new Map());
-                bucket.set(m.cls, (bucket.get(m.cls) ?? 0) + over);
-            }
-        }
-        marks = [];
-        buckets.forEach((bucket, at) => {
-            const cls = [...bucket.entries()].sort((x, y) => y[1] - x[1])[0][0];
-            const last = marks.at(-1);
-            if (last && last.cls === cls && Math.abs(last.top + last.height - at * size) < 1e-6) last.height += size;
-            else marks.push({ top: at * size, height: size, cls });
-        });
-    }
-    const map = el.querySelector('.map');
-    map.innerHTML = `${marks.map((m) => `<i class="${m.cls}"></i>`).join('')}<span class="view"></span>`;
-    [...map.querySelectorAll('i')].forEach((i, k) => {
-        i.style.top = `${marks[k].top}%`;
-        i.style.height = `${marks[k].height}%`;
-    });
-    paintRows();
-    paintContext();
-}
-
-/** The label of the run the view's top is inside, kept at the top of the gutter; and the map's frame of the view. */
+/** The label of the run the view's top is inside, kept at the top of the gutter. */
 function paintContext() {
     const el = view.el;
     const doc = state.blame.doc;
@@ -565,12 +508,6 @@ function paintContext() {
         ctx.dataset.g = g.i;
         ctx.title = `Lines ${g.from}–${g.to}: ${lb.title}`;
     } else ctx.className = 'ctx';
-    const frame = el.querySelector('.map .view');
-    if (frame) {
-        const total = doc.lines.length * ROW + 6;
-        frame.style.top = `${(code.scrollTop / total) * 100}%`;
-        frame.style.height = `${Math.min(100, (code.clientHeight / total) * 100)}%`;
-    }
 }
 
 /** The bar of who wrote what, and the switch between KeepPlain's gutter and git's. */
@@ -790,7 +727,8 @@ async function loadPicker({ fresh = false } = {}) {
     picker.recentError = recent && !recent.ok ? recent : null;
     picker.loading = false;
     picker.project ??= projectNow();
-    await loadFiles(picker.project);
+    // The chosen project's recent files asked each time the lists open (an index run reads more meanwhile).
+    await Promise.all([loadFiles(picker.project), loadRecentOf(picker.project, { fresh: true })]);
     drawPicker();
 }
 
@@ -826,6 +764,24 @@ function projectNow() {
     return latest?.key ?? ps[0]?.key ?? null;
 }
 
+/**
+ * What agents changed lately in a place the picker lists (changes.recent of its project), kept by its key: null while it
+ * is asked. A file's own folder that is not an index project (dir:…) goes by the file's project, else by the files of
+ * the general list under its folder. fresh: asked again (the palette opened: an agent may have edited more).
+ */
+async function loadRecentOf(key, { fresh = false } = {}) {
+    if (!key || (picker.recentOf.has(key) && !fresh)) return;
+    const place = places().find((x) => x.key === key);
+    const project = key.startsWith('dir:') ? (state.blame.doc?.project ?? null) : key;
+    if (!project) {
+        picker.recentOf.set(key, (picker.recent ?? []).filter((r) => r.file && norm(r.file).startsWith(`${norm(place?.root ?? '')}/`)));
+        return;
+    }
+    if (!picker.recentOf.has(key)) picker.recentOf.set(key, null);
+    const r = await serve('changes.recent', { project, limit: 30 });
+    picker.recentOf.set(key, r.ok ? r.result.files : []);
+}
+
 /** A place's files (git ls-files of its folder), kept by its folder. */
 async function loadFiles(key) {
     const p = places().find((x) => x.key === key);
@@ -857,13 +813,15 @@ function drawPicker() {
     const query = input.value;
     if (query.trim().length >= 2) loadOthers();
     const others = all.filter((x) => x !== p && !same(x.root, p?.root)).map((x) => ({ name: x.name, root: x.root, files: picker.files.get(norm(x.root))?.files ?? [] }));
-    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null, others, indexing: indexState(state.local?.status) === 'going' });
+    // The chosen place's own recent files first, said whose (its own changes.recent, not the general list's).
+    const here = p ? { name: p.name, files: picker.recentOf.has(p.key) ? picker.recentOf.get(p.key) : null } : null;
+    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null, others, indexing: indexState(state.local?.status) === 'going', here });
     picker.items = sections.flatMap((s) => s.items);
     picker.active = Math.min(picker.active, Math.max(0, picker.items.length - 1));
     let i = 0;
     const loading = picker.loading || files?.loading;
-    list.innerHTML = picker.items.length
-        ? sections.map((s) => `<div class="pal-sec">${esc(s.title)}${s.hint ? `<span class="hint">· ${esc(s.hint)}</span>` : ''}</div>${s.items.map((x) => pickItemHtml(x, i++, picker.active, Date.now())).join('')}`).join('')
+    list.innerHTML = picker.items.length || sections.some((s) => s.empty)
+        ? sections.map((s) => `<div class="pal-sec">${esc(s.title)}${s.hint ? `<span class="hint">· ${esc(s.hint)}</span>` : ''}</div>${s.items.length ? s.items.map((x) => pickItemHtml(x, i++, picker.active, Date.now())).join('') : s.empty ? `<div class="pal-empty pal-sec-empty">${esc(s.empty)}</div>` : ''}`).join('')
         : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} or of the other projects on this computer matches “${esc(query)}”.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
     // Some of it shown (opened here) while the rest is read: said under it.
     if (picker.items.length && picker.loading) list.insertAdjacentHTML('beforeend', '<p class="pal-note pal-loading"><span class="spinner"></span> Reading the files agents changed lately…</p>');
@@ -925,7 +883,11 @@ function wirePicker(input, list, choose) {
         picker.project = choose.value;
         picker.active = 0;
         drawPicker();
-        await loadFiles(picker.project);
+        // Its files and what agents changed in it lately: the lists are this project's from now on (the general list
+        // asked again too: an index run reads more meanwhile).
+        const asked = loadRecentOf(picker.project);
+        drawPicker();
+        await Promise.all([loadFiles(picker.project), asked, loadPicker({ fresh: true })]);
         drawPicker();
     });
 }
@@ -1020,7 +982,7 @@ function headHtml() {
     // A file git does not know (new, or one it ignores): said so in place of "blamed at HEAD" and its lines' count.
     const untracked = untrackedWords(d);
     const sub = d
-        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span>${untracked ? `<span class="badge warn bl-untracked" title="${esc(untracked.text)}">${esc(untracked.badge)}</span>` : `<span title="git blame at ${esc(d.rev)}">as of the last commit${unc ? ', with your changes' : ''}</span>${unc ? `<span class="badge warn">${plural(unc, 'line')} not committed</span>` : ''}`}`
+        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span>${untracked ? `<span class="badge warn bl-untracked" title="${esc(untracked.text)}">${esc(untracked.badge)}</span>` : `<span title="git blame at ${esc(d.rev)}">as of the last commit${unc ? ', with your changes' : ''}</span>${unc ? `<span class="badge warn">${unc.toLocaleString('en-US')} ${unc === 1 ? 'line' : 'lines'} not committed</span>` : ''}`}`
         : b.phase === 'loading' ? '<span class="spinner"></span><span>Reading the file’s history…</span>' : '';
     const actions = b.file
         ? `<button class="btn ghost icon" type="button" title="Blame again" aria-label="Blame again" data-action="bl-reload" ${b.phase === 'loading' ? 'disabled' : ''}>${icon('refresh', 'sm')}</button>
@@ -1028,7 +990,7 @@ function headHtml() {
         : '';
 
     return `${back}<header class="page-head"><div class="grow">
-            <p class="crumbs">${project ? `<span class="proj">${esc(project)}</span>` : ''}${parts.map((p, k) => `${k || project ? '<span class="cs">/</span>' : ''}<span>${esc(p)}</span>`).join('')}${parts.length || project ? '<span class="cs">/</span>' : ''}</p>
+            <p class="crumbs"><button class="link bl-home" type="button" data-action="bl-home" title="Back to the file lists (Esc)">Blame</button><span class="cs">/</span>${project ? `<span class="proj">${esc(project)}</span>` : ''}${parts.map((p, k) => `${k || project ? '<span class="cs">/</span>' : ''}<span>${esc(p)}</span>`).join('')}${parts.length || project ? '<span class="cs">/</span>' : ''}</p>
             <h1 class="breakable">${esc(name)}</h1><div class="bl-sub">${sub}</div></div>
         <div class="head-actions">${actions}</div></header>`;
 }
@@ -1083,7 +1045,7 @@ function notesHtml() {
     if (b.part && b.lines) {
         const next = b.part.to < b.lines ? { from: b.part.to + 1, to: Math.min(b.lines, b.part.to + PART) } : null;
         const prev = b.part.from > 1 ? { from: Math.max(1, b.part.from - PART), to: b.part.from - 1 } : null;
-        out += `<div class="from-bar">${icon('blame', 'sm')}<span class="grow">A long file: ${b.lines.toLocaleString('en-US')} lines. Blame takes up to ${MAX_LINES.toLocaleString('en-US')} at a time; these are lines ${b.part.from.toLocaleString('en-US')}–${b.part.to.toLocaleString('en-US')}. The map at the right is this part.</span>${prev ? `<button class="btn xs" data-action="bl-part" data-from="${prev.from}" data-to="${prev.to}">Lines ${prev.from.toLocaleString('en-US')}–${prev.to.toLocaleString('en-US')}</button>` : ''}${next ? `<button class="btn xs" data-action="bl-part" data-from="${next.from}" data-to="${next.to}">Lines ${next.from.toLocaleString('en-US')}–${next.to.toLocaleString('en-US')}</button>` : ''}</div>`;
+        out += `<div class="from-bar">${icon('blame', 'sm')}<span class="grow">A long file: ${b.lines.toLocaleString('en-US')} lines. Blame takes up to ${MAX_LINES.toLocaleString('en-US')} at a time; these are lines ${b.part.from.toLocaleString('en-US')}–${b.part.to.toLocaleString('en-US')}.</span>${prev ? `<button class="btn xs" data-action="bl-part" data-from="${prev.from}" data-to="${prev.to}">Lines ${prev.from.toLocaleString('en-US')}–${prev.to.toLocaleString('en-US')}</button>` : ''}${next ? `<button class="btn xs" data-action="bl-part" data-from="${next.from}" data-to="${next.to}">Lines ${next.from.toLocaleString('en-US')}–${next.to.toLocaleString('en-US')}</button>` : ''}</div>`;
     }
 
     return out;
@@ -1138,7 +1100,8 @@ function afterRender() {
     draw();
     code.scrollTop = state.blame.scrollTop ?? 0;
     draw();
-    paintMap();
+    paintRows();
+    paintContext();
     paintSummary();
     paintWhy();
 }
@@ -1196,8 +1159,25 @@ function keydown(ev) {
             b.focus = -1;
             paintRows();
             document.activeElement?.blur?.();
-        }
+        } else closeFile();
     }
+}
+
+/**
+ * Out of the file shown, back to Blame's empty page ("Which file?") and its lists (Changed by agents lately, Opened in
+ * Blame): the crumb "Blame", Blame in the sidebar clicked again, Esc with nothing picked or in focus. The file stays in
+ * Opened in Blame (it was put there as it opened).
+ */
+function closeFile() {
+    const b = state.blame;
+    if (!b.file) return;
+    // Answers on their way for the file are dropped (seq), its body and its past left.
+    b.seq++;
+    Object.assign(b, { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, goto: null, editor: null, again: false, hist: null, histAll: new Set(), histFocus: null });
+    view.groups = [];
+    keepElement('bl-body', null);
+    view.el = null;
+    go('blame');
 }
 
 /* ---------- the screen ---------- */
@@ -1239,6 +1219,8 @@ registerScreen({
         if (state.blame.doc && !state.blame.doc.lineEdits && !state.blame.editsError) askEdits(state.blame.seq);
     },
     keydown,
+    // Blame in the sidebar clicked while a file is shown: back to its lists (shell.js, again).
+    again: () => closeFile(),
     dragover: (event) => event.preventDefault(),
     drop(event) {
         const file = event.dataTransfer?.files?.[0];
@@ -1250,6 +1232,7 @@ registerScreen({
             'bl-palette': () => openPalette(),
             'bl-reload': () => state.blame.file && openBlame(state.blame.file, { part: state.blame.part }),
             'bl-again': () => blameAgain(),
+            'bl-home': () => closeFile(),
             'bl-part': (el) => openBlame(state.blame.file, { part: { from: Number(el.dataset.from), to: Number(el.dataset.to) }, back: state.blame.back }),
             'bl-mode': (el) => {
                 const b = state.blame;
@@ -1291,7 +1274,9 @@ registerScreen({
                 const e = el.dataset.v ? b.hist?.versions.find((v) => v.key === el.dataset.v)?.edits?.[el.dataset.key] : b.doc?.edits?.[el.dataset.key];
                 if (!e) return;
                 const sub = e.subagent ? { id: e.subagent.id, cursor: null } : null;
-                openSession(e.session, { cursor: e.cursor, back: 'blame', find: { text: '', query: '', path: e.path, sub } });
+                // A turn of its own (a command's run, the turn that wrote its script), else the edit's.
+                const cursor = el.dataset.turn !== undefined && el.dataset.turn !== '' ? Number(el.dataset.turn) : e.cursor;
+                openSession(e.session, { cursor, back: 'blame', find: { text: '', query: '', path: e.path, sub } });
             },
             'bl-back': () => go(state.blame.back === 'session' ? 'session' : 'search'),
             'bl-index': () => turnOn(),

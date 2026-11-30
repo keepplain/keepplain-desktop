@@ -1,6 +1,6 @@
 /* ================================================================ Blame (screens/blame.js)
    As the approved mockup (coders.talk docs/mockups/blame-app): the code in its own scroller with a gutter of who wrote
-   each run of lines and a map of the whole file; the "why" panel beside it (≥ 1100 px), over the code from the right
+   each run of lines (no map of the file: one scrollbar, the bar above tells who wrote what); the "why" panel beside it (≥ 1100 px), over the code from the right
    (700–1100 px, the gutter down to the agents' marks), a sheet from the bottom (< 700 px). Everything is scoped to the
    screen: its short class names (r, g, n, c) mean nothing elsewhere. */
 
@@ -251,6 +251,13 @@
 .bl-legend .k-during i {
     background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--line-strong) 2px 4px);
 }
+/* Likely by an agent's command, not checked (match script): the agent's colour, dotted, never solid as an edit. */
+.bl-bar > span.k-script {
+    background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 5px);
+}
+.bl-legend .k-script i {
+    background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 4px);
+}
 .bl-legend .pct {
     color: var(--faint);
     white-space: nowrap;
@@ -415,7 +422,17 @@
 .bl-page .g .meta {
     color: var(--muted);
     font-size: 11.5px;
-    padding-left: 28px;
+    padding-left: 38px;
+}
+/* One slot for the mark in every row, as wide as "who?" (30 px): the words beside it start at one edge, and the second
+   line under them (its padding: the slot and the gap). */
+.bl-page .g > .am {
+    margin-right: 10px;
+}
+.bl-page .g > .am.who {
+    width: 30px;
+    padding: 0;
+    margin-right: 0;
 }
 .bl-page .g .meta b {
     font-weight: 500;
@@ -545,51 +562,6 @@
     color: var(--muted);
     font: 11px var(--mono);
     flex: none;
-}
-
-/* The map: the whole file as runs of colour, the part in view framed; a click scrolls there. */
-.bl-body .map {
-    flex: none;
-    width: 16px;
-    position: relative;
-    border-left: 1px solid var(--line);
-    background: var(--sunken);
-    cursor: pointer;
-}
-.bl-body .map i {
-    position: absolute;
-    left: 3px;
-    right: 3px;
-    background: var(--ag);
-    min-height: 1px;
-    border-radius: 1px;
-}
-.bl-body .map i.unc {
-    background: repeating-linear-gradient(180deg, var(--warn) 0 2px, transparent 2px 4px);
-}
-.bl-body .map i.person {
-    background: var(--line-strong);
-    opacity: 0.7;
-}
-.bl-body .map i.gone {
-    background: repeating-linear-gradient(180deg, var(--line-strong) 0 2px, transparent 2px 4px);
-}
-.bl-body .map .view {
-    position: absolute;
-    left: 0;
-    right: 0;
-    border: 1.5px solid var(--fg);
-    border-radius: 2px;
-    opacity: 0.4;
-    pointer-events: none;
-}
-.bl-body .map b {
-    position: absolute;
-    left: -3px;
-    right: -3px;
-    height: 2px;
-    background: var(--accent);
-    border-radius: 1px;
 }
 
 /* ---------------------------------------------------------------- the "why" panel */

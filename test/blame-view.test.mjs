@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, stepTime, when, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -958,6 +958,138 @@ test('recheck H5: shown again after a change on the disk, the lines picked are f
     const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
     assert.match(screen, /const found = followLines\(again, b\.doc\.lines\);\s*b\.goto = found\.from \? \{ from: found\.from, to: found\.to \} : goto;/);
     assert.match(screen, /again: texts\?\.length \? \{ \.\.\.b\.sel, texts \} : true/);
+});
+
+test('step 11: a line likely written by a command of the agent’s (match script) is said as that — not checked, never as an edit — with its command and the turns to it', () => {
+    const A = 'a'.repeat(40);
+    const lines = [{ n: 1, commit: A, text: 'void run();' }, { n: 2, commit: A, text: '    run(a, b);' }, { n: 3, commit: A, text: '}' }];
+    const file = fileDoc({ file: 'src/L0.cpp', root: 'F:/scrr', lines, commits: { [A]: { short: 'aaaaaaa', author: 'Olga', author_time: '2026-11-20T10:00:00Z' } } });
+    const e1 = { key: 'e1', session: 's1', agent: 'claude-code', title: 'Runner', cursor: 9, at: '2026-11-20T09:00:00Z', found_by: 'commit', hunks: [{ header: '@@ -1,1 +1,1 @@', old_start: 1, new_start: 1, lines: ['+void run();'], places: [1] }], request: null };
+    // The edit's turn is not the command's: the way in goes to the command's own (command.cursor).
+    const sc = { key: 'sc', session: 'bb961d1d', agent: 'claude-code', title: 'Patch the runner', cursor: 305, at: '2026-11-20T09:30:00Z', basis: 'command', found_by: 'commit', hunks: [], request: { cursor: 290, text: 'Patch the arrival calls in the runner please', from: 'person', prompt: 4 }, prompts: 9,
+        command: { cursor: 301, text: 'python patch_calls.py', command: 'python F:/tmp/patch_calls.py src/L0.cpp', writes: 'unknown', script: 288 } };
+    const d = withEdits(file, { lines: [{ n: 1, edit: 'e1', match: 'text', hunk: 0 }, { n: 2, edit: 'sc', match: 'script' }, { n: 3, edit: null, none: 'not_in_edits' }], edits: { e1, sc } });
+    // The gutter: weak, "likely by its command, not checked", the command in the title.
+    const l = labelOf(d, groupsOf(d).find((g) => g.from === 2));
+    assert.match(l.cls, /\bweak\b.*\bscript\b/);
+    assert.match(text(l.meta), /Claude Code · prompt 4 of 9 · aaaaaaa · likely by its command, not checked$/);
+    assert.match(l.title, /likely written by a command of its, not checked: no edit call holds this line, and its text is word for word in: python F:\/tmp\/patch_calls\.py src\/L0\.cpp/);
+    // The bar: a kind of its own, not counted with the agent's edits.
+    assert.deepEqual(summaryOf(d).map((p) => [p.kind, p.lines]), [['claude-code', 1], ['script', 1], ['none', 1]]);
+    assert.match(text(summaryHtml(d)), /Likely an agent’s command, not checked/);
+    // "Who wrote": the session's commands apart from its edits.
+    const owners = text(ownersHtml(d));
+    assert.match(owners, /Patch the runner.*Claude Code · likely by its commands, not checked · 1 command/s);
+    // The panel: what it is, the command as typed, the turn it ran at and the turn that wrote the script; no diff.
+    const panel = whyHtml(d, { from: 2, to: 2 });
+    assert.match(text(panel), /Likely written by a command of the agent’s — not checked\. No edit call holds this text, but a shell command of the session holds it word for word, a script the session wrote and then ran, at turn 302: python F:\/tmp\/patch_calls\.py src\/L0\.cpp\. It may hold the text only to find it, so this is not checked\./);
+    assert.match(panel, /data-action="bl-open-session" data-key="sc" data-turn="301">Open the session at the command \(turn 302\)/);
+    assert.match(panel, /data-action="bl-open-session" data-key="sc" data-turn="288">Open the turn that wrote the script \(turn 289\)/);
+    assert.match(text(panel), /You asked · prompt 4 of 9/);
+    assert.doesNotMatch(panel, /class="chg"|This edit wrote/);
+    // A command with no script written: no second way.
+    const plain = withEdits(file, { lines: [{ n: 2, edit: 'sc', match: 'script' }], edits: { sc: { ...sc, command: { ...sc.command, script: null } } } });
+    assert.doesNotMatch(whyHtml(plain, { from: 2, to: 2 }), /wrote the script/);
+    // A range over it: its card says it too.
+    assert.match(text(whyHtml(d, { from: 1, to: 3 })), /Line 2 · Claude Code · turn 306 · .* ago · likely by its command, not checked/);
+    // Earlier versions: the same words, its ways in.
+    const v = { key: 'c', kind: 'commit', commit: { sha: A, short: 'aaaaaaa', subject: 'x', author: 'Olga', author_time: '2026-11-20T10:00:00Z', path: 'src/L0.cpp' }, diff: { hunks: [{ header: null, old_start: 1, old_count: 0, new_start: 2, new_count: 1, lines: ['+    run(a, b);'] }] }, lines: [{ n: 2, edit: 'sc', match: 'script', text: '    run(a, b);' }], edits: { sc } };
+    assert.match(text(versionBodyHtml('F:/scrr/src/L0.cpp', v)), /Likely written by a command of the agent’s — not checked\./);
+    // The screen opens the session at the turn the way names.
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    // The head's count of lines not committed, with its thousands (seen live: "1892 lines not committed").
+    assert.match(screen, /\$\{unc\.toLocaleString\('en-US'\)\} \$\{unc === 1 \? 'line' : 'lines'\} not committed/);
+    assert.match(screen, /const cursor = el\.dataset\.turn !== undefined && el\.dataset\.turn !== '' \? Number\(el\.dataset\.turn\) : e\.cursor;/);
+});
+
+test('step 11: a step of Earlier versions is timed by began_at — a snapshot’s change by its interval — so the steps do not look out of order', () => {
+    const call = { key: 's1', kind: 'step', step: { n: 1, of: 2, began_at: '2026-11-22T15:40:00Z' }, edit: 'e', edits: { e: { at: '2026-11-22T15:40:00Z' } } };
+    assert.equal(stepTime(call), when('2026-11-22T15:40:00Z'));
+    const snap = { key: 's2', kind: 'step', step: { n: 2, of: 2, began_at: '2026-11-22T15:36:00Z' }, edit: 'h', edits: { h: { at: '2026-11-22T15:51:00Z', basis: 'snapshot' } } };
+    assert.equal(stepTime(snap), `${when('2026-11-22T15:36:00Z')} – ${when('2026-11-22T15:51:00Z')}`);
+    assert.equal(stepTime({ ...call, step: { n: 1, of: 2 } }), when('2026-11-22T15:40:00Z'), 'an older program: the edit’s time');
+    const h = history();
+    h.versions[1].step.began_at = '2026-11-19T09:00:00Z';
+    assert.match(text(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 })), new RegExp(`Change 2 of 2the last before commit aaaaaaa · ${when('2026-11-19T09:00:00Z').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+});
+
+test('the gutter’s words start at one edge, "who?" rows too: one slot for the mark in every row', () => {
+    const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    const px = (re) => Number(css.match(re)?.[1]);
+    const mark = 20 + px(/\.bl-page \.g > \.am \{\s*margin-right: (\d+)px;/);
+    const who = px(/\.bl-page \.g > \.am\.who \{\s*width: (\d+)px;\s*padding: 0;\s*margin-right: 0;/);
+    assert.equal(mark, who, 'a mark and its margin as wide as "who?"');
+    assert.equal(px(/\.bl-page \.g \.meta \{[^}]*padding-left: (\d+)px;/), who + 8, 'the second line under the words (the slot and the gap)');
+});
+
+test('the owner’s word: one scrollbar beside the code — no map of the file, its column, frame, clicks or words', () => {
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    const model = readFileSync(new URL('../src/renderer/blame.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(screen, /class="map"|querySelector\('\.map|paintMap|MAP_MARKS|map at the right/);
+    assert.doesNotMatch(css, /\.bl-body \.map\b/);
+    assert.doesNotMatch(model, /export function mapOf/);
+    // The code card holds the code and the gutter's context line only.
+    assert.match(screen, /<div class="codecard">\s*<div class="bl-code"[^>]*>.*?<\/div>\s*<div class="ctx"[^>]*><\/div>\s*<\/div>/s);
+});
+
+test('the owner’s word: out of a file, back to Blame’s lists — the crumb, Blame in the sidebar again, Esc with nothing picked', () => {
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /<p class="crumbs"><button class="link bl-home" type="button" data-action="bl-home" title="Back to the file lists \(Esc\)">Blame<\/button>/);
+    assert.match(screen, /'bl-home': \(\) => closeFile\(\),/);
+    assert.match(screen, /again: \(\) => closeFile\(\),/);
+    // Esc: the selection first, then the legend's light, then the focus, then out — one step each.
+    assert.match(screen, /\} else if \(b\.focus >= 0\) \{\s*b\.focus = -1;\s*paintRows\(\);\s*document\.activeElement\?\.blur\?\.\(\);\s*\} else closeFile\(\);/);
+    // Out of the file: its state dropped, Opened in Blame untouched, the empty page drawn with its lists.
+    const close = screen.slice(screen.indexOf('function closeFile('), screen.indexOf('}', screen.indexOf('go(\'blame\');', screen.indexOf('function closeFile('))));
+    assert.match(close, /Object\.assign\(b, \{ file: null, doc: null, phase: 'empty'/);
+    assert.doesNotMatch(close, /opened/);
+    assert.match(close, /go\('blame'\);/);
+    const shell = readFileSync(new URL('../src/renderer/shell.js', import.meta.url), 'utf8');
+    assert.match(shell, /go: \(el\) => \(el\.dataset\.view === state\.view && current\(\)\?\.again \? current\(\)\.again\(\) : go\(el\.dataset\.view\)\),/);
+    assert.match(text(keysHtml()), /EscClose, then back to the files|Esc close, then back to the files/);
+});
+
+test('the owner’s word: what rises into view rises once — the index line’s details and toasts are not drawn rising again by a run’s progress', () => {
+    const shell = readFileSync(new URL('../src/renderer/shell.js', import.meta.url), 'utf8');
+    assert.match(shell, /const shown = new Set\(\[\.\.\.root\.querySelectorAll\('\[data-enter\]'\)\]\.map\(\(el\) => el\.dataset\.enter\)\);/);
+    assert.match(shell, /for \(const el of root\.querySelectorAll\('\[data-enter\]'\)\) if \(shown\.has\(el\.dataset\.enter\)\) el\.classList\.add\('entered'\);/);
+    assert.match(shell, /<div class="toast \$\{t\.kind\}" data-enter="toast:/);
+    assert.match(readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8'), /<div class="ix-pop" data-enter="ix-pop"/);
+    assert.match(readFileSync(new URL('../src/renderer/style.css', import.meta.url), 'utf8'), /\.entered \{\s*animation: none !important;\s*\}/);
+});
+
+test('the owner’s word: the project chosen in the picker is what its lists show first — its own recent files, the others under their title, nothing of another shown as its', () => {
+    const recent = [
+        { path: 'motigen/a.ts', file: 'F:/motigen/a.ts', project: { name: 'motigen' }, sessions: [], at: '2026-11-29T10:00:00Z' },
+        { path: 'app/b.php', file: 'C:/mpa/app/b.php', project: { name: 'mpa' }, sessions: [], at: '2026-11-29T09:00:00Z' },
+    ];
+    const own = [{ path: 'app/b.php', file: 'C:/mpa/app/b.php', project: { name: 'mpa' }, sessions: [], at: '2026-11-29T09:00:00Z' }, { path: 'app/c.php', file: 'C:/mpa/app/c.php', project: { name: 'mpa' }, sessions: [], at: '2026-11-20T09:00:00Z' }];
+    const s = pickSections({ recent, root: 'C:/mpa', opened: ['C:/mpa/app/c.php', 'F:/x/d.ts'], here: { name: 'mpa', files: own } });
+    assert.deepEqual(s.map((x) => [x.title, x.items.map((i) => i.file)]), [
+        ['Changed by agents lately · in mpa', ['C:/mpa/app/b.php', 'C:/mpa/app/c.php']],
+        ['In other projects', ['F:/motigen/a.ts']],
+        ['Opened in Blame', ['F:/x/d.ts']],
+    ]);
+    // A file of the chosen project edited in a worktree outside its folder: in its own list, not again under "other projects".
+    const wt = { path: 'app/w.php', file: 'F:/wt/mpa/app/w.php', project: { name: 'mpa' }, sessions: [], at: '2026-11-29T07:00:00Z' };
+    const inWorktree = pickSections({ recent: [...recent, wt], root: 'C:/mpa', here: { name: 'mpa', files: [...own, wt] } });
+    assert.deepEqual(inWorktree.find((x) => x.title === 'In other projects').items.map((i) => i.file), ['F:/motigen/a.ts']);
+    // A file of the chosen project the general list holds and its own list does not (yet): not under "other projects".
+    const stale = pickSections({ recent: [...recent, { path: 'app/z.php', file: 'C:/mpa/app/z.php', project: { name: 'mpa' }, sessions: [], at: '2026-11-29T08:00:00Z' }], root: 'C:/mpa', here: { name: 'mpa', files: [] } });
+    assert.deepEqual(stale.find((x) => x.title === 'In other projects').items.map((i) => i.file), ['F:/motigen/a.ts']);
+    // Asked, not come yet; nothing read of it yet while the index reads; nothing changed in it: said, not another's files.
+    assert.equal(pickSections({ recent, root: 'C:/mpa', here: { name: 'mpa', files: null } })[0].empty, 'Reading what agents changed in mpa…');
+    assert.equal(pickSections({ recent, root: 'C:/mpa', indexing: true, here: { name: 'mpa', files: [] } })[0].empty, 'The index has not read mpa’s sessions yet: nothing changed in it is known so far.');
+    const none = pickSections({ recent, root: 'C:/mpa', here: { name: 'mpa', files: [] } });
+    assert.equal(none[0].empty, 'No file of mpa was changed by an agent lately.');
+    assert.deepEqual(none[0].items, []);
+    // The screen asks the chosen project's own list as it is chosen, and draws an empty section's words.
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /picker\.project = choose\.value;[\s\S]{0,400}const asked = loadRecentOf\(picker\.project\);[\s\S]{0,120}loadPicker\(\{ fresh: true \}\)/);
+    assert.match(screen, /const r = await serve\('changes\.recent', \{ project, limit: 30 \}\);/);
+    assert.match(screen, /const here = p \? \{ name: p\.name, files: picker\.recentOf\.has\(p\.key\) \? picker\.recentOf\.get\(p\.key\) : null \} : null;/);
+    assert.match(screen, /s\.empty \? `<div class="pal-empty pal-sec-empty">\$\{esc\(s\.empty\)\}<\/div>`/);
 });
 
 test('recheck H6 and H7: "who?" readable in an oval; the empty Blame says it is reading', () => {

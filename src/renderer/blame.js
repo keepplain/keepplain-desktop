@@ -1,6 +1,6 @@
 // The Blame screen's parts that need no window: a file as `keepplain serve` gives it in two steps (blame.file: its lines
 // and commits; blame.edits: the agent's edit behind each line, the plugin's scripts/local/serve.mjs, "Blame"), turned
-// into the runs of lines the gutter labels, the map of the file, the bar of who wrote what, the "why" panel of what is
+// into the runs of lines the gutter labels, the bar of who wrote what, the "why" panel of what is
 // selected, and the file picker's fuzzy match. The code is the person's own file and the requests and names are from
 // sessions, so everything is escaped. The screen (screens/blame.js) keeps the state and the DOM.
 
@@ -53,7 +53,7 @@ export function highlight(line) {
 }
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
-const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+export const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const n = (v) => Number(v ?? 0).toLocaleString('en-US');
 
 /** How long ago, as short as the gutter has room for: "40 min", "5 h", "9 d", "7 wk", "2 mo", "1 y". */
@@ -383,14 +383,17 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         // A command of the agent's whose text writes the file (the program's command.writes): said as that, still no
         // edit call; otherwise only that no edit call wrote it.
         const byCommand = snap && e.command?.writes === 'writes';
+        // A line no edit holds whose text a shell command of the session's holds word for word (match script): likely
+        // that command's, not checked; said so, apart from an edit call.
+        const script = e.basis === 'command';
         return {
-            cls: `${agentClass(e.agent)}${unc ? ' unc' : ''}${weak || snap ? ' weak' : ''}${e.subagent ? ' sub' : ''}${snap ? ' snap' : ''}`,
+            cls: `${agentClass(e.agent)}${unc ? ' unc' : ''}${weak || snap || script ? ' weak' : ''}${e.subagent ? ' sub' : ''}${snap ? ' snap' : ''}${script ? ' script' : ''}`,
             mark: agentMark(e.agent),
             t: ask ? `<span class="q">${esc(ask)}</span>` : `<span class="muted">${esc(e.title || 'Untitled session')}</span>`,
             when: esc(shortAgo(e.at, now)),
             dot: unc && len === 1,
-            meta: `<b>${esc(who)}</b> · ${esc(requestPlace(e, turn))} · ${sha}${weak ? ' · <span class="nc">likely, not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}`,
-            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}`,
+            meta: `<b>${esc(who)}</b> · ${esc(requestPlace(e, turn))} · ${sha}${weak ? ' · <span class="nc">likely, not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}${script ? ' · <span class="nc">likely by its command, not checked</span>' : ''}`,
+            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}${script ? ` — likely written by a command of its, not checked: no edit call holds this line, and its text is word for word in: ${String(e.command?.command ?? e.command?.text ?? '').slice(0, 300)}` : ''}`,
         };
     }
     if (o.kind === 'hand') {
@@ -466,8 +469,10 @@ export function kindOf(doc, i) {
     const o = lineOwner(doc, i);
     if (o.kind === 'pending') return null;
     if (o.kind === 'edit') {
-        const agent = doc.edits[o.edit].agent;
-        return NAMES[agent] ? agent : 'other';
+        const e = doc.edits[o.edit];
+        // Likely by a command of the agent's, not checked: not counted with its edits.
+        if (e.basis === 'command') return 'script';
+        return NAMES[e.agent] ? e.agent : 'other';
     }
     if (o.kind === 'hand') return HAND_KIND[o.none];
     if (o.none === 'not_read_yet') return 'unread';
@@ -476,10 +481,10 @@ export function kindOf(doc, i) {
 }
 
 const HAND_KIND = { by_hand: 'hand', between_turns: 'between', during_turns: 'during' };
-const KIND_ORDER = [...Object.keys(NAMES), 'other', 'hand', 'between', 'during', 'unread', 'none', 'uncommitted'];
-const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session', during: 'An agent or another session', unread: 'Not read by the index yet' })[k] ?? agentName(k);
+const KIND_ORDER = [...Object.keys(NAMES), 'other', 'script', 'hand', 'between', 'during', 'unread', 'none', 'uncommitted'];
+const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session', during: 'An agent or another session', unread: 'Not read by the index yet', script: 'Likely an agent’s command, not checked' })[k] ?? agentName(k);
 // The person's kinds told apart in the bar by their own pattern (k-hand, k-between, k-during: screens/blame.css).
-const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' || k === 'during' ? `ag-person person${k === 'none' ? '' : ` you k-${k}`}` : k === 'uncommitted' ? 'ag-person person unc' : k === 'unread' ? 'ag-gone gone k-unread' : agentClass(k));
+const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' || k === 'during' ? `ag-person person${k === 'none' ? '' : ` you k-${k}`}` : k === 'uncommitted' ? 'ag-person person unc' : k === 'unread' ? 'ag-gone gone k-unread' : k === 'script' ? 'ag-person person you k-script' : agentClass(k));
 
 /** The lines by kind, in the bar's order: [{kind, lines}] (none before the second step). */
 export function summaryOf(doc) {
@@ -510,7 +515,7 @@ export function summaryHtml(doc, { on = null } = {}) {
 export function whoOf(doc, i) {
     const o = lineOwner(doc, i);
     if (o.kind === 'pending') return null;
-    if (o.kind === 'edit') return `s:${doc.edits[o.edit].session}`;
+    if (o.kind === 'edit') return `${doc.edits[o.edit].basis === 'command' ? 'c' : 's'}:${doc.edits[o.edit].session}`;
     if (o.kind === 'hand') return { by_hand: 'you', between_turns: 'between', during_turns: 'during' }[o.none];
     if (o.none === 'not_read_yet') return 'unread';
     if (o.commit === UNCOMMITTED) return 'unc';
@@ -553,7 +558,13 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
         let t;
         let meta;
         let cls;
-        if (o.who.startsWith('s:')) {
+        if (o.who.startsWith('c:')) {
+            const e = o.edit;
+            m = agentMark(e.agent);
+            t = esc(e.title || 'Untitled session');
+            cls = agentClass(e.agent);
+            meta = `${esc(agentName(e.agent))} · likely by its commands, not checked · ${o.units.size} ${o.units.size === 1 ? 'command' : 'commands'}`;
+        } else if (o.who.startsWith('s:')) {
             const e = o.edit;
             m = agentMark(e.agent);
             t = esc(e.title || 'Untitled session');
@@ -604,19 +615,7 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
 }
 
 /** The keys of the screen, as small key caps. */
-export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between groups of lines</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
-
-/** The map of the whole file: each run of lines as its colour, at its place: [{top, height, cls}] in % of the file. */
-export function mapOf(doc, groups, mode = 'sessions') {
-    const total = doc.lines.length || 1;
-
-    return groups.map((g) => {
-        const o = g.owner;
-        const unc = o.commit === UNCOMMITTED;
-        const cls = mode === 'git' || o.kind === 'pending' ? 'ag-person person' : o.kind === 'edit' ? agentClass(doc.edits[o.edit].agent) : o.none === 'session_gone' || o.none === 'not_indexed_yet' ? 'ag-gone gone' : 'ag-person person';
-        return { top: ((g.first) / total) * 100, height: ((g.to - g.from + 1) / total) * 100, cls: `${cls}${unc ? ' unc' : ''}` };
-    });
-}
+export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between groups of lines</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close, then back to the files</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
 
 /* ---------- the "why" panel ---------- */
 
@@ -826,6 +825,35 @@ export function commandOf(text) {
  * snapshots, up to its turn; no edit call wrote it), and, apart, as a hint, not a cause, the last shell command of that
  * stretch that names the file (it may only read it: a grep, a test run).
  */
+/**
+ * A line no edit holds whose text a shell command of the session's holds word for word (match script; Edit basis
+ * "command", no diff): likely that command's, not checked — it may hold the text only to find it. The command as typed,
+ * the turn it ran at, and the turn that wrote the script it ran, each a way into the session.
+ */
+export function scriptHtml(e, attrs = '') {
+    const c = e.command ?? {};
+    const typed = esc(oneLine(c.command ?? commandOf(c.text) ?? ''));
+    const arrow = '<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+    const ran = Number.isInteger(c.cursor) ? c.cursor : e.cursor;
+    const wrote = Number.isInteger(c.script) ? `<button class="btn sm" type="button" data-action="bl-open-session" data-key="${esc(e.key)}" data-turn="${c.script}"${attrs}>Open the turn that wrote the script (turn ${n(c.script + 1)}) ${arrow}</button>` : '';
+
+    return `<div class="note-box warn script-box"><strong>Likely written by a command of the agent’s — not checked.</strong> No edit call holds this text, but a shell command of the session holds it word for word${Number.isInteger(c.script) ? ', a script the session wrote and then ran' : ''}, at turn ${n(ran + 1)}: <code class="inl">${typed}</code>. It may hold the text only to find it, so this is not checked.</div>
+        <div class="row script-ways"><button class="btn sm open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}" data-turn="${ran}"${attrs}>Open the session at the command (turn ${n(ran + 1)}) ${arrow}</button>${wrote}</div>`;
+}
+
+/** The panel for lines likely written by a command of the agent's (match script). */
+function whyScript(doc, picked, sel, e) {
+    const sha = picked[0].line.commit;
+    const unc = sha === UNCOMMITTED;
+    const who = e.subagent ? `Subagent · ${e.subagent.name || 'unnamed'}` : agentName(e.agent);
+
+    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
+        <div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent, 'lg')}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
+        ${scriptHtml(e)}
+        ${askHtml(e)}
+        ${commitHtml(doc, sha)}`;
+}
+
 function snapshotHtml(e) {
     const span = e.between ? ` between ${when(e.between.from)} and ${when(e.between.to)}` : '';
     const c = e.command;
@@ -887,6 +915,7 @@ function limitsOf(e, matches) {
 function whyEdit(doc, picked, sel) {
     const own = picked[0].owner;
     const e = doc.edits[own.edit];
+    if (e.basis === 'command') return whyScript(doc, picked, sel, e);
     const sha = picked[0].line.commit;
     const unc = sha === UNCOMMITTED;
     const turn = e.cursor + 1;
@@ -1034,7 +1063,7 @@ function whyMany(doc, picked, sel, now) {
         if (o.kind === 'edit') {
             const e = doc.edits[o.edit];
             const text = e.request?.text ? `“${esc(oneLine(e.request.text))}”` : esc(e.title || 'Untitled session');
-            return `<button type="button" class="edit-card ${agentClass(e.agent)}${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${agentMark(e.agent)}<div class="grow"><div class="q2">${text}</div><div class="m">${where} · ${esc(agentName(e.agent))} · turn ${n(e.cursor + 1)} · ${esc(shortAgo(e.at, now))} ago${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
+            return `<button type="button" class="edit-card ${agentClass(e.agent)}${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${agentMark(e.agent)}<div class="grow"><div class="q2">${text}</div><div class="m">${where} · ${esc(agentName(e.agent))} · turn ${n(e.cursor + 1)} · ${esc(shortAgo(e.at, now))} ago${e.basis === 'command' ? ' · <span class="nc">likely by its command, not checked</span>' : ''}${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
         }
         if (o.kind === 'hand') {
             const mine = o.none === 'by_hand';
@@ -1283,6 +1312,11 @@ function editWhoHtml(e, match, attrs) {
     const snap = e.basis === 'snapshot';
     const label = e.subagent ? 'Open the subagent at this edit' : snap ? 'Open the session at that time' : 'Open the session at this turn';
     const weak = match === 'past_cut' ? '<p class="small muted">The lines are past the part of the diff kept: likely this edit’s, not checked.</p>' : '';
+    // Likely by a command of its (match script): said as that, with its ways in, not as an edit's.
+    if (e.basis === 'command') {
+        return `<div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent)}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))}</div></div></div>
+        ${scriptHtml(e, attrs)}${askHtml(e)}`;
+    }
 
     return `<div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent)}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))} · turn ${n(turn)}</div></div></div>
         ${snap ? snapshotHtml(e) : ''}${askHtml(e)}${weak}
@@ -1304,6 +1338,19 @@ function versionCommitHtml(vd, v, file) {
  * Where a step is among its commit's changes, said with it: the list goes newest first, a commit's changes in the
  * order of their turns, so the first and the last say which they are ("the first, before", "the last before").
  */
+/**
+ * A step's time, the one the steps go by (step.began_at): a call's own; for a change the snapshots saw, the interval
+ * it was seen in, from its start to its end (its edit's at), so the order does not look mixed.
+ */
+export function stepTime(v) {
+    const began = v?.step?.began_at;
+    const e = v?.edit ? v.edits?.[v.edit] : null;
+    if (!began) return e?.at ? when(e.at) : '';
+    if (e?.at && e.at !== began && (e.basis === 'snapshot' || e.by === 'person')) return `${when(began)} – ${when(e.at)}`;
+
+    return when(began);
+}
+
 const stepWhen = (step) => (step.n === step.of ? 'the last before' : step.n === 1 ? 'the first, before' : 'before');
 
 /** One version: its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
@@ -1312,7 +1359,7 @@ function versionItemHtml(v, { file, keptSince, index, all, focus, lazy }) {
     const head = v.kind === 'uncommitted'
         ? '<div class="v-head"><span class="badge warn">Not committed yet</span><span class="small muted">The change in your working tree since the last commit</span></div>'
         : v.kind === 'step'
-            ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">${stepWhen(v.step)} commit ${esc(v.commit?.short ?? '')}</span></div>`
+            ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">${stepWhen(v.step)} commit ${esc(v.commit?.short ?? '')}${stepTime(v) ? ` · ${esc(stepTime(v))}` : ''}</span></div>`
             : '';
     // The change not committed yet says so in its head; a step's commit is its group's line.
     const commit = v.kind === 'step' || v.kind === 'uncommitted' ? '' : versionCommitHtml(vd, v, file);
@@ -1463,7 +1510,7 @@ function lettersFrom(q, s, t, from) {
  * whole paths; files: the project's paths from its root (projectFiles); root: the project's folder.
  * → [{title, hint, items: [{path (as shown), file (whole path or null), idx, recent?}]}]
  */
-export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, others = [], limit = 50, indexing = false }) {
+export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, others = [], limit = 50, indexing = false, here = null }) {
     const byFile = new Map(recent.filter((r) => r.file).map((r) => [String(r.file).replace(/\\/g, '/').toLowerCase(), r]));
     const same = (f) => String(f ?? '').replace(/\\/g, '/').toLowerCase();
     // A file of another project than the one listed: its project named on its row.
@@ -1475,6 +1522,24 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
         const mine = opened.filter((f) => !seen.has(same(f))).map((f) => ({ path: shortPath(f, root), file: f, idx: [], recent: byFile.get(same(f)) ?? null }));
         // While the first indexing reads, the list holds what it has read so far (the oldest sessions come first).
         const hint = indexing ? 'newest first · the index is still reading your sessions: more come as it does' : 'newest first';
+        // The project chosen (here: {name, files}, its own changes.recent): its files first, said whose; the others
+        // after, under their own title; nothing of another project shown as this one's.
+        if (here) {
+            const own = (here.files ?? []).map((r) => ({ path: r.path, file: r.file ?? null, idx: [], recent: r, project: null }));
+            const ownFiles = new Set(own.map((x) => same(x.file)));
+            // Not the chosen project's own files under "other projects" (the general list may hold some its own list has not).
+            const rest = changed.filter((x) => !ownFiles.has(same(x.file)) && !inRoot(x.file));
+            const shownFiles = new Set([...ownFiles, ...rest.map((x) => same(x.file))]);
+            const kept = opened.filter((f) => !shownFiles.has(same(f))).map((f) => ({ path: shortPath(f, root), file: f, idx: [], recent: byFile.get(same(f)) ?? null }));
+            const empty = here.files === null
+                ? `Reading what agents changed in ${here.name}…`
+                : indexing ? `The index has not read ${here.name}’s sessions yet: nothing changed in it is known so far.` : `No file of ${here.name} was changed by an agent lately.`;
+            return [
+                { title: `Changed by agents lately · in ${here.name}`, hint: own.length ? hint : '', items: own, empty: own.length ? null : empty },
+                ...(rest.length ? [{ title: 'In other projects', hint: 'changed by agents lately, newest first', items: rest, other: true }] : []),
+                ...(kept.length ? [{ title: 'Opened in Blame', hint: '', items: kept }] : []),
+            ];
+        }
         return [
             ...(changed.length ? [{ title: 'Changed by agents lately', hint, items: changed }] : []),
             ...(mine.length ? [{ title: 'Opened in Blame', hint: '', items: mine }] : []),

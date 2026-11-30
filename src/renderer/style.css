@@ -1493,6 +1493,10 @@ input.text:disabled {
     box-shadow: var(--shadow-pop);
     animation: rise 0.14s ease-out;
 }
+/* Drawn again with the page (shell.js data-enter): it was there already, so it does not rise again. */
+.entered {
+    animation: none !important;
+}
 .ix-pop-head {
     display: flex;
     align-items: center;
