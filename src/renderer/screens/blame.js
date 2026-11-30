@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen, gutterTitle,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -404,9 +404,9 @@ const labelFor = (g) => {
 };
 
 /**
- * One line of the code with its gutter: on the run's first line its mark, a short word where no agent edit wrote it, and
- * the time; the run's lines joined by its coloured line (blame.css). The request, the prompt and the commit: the title
- * and the panel.
+ * One line of the code with its gutter: on the run's first line only its mark and the time (the owner: the gutter as
+ * narrow as that); the run's lines joined by its coloured line (blame.css). What the run is in words: the title
+ * (gutterTitle), the bar's legend above the code and the panel.
  */
 function rowHtml(k) {
     const doc = state.blame.doc;
@@ -417,9 +417,8 @@ function rowHtml(k) {
     const mode = state.blame.mode;
     let gut;
     if (first) {
-        const sameAs = g.again ? `The same ${mode === 'git' ? 'commit' : 'edit'} as line ${g.again.toLocaleString('en-US')}. ` : '';
-        const words = g.again ? `<span class="again">line ${g.again.toLocaleString('en-US')}</span>` : lb.short;
-        gut = `<button class="g" type="button" tabindex="-1" data-g="${g.i}" title="${esc(sameAs + lb.title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${sameAs}${lb.title}`)}">${lb.mark}<span class="t">${words}</span>${lb.dot ? '<span class="dot-nc" title="Not committed yet"></span>' : ''}<span class="when">${lb.ago ?? lb.when}</span></button>`;
+        const title = gutterTitle(lb, g, mode);
+        gut = `<button class="g" type="button" tabindex="-1" data-g="${g.i}" title="${esc(title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${title}`)}">${lb.mark}<span class="when">${lb.ago ?? lb.when}</span></button>`;
     } else gut = `<span class="g" aria-hidden="true">${repeatedMark(k)}</span>`;
     // Prose (a LICENSE, notes, a lock file) is not code: its "and" and "is" stay plain.
     view.code[k] ??= (PLAIN.test(doc.file) ? esc(line.text) : highlight(line.text)) || ' ';
@@ -626,10 +625,10 @@ function paintContext() {
     if (g && g.from < nn && g.to > nn + 1) {
         const lb = labelFor(g);
         ctx.className = `ctx on ${lb.cls}`;
-        // The run's own mark and words, even where its first line says "line N" (the same edit): that line is out of view.
-        ctx.innerHTML = `${lb.mark}<span class="t">${lb.short}</span><span class="when">${lb.ago ?? lb.when}</span><span class="up">↑ ${g.from.toLocaleString('en-US')}</span>`;
+        // The run's mark and time, its first line out of view above (its words: the title).
+        ctx.innerHTML = `${lb.mark}<span class="when">${lb.ago ?? lb.when}</span>`;
         ctx.dataset.g = g.i;
-        ctx.title = `Lines ${g.from}–${g.to}: ${lb.title}`;
+        ctx.title = `Lines ${g.from}–${g.to} (from line ${g.from.toLocaleString('en-US')}, above): ${gutterTitle(lb, g, state.blame.mode)}`;
     } else ctx.className = 'ctx';
 }
 

@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, stepTime, when, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml as versionsList, versionsOpen, blameTrailHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, stepTime, when, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml as versionsList, versionsOpen, blameTrailHtml, gutterTitle, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 // The tests of what a version says read every version opened (as the person would open them); the list's own lines and
@@ -1017,13 +1017,16 @@ test('step 11: a step of Earlier versions is timed by began_at — a snapshot’
     assert.match(text(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 })), new RegExp(`Change 2 of 2the last before commit aaaaaaa · ${when('2026-11-19T09:00:00Z').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
 });
 
-test('the gutter’s words start at one edge, "who?" rows too: one slot for the mark in every row', () => {
+test('the owner’s word: the gutter as narrow as a mark and a time, the time at one edge in every row', () => {
     const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
     const px = (re) => Number(css.match(re)?.[1]);
-    const mark = 20 + px(/\.bl-page \.g > \.am \{\s*margin-right: (\d+)px;/);
-    const who = px(/\.bl-page \.g > \.am\.who \{\s*width: (\d+)px;\s*padding: 0;\s*margin-right: 0;/);
-    assert.equal(mark, who, 'a mark and its margin as wide as "who?"');
-    assert.equal(px(/\.bl-page \.g \.meta \{[^}]*padding-left: (\d+)px;/), who + 8, 'the second line under the words (the slot and the gap)');
+    const widths = [...css.matchAll(/--gw: (\d+)px;/g)].map((m) => Number(m[1]));
+    assert.ok(widths.every((w) => w <= 80), `no wider than 80 px: ${widths}`);
+    // The widest mark ("who?", 30 px), the gap, the widest time ("11 mo", about 28 px) and the padding fit in it.
+    const who = px(/\.bl-page \.g > \.am\.who \{\s*width: (\d+)px;/);
+    const [gap, right, left] = css.match(/\.bl-page \.g \{[^}]*gap: (\d+)px;\s*padding: 0 (\d+)px 0 (\d+)px;/).slice(1).map(Number);
+    assert.ok(left + who + gap + 28 + right <= Math.max(...widths), 'the widest row fits');
+    assert.match(css, /\.bl-page \.g \.when \{\s*flex: none;\s*margin-left: auto;/);
 });
 
 test('the owner’s word: one scrollbar beside the code — no map of the file, its column, frame, clicks or words', () => {
@@ -1118,19 +1121,26 @@ test('Blame’s workspace: the gutter keeps the mark and the time; the request, 
     const d = doc();
     const groups = groupsOf(d);
     const first = labelOf(d, groups[0], { now: NOW });
-    assert.equal(first.short, '', 'an edit’s run: its mark and its time only');
+    assert.equal(first.word, undefined, 'an edit’s run: its mark and its time, no word');
     assert.match(first.mark, /class="am ag-claude-code"/);
     assert.equal(first.when, '5 d');
     assert.match(first.title, /prompt 3 of 6: Payments go through twice <b>: make the retry idempotent · commit aaaaaaa/);
     const none = labelOf(d, groups[1], { now: NOW });
-    assert.match(text(none.short), /^[A-Z]/, 'a short word of its own, the author’s initials as its mark');
-    assert.doesNotMatch(text(none.short), /Olga/);
+    assert.match(none.mark, /class="am person"[^>]*>O</, 'lines no edit wrote: the author’s initials as their mark');
     assert.match(none.title, /Olga, commit /);
+    // Its word (no agent edit, before KeepPlain…) is the title’s, before the rest; the same edit again, said there too.
+    assert.match(gutterTitle(none, groups[1]), new RegExp(`^${none.word}\\. Olga, commit `));
+    assert.match(gutterTitle(first, groups[0]), /^Claude Code/);
+    assert.match(gutterTitle(first, { again: 1 }), /^The same edit as line 1\. Claude Code/);
+    // git's gutter: a mark too (the author's initials), not only a colour.
+    assert.match(labelOf(d, groupsOf(d, 'git')[0], { mode: 'git' }).mark, /class="am person"/);
     const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
-    // The run's other lines say nothing more: what they said is the title's and the panel's.
+    // The first line of a run: its mark and its time, nothing else ("↑ line N" and the words: the title's).
+    assert.match(screen, /title="\$\{esc\(title\)\}" aria-label="[^"]*">\$\{lb\.mark\}<span class="when">\$\{lb\.ago \?\? lb\.when\}<\/span><\/button>`;/);
+    assert.doesNotMatch(screen, /class="again"|lb\.short/);
+    assert.match(screen, /const title = gutterTitle\(lb, g, mode\);/);
+    // The run's other lines say nothing more.
     assert.match(screen, /else gut = `<span class="g" aria-hidden="true">\$\{repeatedMark\(k\)\}<\/span>`;/);
-    assert.match(screen, /<span class="t">\$\{words\}<\/span>/);
-    assert.match(screen, /: lb\.short;/);
 });
 
 test('Blame’s workspace: Earlier versions is a short list, one line a version, only the newest open at first; what the person opened stays open as more come', () => {

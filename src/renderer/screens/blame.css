@@ -369,7 +369,7 @@
 /* ---------------------------------------------------------------- the code */
 /* The gutter: a run's mark and time (a short word where no agent edit wrote it), so the code has the room. */
 .codecard {
-    --gw: 196px;
+    --gw: 80px;
     --row: 21px;
     position: relative;
     min-height: 0;
@@ -423,8 +423,8 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 10px 0 13px;
+    gap: 6px;
+    padding: 0 6px 0 10px;
     background: color-mix(in srgb, var(--ag) 6%, var(--surface));
     color: var(--fg);
     font: 12.5px / var(--row) var(--sans);
@@ -490,6 +490,7 @@
 }
 .bl-page .g .when {
     flex: none;
+    margin-left: auto;
     font: 11px / var(--row) var(--mono);
     color: var(--muted);
 }
@@ -501,7 +502,7 @@
 /* One slot for the mark in every row, as wide as "who?" (30 px): the words beside it start at one edge, and the second
    line under them (its padding: the slot and the gap). */
 .bl-page .g > .am {
-    margin-right: 10px;
+    margin-right: 0;
 }
 .bl-page .g > .am.who {
     width: 30px;
@@ -594,8 +595,8 @@
     height: 28px;
     display: none;
     align-items: center;
-    gap: 8px;
-    padding: 0 10px 0 13px;
+    gap: 6px;
+    padding: 0 6px 0 10px;
     background: color-mix(in srgb, var(--ag) 12%, var(--raised));
     border-bottom: 1px solid var(--line);
     border-right: 1px solid var(--line);
@@ -1740,7 +1741,7 @@ select.pal-project {
 /* ---------------------------------------------------------------- narrower windows */
 @media (max-width: 1280px) {
     .codecard {
-        --gw: 184px;
+        --gw: 80px;
     }
     .bl-layout {
         grid-template-columns: minmax(0, 1fr) var(--why-w, 360px);
@@ -1770,7 +1771,7 @@ select.pal-project {
         display: none;
     }
     .codecard {
-        --gw: 172px;
+        --gw: 80px;
     }
     .bl-page .keys.wide-only {
         display: none;
@@ -1787,14 +1788,6 @@ select.pal-project {
     }
     .bl-layout:not(.closed) .g :is(.t, .meta, .dot-nc, .when, .rep),
     .bl-layout:not(.closed) .ctx :is(.t, .up) {
-        display: none;
-    }
-}
-@media (max-width: 900px) {
-    .codecard {
-        --gw: 150px;
-    }
-    .bl-page .g .when {
         display: none;
     }
 }

@@ -350,10 +350,11 @@ const NONE_WORDS = {
 };
 
 /**
- * What the gutter says of a run: {cls, mark, t, when, meta, dot, title}. KeepPlain's: the person's request that led to
- * the edit, the agent's mark, how long ago; the agent, the turn and the commit below. Lines no edit wrote: their
- * commit's author and why, never "by hand" (the program cannot tell a person's hand from an agent's command). git's: the
- * author and the day, the commit below.
+ * What is said of a run: {cls, mark, t, when, ago?, word?, meta, dot, title}. The gutter draws only its mark and its
+ * time (ago in git's); its word (what wrote lines no agent edit did) and its title are said on hover (gutterTitle), t and
+ * meta by the sticky label's title and the tests. KeepPlain's: the agent's mark, the request, the turn and the commit.
+ * Lines no edit wrote: their commit's author (initials as the mark) and why, never "by hand" (the program cannot tell a
+ * person's hand from an agent's command). git's: the author's initials, the day, the commit.
  */
 export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
     const o = g.owner;
@@ -364,8 +365,8 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
     if (mode === 'git' || o.kind === 'pending') {
         const who = unc ? '<span class="wh">Not committed yet</span>' : `<span class="wh">${esc(c.author ?? '?')}</span> <span class="muted">· ${esc(day(c.author_time))}</span>`;
         return {
-            cls: `ag-person person${unc ? ' unc' : ''}${o.kind === 'pending' ? ' pending' : ''}`, mark: '', t: who,
-            short: unc ? '<span class="wh">Not committed yet</span>' : `<span class="wh">${esc(c.author ?? '?')}</span>`, ago: unc ? '' : esc(shortAgo(c.author_time, now)),
+            cls: `ag-person person${unc ? ' unc' : ''}${o.kind === 'pending' ? ' pending' : ''}`, mark: o.kind === 'pending' ? goneMark() : unc ? '<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author), t: who, word: unc ? 'Not committed yet' : (c.author ?? '?'),
+            ago: unc ? '' : esc(shortAgo(c.author_time, now)),
             when: unc ? '' : esc(c.short ?? ''), meta: !unc && len > 1 && c.subject ? `<span class="mono">${esc(c.subject)}</span>` : '', dot: false,
             title: unc ? 'Not committed yet' : `${c.short} ${c.subject ?? ''} — ${c.author ?? ''}, ${day(c.author_time)}`,
         };
@@ -390,8 +391,6 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         return {
             cls: `${agentClass(e.agent)}${unc ? ' unc' : ''}${weak || snap || script ? ' weak' : ''}${e.subagent ? ' sub' : ''}${snap ? ' snap' : ''}${script ? ' script' : ''}`,
             mark: agentMark(e.agent),
-            // The gutter: the agent's mark and the time; the request, the prompt and the commit are the title's and the panel's.
-            short: '',
             t: ask ? `<span class="q">${esc(ask)}</span>` : `<span class="muted">${esc(e.title || 'Untitled session')}</span>`,
             when: esc(shortAgo(e.at, now)),
             dot: unc && len === 1,
@@ -415,7 +414,7 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
             cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}${during ? ' during' : ''}`,
             mark: mine ? youMark() : whoMark(),
             t,
-            short: `<span class="wh">${esc(handName(doc, o))}</span>`,
+            word: handName(doc, o),
             when: esc(shortAgo(h.at ?? h.between?.to, now)),
             dot: unc && len === 1,
             meta: `${unc ? sha : `commit ${sha}`} · ${meta}`,
@@ -430,21 +429,21 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
     // The index has not read the sessions of this line's time (IndexState): not "by hand", not "no session", only that.
     if (o.none === 'not_read_yet') {
         return {
-            cls: `ag-gone gone nn-not_read_yet${unc ? ' unc' : ''}`, mark: goneMark(), t: '<span class="muted">Not read yet</span>', short: '<span class="muted">Not read yet</span>', when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
+            cls: `ag-gone gone nn-not_read_yet${unc ? ' unc' : ''}`, mark: goneMark(), t: '<span class="muted">Not read yet</span>', word: 'Not read yet', when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
             meta: `${unc ? sha : `commit ${sha}`} · ${doc.index?.why === 'cleared' ? 'the index was cleared' : 'the index is reading'}`, dot: false,
             title: `Not read yet: ${noneSentence(doc, o)}`,
         };
     }
     if (o.none === 'not_indexed_yet') {
         return {
-            cls: 'ag-gone gone nn-not_indexed_yet', mark: goneMark(), t: '<span class="muted">Session not indexed yet</span>', short: '<span class="muted">Session not indexed yet</span>', when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
+            cls: 'ag-gone gone nn-not_indexed_yet', mark: goneMark(), t: '<span class="muted">Session not indexed yet</span>', word: 'Session not indexed yet', when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
             meta: `commit ${sha}${trailer(c) ? ` · session <span class="mono">${esc(trailer(c))}</span>` : ''}`, dot: false,
             title: `Commit ${c.short ?? ''} names session ${trailer(c) ?? ''}: it is on this computer, and the index has not read it yet`,
         };
     }
     if (o.none === 'session_gone') {
         return {
-            cls: 'ag-gone gone', mark: goneMark(), t: `<span class="muted">${words.t}</span>`, short: `<span class="muted">${words.t}</span>`, when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
+            cls: 'ag-gone gone', mark: goneMark(), t: `<span class="muted">${words.t}</span>`, word: words.t, when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
             meta: `commit ${sha}${trailer(c) ? ` · session <span class="mono">${esc(trailer(c))}</span>` : ''}`, dot: false,
             title: `Commit ${c.short ?? ''} names session ${trailer(c) ?? ''}, which is not on this computer`,
         };
@@ -459,13 +458,25 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         cls: `ag-person person${unc ? ' unc' : ''} nn-${o.none}${o.snapshots === true ? ' snaps-yes' : o.snapshots === false ? ' snaps-no' : o.snapshots === 'cleared' ? ' snaps-cleared' : ''}`,
         mark: unc ?'<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author),
         t: `<span class="wh">${esc(author)}</span> <span class="muted">· ${esc(reason)}</span>`,
-        // The gutter: why no agent edit, short (the author is the mark's initials, the title's and the panel's).
-        short: `<span class="wh">${esc(capitalFirst(reason === 'no agent wrote it as it is' ? 'no agent edit' : reason))}</span>`,
+        // Its word in the gutter's title (gutterTitle): why no agent edit, short; the author is the mark's initials.
+        word: capitalFirst(reason === 'no agent wrote it as it is' ? 'no agent edit' : reason),
         when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
         dot: unc && len === 1,
         meta: unc ? `${sha} · ${o.snapshots === 'cleared' ? 'snapshots cleared' : o.none === 'uncommitted' ? 'none since the last commit' : 'by hand or a command'}` : `commit ${sha}${why ? ` · ${esc(why)}` : ''}`,
         title: `${author}${unc ? '' : `, commit ${c.short ?? String(o.commit).slice(0, 7)}`}: ${noneSentence(doc, o)}`,
     };
+}
+
+/**
+ * The words of a run's gutter, said on hover and to a screen reader: the kind of its lines where no agent edit wrote
+ * them (the gutter shows only their mark), that it is the same edit as a run above, then its title (the request, the
+ * prompt, the commit).
+ */
+export function gutterTitle(lb, g, mode = 'sessions') {
+    const sameAs = g.again ? `The same ${mode === 'git' ? 'commit' : 'edit'} as line ${g.again.toLocaleString('en-US')}. ` : '';
+    const word = lb.word && !lb.title.startsWith(lb.word) ? `${lb.word}. ` : '';
+
+    return `${word}${sameAs}${lb.title}`;
 }
 
 /* ---------- the whole file: its map, its bar, who wrote it ---------- */
