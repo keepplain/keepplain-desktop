@@ -11,7 +11,7 @@
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { registerActions, setSideStatus } from '../shell.js';
-import { countParts, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { PROGRESS_QUIET_MS, askAgain, countParts, indexState, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -90,6 +90,7 @@ export async function loadLocal() {
     }
     loc.problem = null;
     loc.status = r.result;
+    heardAt = Date.now();
     if (r.result.waiting) loc.count = r.result.waiting;
     loc.counting = r.result.counting;
     // An index that is on and empty (cleared on the Storage page) says how many sessions wait to be read back too.
@@ -156,8 +157,18 @@ function retry() {
 
 /* ---------- what serve says unasked ---------- */
 
+// A run going on that has not been heard of for a while is asked after (setup.js, askAgain): the serve that started it
+// may have stopped, and the one started again does not tell of a run it did not start.
+let heardAt = Date.now();
+setInterval(() => {
+    if (!askAgain(loc.status, heardAt) || loc.loading) return;
+    heardAt = Date.now();
+    loadLocal();
+}, PROGRESS_QUIET_MS / 2);
+
 let finishedTimer = null;
 window.ct.onServe?.(({ method, params } = {}) => {
+    if (method === 'index.progress' || method === 'index.finished') heardAt = Date.now();
     if (method === 'index.progress' && params?.run) {
         loc.status = { ...(loc.status ?? {}), run: params.run };
         render();

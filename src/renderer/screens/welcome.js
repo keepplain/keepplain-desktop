@@ -10,6 +10,7 @@ import { agentSteps, onAgentEvent, outcomesHtml, todo } from '../parts/agent-ste
 import { answerCloud, cloudOptionsHtml, resetCloudChoice } from '../parts/cloud.js';
 import { indexBrief, startLocal } from '../parts/local-index.js';
 import { agentOutcomes, comparisonHtml } from '../setup.js';
+import { takeLinks } from '../blame-link.js';
 import { go, registerScreen } from '../shell.js';
 
 const STEPS = ['Sign in', 'Connect your agents', 'Cloud sync'];
@@ -74,6 +75,8 @@ function goOnWithout() {
     startLocal({ connecting: true });
     state.wizard = { ...state.wizard, phase: 'idle', back: false };
     go('home');
+    // An address from an editor that waited on the welcome opens now.
+    takeLinks(call);
 }
 
 /** The answer, kept; then the app. */
@@ -81,6 +84,7 @@ async function finish() {
     if (!(await answerCloud())) return;
     state.wizard = { ...state.wizard, phase: 'idle', back: false };
     go('home');
+    takeLinks(call);
 }
 
 /** Each step: done, current, failed or pending. */

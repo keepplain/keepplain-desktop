@@ -67,22 +67,28 @@ export function linkIn(argv) {
 /**
  * Where an address goes until the page can take it: the page asks once it can (take), and from then on each address
  * is sent to it as it comes (deliver). A second address before the page is ready replaces the first: the last one the
- * person clicked is the one they mean. Not an address of this app: nothing kept, the window only comes to the front.
+ * person clicked is the one they mean. A keepplain: address the app could not read goes on as {refused: true} (nothing
+ * of it: the person is told nothing was opened); a command line with no address at all, nothing (the window only
+ * comes to the front).
  */
 export function createLinks({ send, platform = process.platform }) {
     let pending = null;
     let ready = false;
 
     return {
-        /** Takes an address (or a command line holding one); true when it was one of this app's. */
+        /** Takes an address (or a command line holding one); true when it was one of this app's and read. */
         take(textOrArgv) {
             const text = Array.isArray(textOrArgv) ? linkIn(textOrArgv) : textOrArgv;
-            const link = parseLink(text, platform);
-            if (!link) return false;
+            if (typeof text !== 'string' || !text.toLowerCase().startsWith(`${SCHEME}:`)) return false;
+            const link = parseLink(text, platform) ?? { refused: true };
             if (ready) send(link);
             else pending = link;
 
-            return true;
+            return !link.refused;
+        },
+        /** What waits for the page, without taking it (the welcome says that something does). */
+        peek() {
+            return pending;
         },
         /** The page is ready: the address kept until now, if any (once). */
         ready() {

@@ -1,6 +1,7 @@
 // The app's requests (src/main/api.mjs) against a stand-in for keepplain: the commands they become, and the rule that
 // nothing is sent without its confirmation screen.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createApi, PREVIEW_TTL_MS } from '../src/main/api.mjs';
 import { BLAME_OPENED_MAX, blameOpened } from '../src/main/prefs.mjs';
@@ -168,6 +169,25 @@ test('the files opened in Blame are kept across runs: whole paths of this comput
     assert.equal(saved.length, BLAME_OPENED_MAX);
     assert.deepEqual(blameOpened('blameOpened', {}, store), saved);
     assert.equal(blameOpened('setBlameOpened', { files: 'F:\\x' }, store), null);
+});
+
+test('a file opened in Blame goes first in the kept list and the others stay, even from a window that has not read the list (a start from an editor)', () => {
+    let kept = { blameOpened: ['F:\\a.ts', 'F:\\b.ts', 'F:\\c.ts'] };
+    const store = { read: () => kept, write: (patch) => (kept = { ...kept, ...patch }) };
+    assert.deepEqual(blameOpened('setBlameOpened', { add: 'F:\\new.php' }, store), ['F:\\new.php', 'F:\\a.ts', 'F:\\b.ts', 'F:\\c.ts']);
+    // Opened again (another case, the other slash): moved first, not twice.
+    assert.deepEqual(blameOpened('setBlameOpened', { add: 'f:/B.ts' }, store), ['f:/B.ts', 'F:\\new.php', 'F:\\a.ts', 'F:\\c.ts']);
+    assert.equal(blameOpened('setBlameOpened', { add: 'relative.ts' }, store), null);
+    assert.equal(kept.blameOpened.length, 4);
+    // The window adds; it never writes back a list it had not read.
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /call\('setBlameOpened', \{ add: file \}\)/);
+    assert.doesNotMatch(screen, /call\('setBlameOpened', \{ files/);
+    // Only a file Blame opened is kept (not one that is not there): remembered once git answered.
+    const open = screen.slice(screen.indexOf('export async function openBlame('), screen.indexOf('/** The lines an address asked for'));
+    assert.ok(open.indexOf('rememberOpened(file);') > open.indexOf("const r = await serve('blame.file'"), 'after blame.file answered');
+    assert.match(open, /rememberOpened\(file\);\s*b\.doc = fileDoc\(r\.result\);/, 'every file git blamed');
+    assert.match(open, /if \(b\.why === 'too_long'\) rememberOpened\(file\);/);
 });
 
 test('serve: only the methods the app lists reach keepplain serve, with plain JSON params and their own time', async () => {

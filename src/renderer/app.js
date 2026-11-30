@@ -14,7 +14,7 @@ import { loadCloudAnswer } from './parts/cloud.js';
 import { loadLocal, startLocal } from './parts/local-index.js';
 import { loadBuilds } from './parts/sent.js';
 import { countAction, loadUsage, loadUsageAnswer } from './parts/usage.js';
-import { openBlame } from './blame-link.js';
+import { takeLinks } from './blame-link.js';
 import { firstScreen } from './setup.js';
 import { setSizeBase } from './storage-view.js';
 
@@ -61,22 +61,21 @@ async function boot() {
         checkAccount();
         loadCloudAnswer();
         startLocal();
-        takeLinks();
+        takeLinks(call);
         return;
     }
     render();
+    sayLinkWaits();
 }
 
 /**
- * keepplain://blame?… from an editor (src/main/link.mjs reads it, strictly, in the main process): Blame on its file,
- * its lines picked and in view, the panel open. The one the app was started with first, then each as it comes. Only
- * once the person is past the welcome: there it waits, and the window only comes to the front.
+ * On the welcome, an address from an editor waits until the person is set up (the welcome's end takes it: blame-link.js,
+ * takeLinks): said, so that a click in the editor is not met with nothing.
  */
-function takeLinks() {
-    // An address with no line: the file, no line picked, no panel.
-    const open = (link) => link?.file && openBlame(link.file, link.line ? { goto: { from: link.line, to: link.to ?? link.line } } : {});
-    window.ct.onLink?.(open);
-    call('linkReady').then(open, () => {});
+async function sayLinkWaits() {
+    const link = await call('linkPeek').catch(() => null);
+    if (link?.file) toast(`Your editor asked for Blame of ${String(link.file).split(/[\\/]/).pop()}: it opens once you are set up.`);
+    else if (link?.refused) toast('Your editor sent an address KeepPlain could not read: nothing will be opened from it.', 'bad');
 }
 
 boot();

@@ -24,6 +24,7 @@
 // place again with its scroll, its children's marked data-scroll, and the focus if it was inside.
 import { brand, esc, icon } from './lib/html.js';
 import { mountLists, refreshLists } from './lib/vlist.js';
+import { openBlame } from './blame-link.js';
 import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
 
 const REFRESH_ON_FOCUS_MS = 30_000;
@@ -283,11 +284,21 @@ document.addEventListener('keydown', (event) => {
     current()?.keydown?.(event);
 });
 
-// A file dropped on a screen that takes one (Blame): elsewhere a drop does nothing (the window never navigates).
-document.addEventListener('dragover', (event) => current()?.dragover?.(event));
+// A file dropped on the window: the screen that takes one (Blame) takes it; on any other, it is opened in Blame (as
+// the empty Blame invites). The window itself never navigates.
+const isFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+document.addEventListener('dragover', (event) => {
+    const screen = current();
+    if (screen?.dragover) screen.dragover(event);
+    else if (isFiles(event)) event.preventDefault();
+});
 document.addEventListener('drop', (event) => {
     event.preventDefault();
-    current()?.drop?.(event);
+    const screen = current();
+    if (screen?.drop) return screen.drop(event);
+    const file = event.dataTransfer?.files?.[0];
+    const path = file ? window.ct.pathOf?.(file) : null;
+    if (path) openBlame(path);
 });
 
 // Back to the window after a while: what changed meanwhile (an agent's session, a send by auto mode) shows up.

@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexingNote, partsOf, placeLabels,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -26,8 +26,8 @@ const MAP_MARKS = 400;
 const PLAIN = /(?:^|\/)[^./]+$|\.(?:md|markdown|txt|rst|log|lock|csv)$/i;
 /** The program's limit (lib/blame.mjs, MAX_LINES): a longer file is blamed a part at a time. */
 const MAX_LINES = 10_000;
-/** A part of a long file, as asked at first. */
-const PART = 5_000;
+/** A part of a long file: as much as the program blames at a time, so the parts and the words about them agree. */
+const PART = MAX_LINES;
 
 /**
  * file: the whole path asked; doc: blame.file's answer, with blame.edits' once it came (../blame.js fileDoc, withEdits);
@@ -60,15 +60,22 @@ const join = (root, path) => `${String(root).replace(/[\\/]+$/, '')}/${path}`;
  * from; part: {from, to} of a long file; goto: {from, to}, lines to pick and show with the panel open (an address from an
  * editor, keepplain://blame: app.js).
  */
-export async function openBlame(file, { at = null, back = null, part = null, goto = null } = {}) {
+export async function openBlame(file, { at = null, back = null, part = null, goto = null, editor = null } = {}) {
     const b = state.blame;
+    // editor: opened from an editor's address ({line, to}), said above the code; one the app could not read ({refused}):
+    // Blame shows what it showed, and says nothing was opened.
+    b.editor = editor;
+    if (!file) {
+        if (state.view !== 'blame') go('blame');
+        else render();
+        return;
+    }
     const seq = ++b.seq;
     // A part of a long file keeps the file's length (said by the first answer that refused it whole).
     Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, goto, times: null, scrollTop: 0, hist: null, histAll: new Set(), histFocus: null });
     view.groups = [];
     keepElement('bl-body', null);
     view.el = null;
-    rememberOpened(file);
     if (state.view !== 'blame') go('blame');
     else render();
     const t0 = performance.now();
@@ -77,12 +84,18 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     if (!r.ok) {
         b.phase = 'failed';
         b.why = r.details?.why ?? (r.code === -32602 ? 'not_whole' : null);
+        // Outside any repository git cannot tell a file that is not there from one it does not track: asked of the disk.
+        if (b.why === 'not_git' && (await call('fileExists', { file })) === false) b.why = 'not_found';
+        if (b.seq !== seq) return;
         b.lines = r.details?.lines ?? null;
         b.error = r.code === 'old_program' || r.code === -32601 ? 'old' : friendly(r.error, r.code);
+        // Kept in Opened in Blame: a file there (a long one too), never one that is not.
+        if (b.why === 'too_long') rememberOpened(file);
         // A long file opened at a line: the part that holds it, as the person would pick it.
-        if (b.why === 'too_long' && goto && b.lines && !part) return openBlame(file, { back, goto, part: partAt(goto.from, b.lines, PART) });
+        if (b.why === 'too_long' && goto && b.lines && !part) return openBlame(file, { back, goto, editor, part: partAt(goto.from, b.lines, PART) });
         return render();
     }
+    rememberOpened(file);
     b.doc = fileDoc(r.result);
     b.phase = 'ready';
     b.times = { file: Math.round(performance.now() - t0), edits: null };
@@ -116,7 +129,7 @@ async function askEdits(seq, t0 = performance.now()) {
     if (b.seq !== seq || b.doc !== doc) return;
     if (!r.ok) {
         // A ticket kept too long (the person was away more than ten minutes): git blame again, then this.
-        if (r.code === -32002) return openBlame(b.file, { at: b.at, back: b.back, part: b.part, goto: b.goto });
+        if (r.code === -32002) return openBlame(b.file, { at: b.at, back: b.back, part: b.part, goto: b.goto, editor: b.editor });
         b.editsError = { code: r.code, text: r.code === -32005 ? null : friendly(r.error, r.code) };
         b.mode = 'git';
         return render();
@@ -283,10 +296,11 @@ function watchHistoryEnd(why) {
     histWatch.observe(more);
 }
 
+/** A file Blame opened, put first in "Opened in Blame" where the list is kept (main): the others stay. */
 async function rememberOpened(file) {
     const b = state.blame;
     b.opened = [file, ...b.opened.filter((f) => !same(f, file))].slice(0, 20);
-    const kept = await call('setBlameOpened', { files: b.opened });
+    const kept = await call('setBlameOpened', { add: file });
     if (Array.isArray(kept)) b.opened = kept;
 }
 
@@ -339,7 +353,7 @@ function rowHtml(k) {
     let gut;
     if (first) {
         const words = g.again ? `<span class="again">same ${mode === 'git' ? 'commit' : 'edit'} as line ${g.again.toLocaleString('en-US')}</span>` : lb.t;
-        gut = `<button class="g" type="button" data-g="${g.i}" title="${esc(lb.title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${lb.title}`)}">${lb.mark}<span class="t">${words}</span>${lb.dot ? '<span class="dot-nc" title="Not committed yet"></span>' : ''}<span class="when">${lb.when}</span></button>`;
+        gut = `<button class="g" type="button" tabindex="-1" data-g="${g.i}" title="${esc(lb.title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${lb.title}`)}">${lb.mark}<span class="t">${words}</span>${lb.dot ? '<span class="dot-nc" title="Not committed yet"></span>' : ''}<span class="when">${lb.when}</span></button>`;
     } else gut = `<span class="g" aria-hidden="true">${second && lb.meta && !g.again ? `<span class="t meta">${lb.meta}</span>` : ''}${repeatedMark(k)}</span>`;
     // Prose (a LICENSE, notes, a lock file) is not code: its "and" and "is" stay plain.
     view.code[k] ??= (PLAIN.test(doc.file) ? esc(line.text) : highlight(line.text)) || ' ';
@@ -449,6 +463,11 @@ function paintRows() {
         any ||= hl;
     }
     el.querySelector('.bl-code').classList.toggle('dim', Boolean(b.on));
+    // One stop of Tab in the gutter (a roving tabindex): the run the keys are on, else the first drawn; J and K move
+    // within it.
+    const runs = [...el.querySelectorAll('.rows-in button.g')];
+    const stop = runs.find((x) => Number(x.dataset.g) === fg?.i) ?? runs[0];
+    for (const x of runs) x.tabIndex = x === stop ? 0 : -1;
     // The map's mark of the selection.
     const map = el.querySelector('.map');
     map.querySelector('b')?.remove();
@@ -660,6 +679,11 @@ window.addEventListener('mouseup', () => (drag = null));
 /** A press on the lines' numbers: a range from there (Shift: from the last line picked), as far as the mouse goes. */
 function onMouseDown(ev) {
     const row = ev.target.closest('.r');
+    // Shift + a press on the code: the range the hint promises, not the browser's text selection to there.
+    if (row && ev.shiftKey && ev.button === 0 && ev.target.closest('.c') && state.blame.anchor) {
+        ev.preventDefault();
+        return;
+    }
     if (!row || !ev.target.closest('.n') || ev.button !== 0) return;
     ev.preventDefault();
     const nn = Number(row.dataset.n);
@@ -686,13 +710,17 @@ function onCodeClick(ev) {
         return;
     }
     if (ev.target.closest('.c')) {
-        if (String(window.getSelection?.() ?? '').length) return;
         const nn = Number(row.dataset.n);
-        if (ev.shiftKey && b.anchor) select(b.anchor, nn, { scroll: false });
-        else {
-            b.anchor = nn;
-            select(nn, nn, { scroll: false });
+        if (ev.shiftKey && b.anchor) {
+            // A range: whatever text the browser picked on the way is not what was meant.
+            window.getSelection?.()?.removeAllRanges();
+            select(b.anchor, nn, { scroll: false });
+            return;
         }
+        // Text picked with the mouse (to copy): left as it is.
+        if (String(window.getSelection?.() ?? '').length) return;
+        b.anchor = nn;
+        select(nn, nn, { scroll: false });
     }
 }
 
@@ -778,7 +806,7 @@ function drawPicker() {
     const query = input.value;
     if (query.trim().length >= 2) loadOthers();
     const others = all.filter((x) => x !== p && !same(x.root, p?.root)).map((x) => ({ name: x.name, root: x.root, files: picker.files.get(norm(x.root))?.files ?? [] }));
-    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null, others });
+    const sections = pickSections({ query, recent: picker.recent ?? [], opened: state.blame.opened, files: files?.files ?? [], root: p?.root ?? null, others, indexing: indexState(state.local?.status) === 'going' });
     picker.items = sections.flatMap((s) => s.items);
     picker.active = Math.min(picker.active, Math.max(0, picker.items.length - 1));
     let i = 0;
@@ -793,8 +821,8 @@ function drawPicker() {
     // The project's choice, where the picker has one.
     const choose = input.closest('.pal, .pick')?.querySelector('select.pal-project');
     if (choose) {
-        const ps = all;
-        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.name)}</option>`).join('') : '<option>No project here</option>';
+        const ps = placeLabels(all);
+        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.label)}</option>`).join('') : '<option>No project here</option>';
         if (choose.dataset.html !== html) {
             choose.innerHTML = html;
             choose.dataset.html = html;
@@ -942,17 +970,26 @@ function headHtml() {
         : '';
 
     return `${back}<header class="page-head"><div class="grow">
-            <p class="crumbs">${project ? `<span class="proj">${esc(project)}</span>` : ''}${parts.map((p) => `<span class="cs">/</span><span>${esc(p)}</span>`).join('')}${parts.length || project ? '<span class="cs">/</span>' : ''}</p>
+            <p class="crumbs">${project ? `<span class="proj">${esc(project)}</span>` : ''}${parts.map((p, k) => `${k || project ? '<span class="cs">/</span>' : ''}<span>${esc(p)}</span>`).join('')}${parts.length || project ? '<span class="cs">/</span>' : ''}</p>
             <h1 class="breakable">${esc(name)}</h1><div class="bl-sub">${sub}</div></div>
         <div class="head-actions">${actions}</div></header>`;
 }
 
 
+/** The bar of an address from an editor (blame.js, editorNote): where it opened, or that it could not. */
+function editorBarHtml() {
+    const b = state.blame;
+    const note = editorNote(b.editor, b.doc ? (b.lines ?? b.doc.lines.at(-1)?.n ?? 0) : null);
+    if (!note) return '';
+
+    return `<div class="from-bar editor-bar${note.kind === 'warn' ? ' warn' : ''}" role="status">${icon(note.kind === 'warn' ? 'alert' : 'blame', 'sm')}<span class="grow">${esc(note.text)}</span></div>`;
+}
+
 /** What is above the code: why the gutter cannot say more (no index), that the edit opened at is not in the file now. */
 function notesHtml() {
     const b = state.blame;
     const e = b.editsError;
-    let out = '';
+    let out = editorBarHtml();
     if (e) {
         if (e.code === -32005) {
             const going = indexState(state.local?.status) === 'going';
@@ -970,7 +1007,8 @@ function notesHtml() {
         const unread = d.lineEdits.filter((l) => l.none === 'not_indexed_yet').length;
         const before = d.lineEdits.filter((l) => l.none === 'before_index').length;
         // An index run going on (the program's indexing): the sessions it has not read are missing from this answer.
-        if (d.indexing) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>Your sessions are being indexed.</strong> <span class="muted">Sessions not read yet are missing from this answer${unread ? `: ${plural(unread, 'line')} ${unread === 1 ? 'names one' : 'name them'}` : ''}. Blame again once it is done.</span></div><button class="btn sm" data-action="bl-reload">Blame again</button></div>`;
+        const ix = indexingNote(d, indexState(state.local?.status) === 'going');
+        if (ix) out += `<div class="alert ${ix.title.startsWith('Indexing is done') ? 'info' : 'warn'}">${icon('alert', 'sm')}<div class="grow"><strong>${ix.title}</strong> <span class="muted">${esc(ix.text)}</span></div><button class="btn sm" data-action="bl-reload">Blame again</button></div>`;
         else if (unread) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(unread, 'line')}: ${unread === 1 ? 'its commit names a session' : 'their commits name sessions'} on this computer the index has not read yet.</strong> <span class="muted">The next index run reads ${unread === 1 ? 'it' : 'them'}.</span></div><button class="btn sm" data-action="ix-run">Index now</button></div>`;
         if (!edits && d.lines.length) {
             out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>No agent edit wrote any line of this file</strong> <span class="muted">that this computer’s index holds.${before ? ` ${plural(before, 'line')} ${before === 1 ? 'is' : 'are'} older than the index (it holds this project’s sessions since ${new Date(d.keptSince).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}).` : ''} The gutter shows who committed each line.</span></div></div>`;
@@ -994,7 +1032,7 @@ function failedHtml() {
     if (b.why === 'too_long') {
         const lines = b.lines ?? 0;
         return `<div class="state"><div class="card state-card"><div class="ic">${icon('file')}</div><h2>A long file: ${lines.toLocaleString('en-US')} lines</h2><p>Blame takes up to ${MAX_LINES.toLocaleString('en-US')} lines at a time, so a file this long is blamed a part at a time: the map, the gutter and the panel are of that part.</p>
-            <div class="acts"><button class="btn primary" data-action="bl-part" data-from="1" data-to="${Math.min(lines, PART)}">Lines 1–${Math.min(lines, PART).toLocaleString('en-US')}</button>${lines > PART ? `<button class="btn" data-action="bl-part" data-from="${PART + 1}" data-to="${Math.min(lines, 2 * PART)}">Lines ${(PART + 1).toLocaleString('en-US')}–${Math.min(lines, 2 * PART).toLocaleString('en-US')}</button>` : ''}<button class="btn ghost" data-action="bl-palette">Another file</button></div></div></div>`;
+            <div class="acts">${partsOf(lines, PART).map((p, k) => `<button class="btn${k ? '' : ' primary'}" data-action="bl-part" data-from="${p.from}" data-to="${p.to}">Lines ${p.from.toLocaleString('en-US')}–${p.to.toLocaleString('en-US')}</button>`).join('')}<button class="btn ghost" data-action="bl-palette">Another file</button></div></div></div>`;
     }
     const [title, text] = ERRORS[b.why] ?? ['Could not blame this file', b.error || 'KeepPlain did not answer.'];
 
@@ -1013,10 +1051,10 @@ function viewBlame() {
     if (b.phase === 'empty' || !b.file) {
         const el = pickElement();
         keepElement('bl-pick', el);
-        return '<div class="page"><div data-keep="bl-pick"></div></div>';
+        return `<div class="page">${editorBarHtml()}<div data-keep="bl-pick"></div></div>`;
     }
     keepElement('bl-pick', null);
-    if (b.phase === 'failed') return `<div class="page wide bl-page">${headHtml()}${failedHtml()}</div>`;
+    if (b.phase === 'failed') return `<div class="page wide bl-page">${headHtml()}${editorBarHtml()}${failedHtml()}</div>`;
     if (b.phase === 'loading' || !b.doc) return `<div class="page wide bl-page">${headHtml()}${loadingHtml()}</div>`;
     if (!view.el) {
         buildBody();

@@ -707,8 +707,9 @@
 .bl-page .v-of {
     margin: 4px 0 -2px;
 }
+/* No scroll of its own in a version (the place is shown, the rest folded): the panel scrolls, the request may. */
 .bl-page .vers .diff {
-    max-height: 260px;
+    max-height: none;
 }
 .bl-page .v-commit-diff summary {
     cursor: pointer;
@@ -1427,6 +1428,23 @@ select.pal-project {
 }
 .pal-item.away {
     cursor: default;
+}
+/* A file that cannot be opened from here: dimmed, its reason in place of who changed it. */
+.pal-item.away .nm,
+.pal-item.away .dir {
+    color: var(--muted);
+}
+.pal-item.away:hover:not([aria-selected='true']) {
+    background: none;
+}
+.pal-item .away-why {
+    font-style: italic;
+}
+/* Another project's file: its project named before its folder. */
+.pal-item .proj-tag {
+    font-family: var(--sans);
+    font-weight: 600;
+    color: var(--muted);
 }
 .pal-item > .i {
     color: var(--faint);

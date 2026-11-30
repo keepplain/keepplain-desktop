@@ -198,6 +198,9 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
     if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings });
     if (method === 'open') return openLink(params?.url);
     if (method === 'linkReady') return links.ready();
+    if (method === 'linkPeek') return links.peek();
+    // Whether a whole path is there (Blame says "not there" rather than "not in a git repository" of a file that is not).
+    if (method === 'fileExists') return typeof params?.file === 'string' && params.file.length <= 1000 && /^(?:[A-Za-z]:[\\/]|\/)/.test(params.file) && existsSync(params.file);
     if (method === 'updateState') return updater.state();
     if (method === 'checkUpdates') return updater.check();
     if (method === 'installUpdate') return updater.install();

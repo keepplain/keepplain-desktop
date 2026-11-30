@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createLinks, linkIn, parseLink } from '../src/main/link.mjs';
-import { partAt } from '../src/renderer/blame.js';
+import { editorNote, partAt, partsOf } from '../src/renderer/blame.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const address = (file, line, to) => `keepplain://blame?file=${encodeURIComponent(file)}&line=${line}${to ? `&to=${to}` : ''}`;
@@ -33,9 +33,25 @@ test('an address of Blame: the path as it was meant, the line, the range', () =>
     assert.deepEqual(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}`, 'win32'), { file, line: null, to: null });
     assert.equal(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}&to=5`, 'win32'), null);
     assert.equal(parseLink(`keepplain://blame?file=${encodeURIComponent(file)}&line=`, 'win32'), null);
-    // The screen: with no line, Blame on the file with nothing picked and no panel; with one, its lines.
-    const app = readFileSync(join(HERE, '..', 'src', 'renderer', 'app.js'), 'utf8');
-    assert.match(app, /openBlame\(link\.file, link\.line \? \{ goto: \{ from: link\.line, to: link\.to \?\? link\.line \} \} : \{\}\)/);
+    // The screen: with no line, Blame on the file with nothing picked and no panel; with one, its lines; each said to
+    // come from the editor.
+    const link = readFileSync(join(HERE, '..', 'src', 'renderer', 'blame-link.js'), 'utf8');
+    assert.match(link, /openBlame\(link\.file, link\.line \? \{ goto: \{ from: link\.line, to: link\.to \?\? link\.line \}, editor \} : \{ editor \}\)/);
+    assert.match(link, /if \(link\?\.refused\) return openBlame\(null, \{ editor: \{ refused: true \} \}\);/);
+});
+
+test('the bar of an address from an editor: where it opened, a line the file does not have, an address not read', () => {
+    assert.deepEqual(editorNote(null), null);
+    assert.deepEqual(editorNote({ line: 65, to: 65 }, 900), { kind: 'info', text: 'Opened from your editor at line 65.' });
+    assert.deepEqual(editorNote({ line: 40, to: 52 }, 900), { kind: 'info', text: 'Opened from your editor at lines 40–52.' });
+    assert.deepEqual(editorNote({ line: null, to: null }, 900), { kind: 'info', text: 'Opened from your editor.' });
+    assert.deepEqual(editorNote({ line: 999999, to: 999999 }, 121), { kind: 'warn', text: 'Your editor asked for line 999,999, but the file has 121 lines: it is shown from the start.' });
+    assert.deepEqual(editorNote({ refused: true }), { kind: 'warn', text: 'Your editor sent an address KeepPlain could not read: nothing was opened from it.' });
+    // Shown above the code, on the empty page and on a file that could not be blamed too.
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'blame.js'), 'utf8');
+    assert.match(screen, /let out = editorBarHtml\(\);/);
+    assert.match(screen, /<div class="page">\$\{editorBarHtml\(\)\}<div data-keep="bl-pick">/);
+    assert.match(screen, /\$\{headHtml\(\)\}\$\{editorBarHtml\(\)\}\$\{failedHtml\(\)\}/);
 });
 
 test('anything else is not an address of the app: nothing is opened from it', () => {
@@ -71,17 +87,24 @@ test('a second start gives its address to the running app; the one it was starte
     // Before the page is ready: kept, the last one the person clicked wins; nothing sent yet.
     assert.equal(links.take(['KeepPlain.exe', address('C:\\x\\a.js', 3)]), true);
     assert.equal(links.take(address('C:\\x\\b.js', 8, 9)), true);
-    // Not an address: not kept, the earlier one stays.
-    assert.equal(links.take(['KeepPlain.exe', 'keepplain://run?cmd=calc']), false);
+    // A start with no address at all, or something that is not a keepplain: address: nothing, the address kept stays.
     assert.equal(links.take(['KeepPlain.exe']), false);
+    assert.equal(links.take('https://keepplain.com/blame?file=C%3A%5Ca.js&line=1'), false);
+    assert.equal(links.take(['KeepPlain.exe', 'C:\\x\\a.js']), false);
+    assert.deepEqual(links.peek(), { file: 'C:\\x\\b.js', line: 8, to: 9 });
+    // A keepplain: address not read: the last click, said as refused (nothing of it passed on).
+    assert.equal(links.take(['KeepPlain.exe', 'keepplain://run?cmd=calc']), false);
+    assert.deepEqual(links.peek(), { refused: true });
+    assert.equal(links.take(address('C:\\x\\b.js', 8, 9)), true);
     assert.deepEqual(sent, []);
     assert.deepEqual(links.ready(), { file: 'C:\\x\\b.js', line: 8, to: 9 });
     // Given once.
     assert.equal(links.ready(), null);
-    // From then on, each one as it comes.
+    // From then on, each one as it comes: one not read too, as refused.
     links.take(['KeepPlain.exe', address('C:\\x\\c.js', 1)]);
     links.take('keepplain://blame?file=relative.js&line=1');
-    assert.deepEqual(sent, [{ file: 'C:\\x\\c.js', line: 1, to: 1 }]);
+    links.take(['KeepPlain.exe', '--flag']);
+    assert.deepEqual(sent, [{ file: 'C:\\x\\c.js', line: 1, to: 1 }, { refused: true }]);
 });
 
 test('one app: a second start hands over its command line and quits; the window comes forward; macOS sends its own', () => {
@@ -95,7 +118,12 @@ test('one app: a second start hands over its command line and quits; the window 
     assert.match(main, /if \(method === 'linkReady'\) return links\.ready\(\);/);
     assert.match(main, /broadcast\('ct:link', link\);/);
     const app = readFileSync(join(HERE, '..', 'src', 'renderer', 'app.js'), 'utf8');
-    assert.match(app, /startLocal\(\);\s*takeLinks\(\);\s*return;/);
+    assert.match(app, /startLocal\(\);\s*takeLinks\(call\);\s*return;/);
+    // On the welcome: what waits is said; it opens at the welcome's end (both ways out of it).
+    assert.match(main, /if \(method === 'linkPeek'\) return links\.peek\(\);/);
+    assert.match(app, /render\(\);\s*sayLinkWaits\(\);/);
+    const welcome = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'welcome.js'), 'utf8');
+    assert.equal((welcome.match(/go\('home'\);\s*(?:\/\/[^\n]*\n\s*)?takeLinks\(call\);/g) ?? []).length, 2);
 });
 
 test('the app registers as the handler of keepplain:// only when installed, never a copy run while developing', () => {
@@ -115,4 +143,12 @@ test('a long file opens at the part that holds the line', () => {
     assert.deepEqual(partAt(11_999, 12_000, 5000), { from: 10_001, to: 12_000 });
     // A line past the end: the last part.
     assert.deepEqual(partAt(99_999, 12_000, 5000), { from: 10_001, to: 12_000 });
+    // Every part a button (composer.lock, 12,795 lines: the third was out of reach), each as much as the program blames
+    // at a time: the words ("up to 10,000") and the buttons agree.
+    assert.deepEqual(partsOf(12_795, 10_000), [{ from: 1, to: 10_000 }, { from: 10_001, to: 12_795 }]);
+    assert.deepEqual(partsOf(25_000, 10_000).map((p) => p.to), [10_000, 20_000, 25_000]);
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'blame.js'), 'utf8');
+    assert.match(screen, /const MAX_LINES = 10_000;/);
+    assert.match(screen, /const PART = MAX_LINES;/);
+    assert.match(screen, /partsOf\(lines, PART\)\.map\(/);
 });

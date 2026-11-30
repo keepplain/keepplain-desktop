@@ -42,6 +42,16 @@ const fullRun = (st) => (st?.run && st.run.scope !== 'sessions' ? st.run : null)
  *            the index); a run again goes on where it stopped
  *   ready    on and read
  */
+/** A run going on whose progress has not come for this long is asked after (index.status). */
+export const PROGRESS_QUIET_MS = 10_000;
+
+/**
+ * Whether to ask index.status again: a run is going, and nothing was heard of it (index.progress, index.finished, an
+ * index.status read) for PROGRESS_QUIET_MS. The serve that started it may have stopped: the one started again does not
+ * tell of a run it did not start, which goes on all the same.
+ */
+export const askAgain = (status, heard, now = Date.now()) => indexState(status) === 'going' && now - heard >= PROGRESS_QUIET_MS;
+
 export function indexState(st) {
     if (!st) return null;
     const run = fullRun(st);

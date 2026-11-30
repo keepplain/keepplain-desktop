@@ -99,7 +99,45 @@ export function withEdits(doc, e) {
 /** Where a line is in the file's list: its number less the first one's. */
 export const indexOf = (doc, lineNumber) => lineNumber - (doc.lines[0]?.n ?? 1);
 
-/** The part of a long file of $lines lines that holds line $n, on the parts' own bounds ($size: 1–5,000, 5,001–10,000, …). */
+/**
+ * What the bar above the code says of an address from an editor (keepplain://blame): {kind: info | warn, text}, or
+ * null when Blame was not opened from one. editor: {line, to} as asked, or {refused}; total: the lines the file has.
+ */
+export function editorNote(editor, total = null) {
+    if (!editor) return null;
+    if (editor.refused) return { kind: 'warn', text: 'Your editor sent an address KeepPlain could not read: nothing was opened from it.' };
+    const range = editor.to && editor.to !== editor.line;
+    const at = editor.line ? (range ? `lines ${editor.line.toLocaleString('en-US')}–${editor.to.toLocaleString('en-US')}` : `line ${editor.line.toLocaleString('en-US')}`) : null;
+    if (editor.line && Number.isInteger(total) && editor.line > total) {
+        return { kind: 'warn', text: `Your editor asked for ${at}, but the file has ${total.toLocaleString('en-US')} ${total === 1 ? 'line' : 'lines'}: it is shown from the start.` };
+    }
+
+    return { kind: 'info', text: `Opened from your editor${at ? ` at ${at}` : ''}.` };
+}
+
+/**
+ * What Blame says of an index run, when its answer came during one (doc.indexing): {title, text}. going: whether the
+ * run is still going now (the sidebar's index state). Still going: sessions not read yet are missing; done since: the
+ * answer is from before it ended, Blame again for what it read. null: the answer was not during a run.
+ */
+export function indexingNote(doc, going) {
+    if (!doc?.indexing) return null;
+    const unread = (doc.lineEdits ?? []).filter((l) => l.none === 'not_indexed_yet').length;
+    const lines = `${unread.toLocaleString('en-US')} ${unread === 1 ? 'line' : 'lines'}`;
+    if (going) return { title: 'Your sessions are being indexed.', text: `Sessions not read yet are missing from this answer${unread ? `: ${lines} ${unread === 1 ? 'names one' : 'name them'}` : ''}. Blame again once it is done.` };
+
+    return { title: 'Indexing is done.', text: `This answer is from while it was going${unread ? `: ${lines} named sessions it had not read then` : ''}. Blame again for what it read.` };
+}
+
+/** Every part of a long file of $lines lines, in order, $size lines each (the last what is left): [{from, to}]. */
+export function partsOf(lines, size) {
+    const out = [];
+    for (let from = 1; from <= lines; from += size) out.push({ from, to: Math.min(lines, from + size - 1) });
+
+    return out;
+}
+
+/** The part of a long file of $lines lines that holds line $n, on the parts' own bounds ($size: 1–10,000, 10,001–20,000, …). */
 export function partAt(n, lines, size) {
     const from = Math.floor((Math.min(n, lines) - 1) / size) * size + 1;
 
@@ -205,7 +243,9 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         const weak = o.match === 'past_cut';
         const who = e.subagent ? `Subagent · ${e.subagent.name || 'unnamed'}` : agentName(e.agent);
         const turn = (e.subagent ? e.subagent.cursor : e.cursor) + 1;
-        const ask = e.request?.text ? oneLine(e.request.text) : null;
+        // The person's request, in their words; a request another session sent (its message, often the same brief for
+        // hundreds of lines): the session's own name instead, the message is the panel's.
+        const ask = e.request?.text && e.request.from !== 'session' ? oneLine(e.request.text) : null;
         // What the git snapshots saw change in the working tree while the session worked, no edit call of it writing
         // it: weaker than an edit (another program, a person, a session beside it could have changed it then), said so.
         const snap = e.basis === 'snapshot';
@@ -229,12 +269,10 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         const others = h.others ?? [];
         // Who else was at work: one session by its title, several by their number.
         const or = others.length === 1 ? `“${others[0].title || 'Untitled session'}”` : others.length ? `one of ${n(others.length)} sessions` : 'a session';
-        const t = mine
-            ? `<span class="wh">You</span> <span class="muted">· by hand${unc ? ', not committed' : ''}</span>`
-            : during
-                ? `<span class="wh">${esc(agentName(h.agent))} or another session</span> <span class="muted">· while it worked</span>`
-                : '<span class="wh">You or a session</span> <span class="muted">· between turns</span>';
-        const meta = mine ? 'no session at work' : during ? `no edit call · ${others.length ? `${n(others.length)} other ${others.length === 1 ? 'session' : 'sessions'} at work` : 'others at work'}` : `by hand, or ${esc(or)}`;
+        // The same words as the panel and the bar's legend say it (handName), short enough for the gutter's line.
+        const t = `<span class="wh">${esc(handName(doc, o))}</span>${mine && unc ? ' <span class="muted">· not committed</span>' : ''}`;
+        const at = others.length ? `${n(others.length)} other ${others.length === 1 ? 'session' : 'sessions'} at work` : 'others at work';
+        const meta = mine ? 'no session at work' : during ? 'no edit call' : at;
         return {
             cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}${during ? ' during' : ''}`,
             mark: mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>',
@@ -905,12 +943,15 @@ function handParts(doc, o, count, attrs = '') {
     return { note, ask, open, how, span };
 }
 
-/** Who a change the snapshots saw is, in a word: "You, by hand", "By hand, or another session", "Codex or another session". */
+/**
+ * Who a change the snapshots saw is, in a word, the same in the gutter, the panel and the cards: "You, by hand", "By
+ * hand or another session", "Codex or another session" (the bar's legend, of every agent: "An agent or another session").
+ */
 function handName(doc, o) {
     if (o.none === 'by_hand') return 'You, by hand';
     if (o.none === 'during_turns') return `${agentName(doc.edits[o.hand]?.agent)} or another session`;
 
-    return 'By hand, or another session';
+    return 'By hand or another session';
 }
 
 /* ---------- Earlier versions (blame.history) ---------- */
@@ -1063,13 +1104,19 @@ function versionCommitHtml(vd, v, file) {
     return `${commitHtml(vd, sha)}${named}${moved}`;
 }
 
+/**
+ * Where a step is among its commit's changes, said with it: the list goes newest first, a commit's changes in the
+ * order of their turns, so the first and the last say which they are ("the first, before", "the last before").
+ */
+const stepWhen = (step) => (step.n === step.of ? 'the last before' : step.n === 1 ? 'the first, before' : 'before');
+
 /** One version: its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
 function versionItemHtml(v, { file, keptSince, all, focus, lazy }) {
     const vd = versionDoc(file, v, keptSince);
     const head = v.kind === 'uncommitted'
         ? '<div class="v-head"><span class="badge warn">Not committed yet</span><span class="small muted">The change in your working tree since the last commit</span></div>'
         : v.kind === 'step'
-            ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">before commit ${esc(v.commit?.short ?? '')}</span></div>`
+            ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">${stepWhen(v.step)} commit ${esc(v.commit?.short ?? '')}</span></div>`
             : '';
     // The change not committed yet says so in its head; a step's commit is its group's line.
     const commit = v.kind === 'step' || v.kind === 'uncommitted' ? '' : versionCommitHtml(vd, v, file);
@@ -1217,15 +1264,20 @@ function lettersFrom(q, s, t, from) {
  * whole paths; files: the project's paths from its root (projectFiles); root: the project's folder.
  * → [{title, hint, items: [{path (as shown), file (whole path or null), idx, recent?}]}]
  */
-export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, others = [], limit = 50 }) {
+export function pickSections({ query = '', recent = [], opened = [], files = [], root = null, others = [], limit = 50, indexing = false }) {
     const byFile = new Map(recent.filter((r) => r.file).map((r) => [String(r.file).replace(/\\/g, '/').toLowerCase(), r]));
     const same = (f) => String(f ?? '').replace(/\\/g, '/').toLowerCase();
+    // A file of another project than the one listed: its project named on its row.
+    const inRoot = (f) => Boolean(root && f && same(f).startsWith(`${same(root).replace(/\/+$/, '')}/`));
+    const project = (r) => (r?.file && inRoot(r.file) ? null : (r?.project?.name ?? null));
     if (!String(query).trim()) {
-        const changed = recent.map((r) => ({ path: r.path, file: r.file ?? null, idx: [], recent: r }));
+        const changed = recent.map((r) => ({ path: r.path, file: r.file ?? null, idx: [], recent: r, project: project(r) }));
         const seen = new Set(changed.map((x) => same(x.file)));
         const mine = opened.filter((f) => !seen.has(same(f))).map((f) => ({ path: shortPath(f, root), file: f, idx: [], recent: byFile.get(same(f)) ?? null }));
+        // While the first indexing reads, the list holds what it has read so far (the oldest sessions come first).
+        const hint = indexing ? 'newest first · the index is still reading your sessions: more come as it does' : 'newest first';
         return [
-            ...(changed.length ? [{ title: 'Changed by agents lately', hint: 'newest first', items: changed }] : []),
+            ...(changed.length ? [{ title: 'Changed by agents lately', hint, items: changed }] : []),
             ...(mine.length ? [{ title: 'Opened in Blame', hint: '', items: mine }] : []),
         ];
     }
@@ -1242,8 +1294,17 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
         }
         return found.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
     };
-    const inRoot = recent.filter((r) => r.file && same(r.file).startsWith(`${same(root ?? '\0')}/`)).map((r) => r.path);
-    const found = fit([...files, ...inRoot], root);
+    const ofRoot = recent.filter((r) => r.file && same(r.file).startsWith(`${same(root ?? '\0')}/`)).map((r) => r.path);
+    const found = fit([...files, ...ofRoot], root);
+    // Files agents changed lately that no project's folder here has (not found where their project is): found by their
+    // name all the same, and said so on their row, rather than "no file matches".
+    const missing = recent
+        .filter((r) => !r.file)
+        .map((r) => ({ r, m: fuzzy(query, r.path) }))
+        .filter((x) => x.m)
+        .sort((a, b) => b.m.score - a.m.score)
+        .slice(0, 5)
+        .map(({ r, m }) => ({ path: r.path, file: null, idx: m.idx, recent: r, project: r.project?.name ?? null }));
     // What fits in the other projects of this computer: a group each, the best first, a few files of each.
     const elsewhere = others
         .map((o) => ({ o, found: fit(o.files ?? [], o.root) }))
@@ -1253,9 +1314,27 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
         .map(({ o, found: f }) => ({ title: o.name ?? o.root, hint: `${n(f.length)} ${f.length === 1 ? 'file' : 'files'} · another project`, items: f.slice(0, 5), other: true }));
 
     return [
-        ...(found.length || !elsewhere.length ? [{ title: `${n(found.length)} ${found.length === 1 ? 'file' : 'files'}`, hint: 'files agents changed lately come first', items: found.slice(0, limit) }] : []),
+        ...(found.length || (!elsewhere.length && !missing.length) ? [{ title: `${n(found.length)} ${found.length === 1 ? 'file' : 'files'}`, hint: 'files agents changed lately come first', items: found.slice(0, limit) }] : []),
         ...elsewhere,
+        ...(missing.length ? [{ title: 'Changed by agents lately', hint: 'not found in its project’s folder here', items: missing, other: true }] : []),
     ];
+}
+
+/**
+ * The projects as the picker's choice names them: a name several share told apart by the folder it is in ("project ·
+ * F:/dev/shop"), whole when that is shared too. [{…place, label}] in the same order.
+ */
+export function placeLabels(places) {
+    const count = (key) => places.reduce((m, p) => m.set(key(p), (m.get(key(p)) ?? 0) + 1), new Map());
+    const names = count((p) => p.name);
+    const parent = (p) => String(p.root ?? '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').slice(0, -1).join('/');
+    const parents = count((p) => `${p.name}\0${parent(p)}`);
+
+    return places.map((p) => {
+        if (names.get(p.name) < 2) return { ...p, label: p.name };
+        const where = parents.get(`${p.name}\0${parent(p)}`) < 2 ? parent(p) : String(p.root ?? '').replace(/\\/g, '/');
+        return { ...p, label: `${p.name} · ${where}` };
+    });
 }
 
 /** A whole path as the picker shows it: from the project's folder when it is inside it. */
@@ -1273,8 +1352,13 @@ export function pickItemHtml(x, i, active, now = Date.now()) {
     const mark = (text, offset) => [...text].map((ch, k) => (marked.has(k + offset) ? `<mark>${esc(ch)}</mark>` : esc(ch))).join('');
     const r = x.recent;
     const agents = r ? [...new Set((r.sessions ?? []).map((s) => s.agent))].slice(0, 4) : [];
-    const by = r ? `<span class="by"><span class="marks">${nums(r.additions ?? 0, r.deletions ?? 0)}${agents.map((a) => agentMark(a)).join('')}</span><span>${esc(r.sessions?.[0]?.agent_name ?? agentName(r.sessions?.[0]?.agent))} · ${esc(shortAgo(r.at, now))} ago${r.by_command ? ` · ${n(r.by_command)} by a command` : ''}${r.uncommitted ? ' · <span class="nc">not committed</span>' : ''}</span></span>` : '';
-    const away = x.file ? '' : '<span class="by"><span class="faint">not on this computer</span></span>';
+    // A file that cannot be opened (not found where its project is on this computer): said in place of who changed it,
+    // and the row drawn as one that does nothing.
+    const away = x.file ? '' : `<span class="by"><span class="away-why">Not found in ${x.project ? `${esc(x.project)}’s` : 'its project’s'} folder here</span></span>`;
+    const by = r && x.file ? `<span class="by"><span class="marks">${nums(r.additions ?? 0, r.deletions ?? 0)}${agents.map((a) => agentMark(a)).join('')}</span><span>${esc(r.sessions?.[0]?.agent_name ?? agentName(r.sessions?.[0]?.agent))} · ${esc(shortAgo(r.at, now))} ago${r.by_command ? ` · ${n(r.by_command)} by a command` : ''}${r.uncommitted ? ' · <span class="nc">not committed</span>' : ''}</span></span>` : '';
+    // Another project's file: its project named before its folder (projects of one name told apart by their folder).
+    const proj = x.project && x.file ? `<span class="proj-tag">${esc(x.project)}</span> ` : '';
+    const title = x.file ?? x.path;
 
-    return `<div class="pal-item${x.file ? '' : ' away'}" role="option" id="bl-pal-${i}" data-i="${i}" aria-selected="${i === active}"${x.file ? '' : ' aria-disabled="true"'}><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="nm">${mark(x.path.slice(cut), cut)}</span><span class="dir">${mark(x.path.slice(0, cut) || './', 0)}</span>${by || away}</div>`;
+    return `<div class="pal-item${x.file ? '' : ' away'}" role="option" id="bl-pal-${i}" data-i="${i}" aria-selected="${i === active}" title="${esc(title)}"${x.file ? '' : ' aria-disabled="true"'}><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span class="nm">${mark(x.path.slice(cut), cut)}</span><span class="dir">${proj}${mark(x.path.slice(0, cut) || './', 0)}</span>${by || away}</div>`;
 }

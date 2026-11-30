@@ -54,11 +54,23 @@ const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/;
  *   blameOpened('blameOpened', {}, store)                → [path]
  *   blameOpened('setBlameOpened', {files: [path]}, store) → [path] as kept: whole paths of this computer only, each
  *                                                          once, at most BLAME_OPENED_MAX
+ *   blameOpened('setBlameOpened', {add: path}, store)     → [path]: that one first, the kept ones after it
  */
 export function blameOpened(method, params, { read, write }) {
-    if (method === 'blameOpened') return (read().blameOpened ?? []).filter((f) => typeof f === 'string' && ABSOLUTE.test(f));
-    if (method !== 'setBlameOpened' || !Array.isArray(params?.files)) return null;
-    const files = [...new Set(params.files.filter((f) => typeof f === 'string' && f.length <= 1000 && ABSOLUTE.test(f)))].slice(0, BLAME_OPENED_MAX);
+    const kept = () => (read().blameOpened ?? []).filter((f) => typeof f === 'string' && ABSOLUTE.test(f));
+    if (method === 'blameOpened') return kept();
+    if (method !== 'setBlameOpened') return null;
+    const ok = (f) => typeof f === 'string' && f.length <= 1000 && ABSOLUTE.test(f);
+    // {add: path}: put first in the list as it is kept here, the others staying (a window that has not read the list yet,
+    // as on a start from an editor's address, cannot wipe it). {files}: the whole list.
+    let files;
+    if (params?.add !== undefined) {
+        if (!ok(params.add)) return null;
+        const key = (f) => f.replace(/\\/g, '/').toLowerCase();
+        files = [params.add, ...kept().filter((f) => key(f) !== key(params.add))];
+    } else if (Array.isArray(params?.files)) files = [...new Set(params.files.filter(ok))];
+    else return null;
+    files = files.slice(0, BLAME_OPENED_MAX);
     write({ blameOpened: files });
 
     return files;

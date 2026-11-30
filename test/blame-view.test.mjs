@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, PLACE_AROUND, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexingNote, pickItemHtml, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -185,20 +185,29 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     const words = (i) => text(labelOf(d, groups[i]).t + ' | ' + labelOf(d, groups[i]).meta);
     // A change the snapshots saw is weaker than an edit call, and the gutter says so, as it says "not checked": "by a
     // command" only where the program says the command's text writes the file, else "no edit call".
-    assert.match(words(0), /Format every file.*\| Codex · turn 31 · not committed · by a command$/);
+    // Its request was another session's message: the gutter names the session (the same brief would head hundreds of
+    // lines); the panel says who asked, and the message.
+    assert.match(words(0), /^Format the code \| Codex · turn 31 · not committed · by a command$/);
+    assert.match(text(whyHtml(d, { from: 1, to: 1 })), /Memory plan review asked · message 3 · .*Format every file the way the repository says/s);
     assert.match(labelOf(d, groups[0]).cls, /\bweak\b/);
     assert.match(words(6), /\| Codex · turn 70 · not committed · no edit call$/);
     assert.match(labelOf(d, groups[6]).cls, /\bweak\b/);
     assert.doesNotMatch(words(6) + labelOf(d, groups[6]).title + words(8) + labelOf(d, groups[8]).title, /by a command|writes the file/);
-    assert.equal(words(1), 'You · by hand, not committed | not committed · no session at work');
-    // Between turns: by hand, or one of the sessions at work then, named when there is one, counted when several.
-    assert.equal(words(2), 'You or a session · between turns | not committed · by hand, or one of 2 sessions');
+    // One word for one kind, the same in the gutter, the panel and the cards; short enough not to be cut in the gutter.
+    assert.equal(words(1), 'You, by hand · not committed | not committed · no session at work');
+    // Between turns: by hand, or one of the sessions at work then, counted (the panel names them).
+    assert.equal(words(2), 'By hand or another session | not committed · 2 other sessions at work');
     const single = snapshots();
     single.edits.hand2.others = single.edits.hand2.others.slice(0, 1);
-    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · by hand, or “Sync the site’s renderer”');
+    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · 1 other session at work');
     assert.match(words(3), /Session not indexed yet \| commit aaaaaaa · session efaf2f8e/);
     // In an agent's turns, no command of its writing the file, another session at work: the agent or it, never the agent.
-    assert.equal(words(7), 'Codex or another session · while it worked | not committed · no edit call · 1 other session at work');
+    assert.equal(words(7), 'Codex or another session | not committed · no edit call');
+    for (const [i, n] of [[1, 3], [2, 5], [7, 10]]) {
+        const name = text(labelOf(d, groups[i]).t).split(' · ')[0];
+        assert.match(text(whyHtml(d, { from: n, to: n })), new RegExp(`^Lines? ${n}\\s*[?]?\\s*(?:you)?\\s*${name}`), `line ${n}: “${name}” in the panel too`);
+    }
+    assert.ok(summaryOf(d).some((s) => s.kind === 'between') && text(summaryHtml(d)).includes('By hand or another session'), 'and in the legend');
     assert.doesNotMatch(labelOf(d, groups[7]).cls, /\bag-codex\b/, 'not drawn as the agent’s');
     // A command whose text writes the file: said so, the command as typed (not the call's text cut short).
     const cmd = whyHtml(d, { from: 1, to: 2 });
@@ -426,10 +435,11 @@ test('Earlier versions: newest first, the change not committed yet first, a comm
     // Two edits before one commit: one line for the commit, each edit its own change, in the order of their turns.
     assert.match(t, /2 changes of this place before one commit, in the order of the session’s turns\s*aaaaaaa Commit a/);
     assert.ok(t.indexOf('Change 1 of 2') < t.indexOf('Change 2 of 2'));
-    assert.match(t, /Change 1 of 2\s*before commit aaaaaaa.*turn 11.*Change 2 of 2\s*before commit aaaaaaa.*turn 21/s);
+    // Which comes first is said: the list goes newest first, a commit's changes in the order of their turns.
+    assert.match(t, /Change 1 of 2\s*the first, before commit aaaaaaa.*turn 11.*Change 2 of 2\s*the last before commit aaaaaaa.*turn 21/s);
     // The program gives a commit's edits newest first; here they read 1 then 2. The first one's lines were written over
     // by the second before the commit: said, its edit still named, never "only removed".
-    assert.match(t, /Change 1 of 2\s*before commit aaaaaaa.*A later change before the commit wrote over what it wrote here\..*turn 11/s);
+    assert.match(t, /Change 1 of 2\s*the first, before commit aaaaaaa.*A later change before the commit wrote over what it wrote here\..*turn 11/s);
     assert.doesNotMatch(t, /Change 1 of 2.{0,400}It only removed lines here/s);
     // git's own change of the commit: there, folded (not shown by default).
     assert.match(html, /<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="cd:a{40}" aria-expanded="false">The commit’s own change here<\/button><\/div>/);
@@ -562,6 +572,62 @@ test('the screen: the ticket kept for Earlier versions, a ticket too old made ag
     assert.match(screen, /serve\('blame\.history', \{ ticket: b\.doc\.ticket, from: b\.sel\.from, to: b\.sel\.to, limit: HISTORY_PAGE, \.\.\.\(more \? \{ before: h\.next \} : \{\}\) \}\)/);
     assert.match(screen, /\(k === 'h' \|\| k === 'H'\) && b\.sel/);
     assert.match(screen, /\(k === '\[' \|\| k === '\]'\) && b\.sel && b\.tab === 'history'/);
+});
+
+test('the full check’s findings on the screen: Shift + click a range on the code, one Tab stop in the gutter, the path’s crumbs, a file dropped anywhere, a file that is not there', () => {
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    // 4. Shift + a press on the code: no text selection to there, and the click picks the range even if the browser
+    // picked text on the way.
+    assert.match(screen, /if \(row && ev\.shiftKey && ev\.button === 0 && ev\.target\.closest\('\.c'\) && state\.blame\.anchor\) \{\s*ev\.preventDefault\(\);/);
+    const click = screen.slice(screen.indexOf('function onCodeClick('), screen.indexOf('/* ---------- the file picker'));
+    assert.ok(click.indexOf('if (ev.shiftKey && b.anchor) {') < click.indexOf("if (String(window.getSelection?.() ?? '').length) return;"), 'the range before the "text was picked" way out');
+    // 15. The gutter's runs out of Tab but one: the run the keys are on, else the first drawn.
+    assert.match(screen, /<button class="g" type="button" tabindex="-1" data-g=/);
+    assert.match(screen, /for \(const x of runs\) x\.tabIndex = x === stop \? 0 : -1;/);
+    // 18. A path outside the projects: no "/" before its first part.
+    assert.match(screen, /parts\.map\(\(p, k\) => `\$\{k \|\| project \? '<span class="cs">\/<\/span>' : ''\}<span>/);
+    // 18. Outside a repository, a file that is not there is said not to be there (asked of the disk).
+    assert.match(screen, /if \(b\.why === 'not_git' && \(await call\('fileExists', \{ file \}\)\) === false\) b\.why = 'not_found';/);
+    const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /if \(method === 'fileExists'\) return typeof params\?\.file === 'string' && params\.file\.length <= 1000 && \/\^\(\?:\[A-Za-z\]:\[\\\\\/\]\|\\\/\)\/\.test\(params\.file\) && existsSync\(params\.file\);/);
+    // 18. A file dropped on the window on another screen: opened in Blame, not ignored.
+    const shell = readFileSync(new URL('../src/renderer/shell.js', import.meta.url), 'utf8');
+    assert.match(shell, /if \(screen\?\.drop\) return screen\.drop\(event\);\s*const file = event\.dataTransfer\?\.files\?\.\[0\];\s*const path = file \? window\.ct\.pathOf\?\.\(file\) : null;\s*if \(path\) openBlame\(path\);/);
+    assert.match(shell, /else if \(isFiles\(event\)\) event\.preventDefault\(\);/);
+});
+
+test('16. an answer from while the index was being read says so while it goes, and that it is done once it is', () => {
+    const doc = withEdits(fileDoc({ file: 'a.js', root: 'F:/x', lines: [{ n: 1, commit: A, text: 'a' }, { n: 2, commit: A, text: 'b' }], commits: { [A]: { short: 'aaaaaaa' } } }),
+        { lines: [{ n: 1, edit: null, none: 'not_indexed_yet' }, { n: 2, edit: null, none: 'no_session' }], edits: {}, indexing: { status: 'running' } });
+    assert.deepEqual(indexingNote(doc, true), { title: 'Your sessions are being indexed.', text: 'Sessions not read yet are missing from this answer: 1 line names one. Blame again once it is done.' });
+    assert.deepEqual(indexingNote(doc, false), { title: 'Indexing is done.', text: 'This answer is from while it was going: 1 line named sessions it had not read then. Blame again for what it read.' });
+    assert.equal(indexingNote({ ...doc, indexing: null }, false), null);
+});
+
+test('11, 17. the picker names another project’s file by its project, tells projects of one name apart, and says the list is not whole while the first indexing reads', () => {
+    const recent = [
+        { path: 'src/a.ts', file: 'F:/shop/src/a.ts', project: { name: 'shop' }, sessions: [], at: '2026-11-29T10:00:00Z' },
+        { path: 'docs/plan.md', file: 'F:/dev/coders.talk/docs/plan.md', project: { name: 'coders.talk' }, sessions: [], at: '2026-11-29T09:00:00Z' },
+        { path: 'scripts/local/blame-edits.mjs', file: null, project: { name: 'coders-talk-plugin' }, sessions: [], at: '2026-11-29T08:00:00Z' },
+    ];
+    const [lately] = pickSections({ recent, root: 'F:/shop' });
+    assert.deepEqual(lately.items.map((x) => x.project), [null, 'coders.talk', 'coders-talk-plugin']);
+    const rows = lately.items.map((x, i) => text(pickItemHtml(x, i, 0)));
+    assert.match(rows[1], /coders\.talk docs\//);
+    assert.doesNotMatch(rows[0], /shop src\//);
+    // 1 (from now on): a file that cannot be opened says why in place of who changed it, and is drawn so.
+    assert.match(rows[2], /Not found in coders-talk-plugin’s folder here/);
+    assert.match(pickItemHtml(lately.items[2], 2, 0), /class="pal-item away"[^>]*aria-disabled="true"/);
+    // Its name typed: found, said so, not "no file matches".
+    const typed = pickSections({ query: 'blame-edits', recent, root: 'F:/shop', files: [] });
+    assert.deepEqual(typed.map((s) => [s.title, s.items.map((x) => x.path)]), [['Changed by agents lately', ['scripts/local/blame-edits.mjs']]]);
+    assert.equal(typed[0].hint, 'not found in its project’s folder here');
+    // 17. While the first indexing reads, the list says it is not whole.
+    assert.match(pickSections({ recent, root: 'F:/shop', indexing: true })[0].hint, /the index is still reading your sessions: more come as it does/);
+    assert.equal(pickSections({ recent, root: 'F:/shop' })[0].hint, 'newest first');
+    // 11. Projects of one name: told apart by their folder, whole when that is shared too.
+    const labels = placeLabels([{ name: 'project', root: 'F:/a/project' }, { name: 'project', root: 'F:/b/project' }, { name: 'shop', root: 'F:/shop' }, { name: 'x', root: 'F:/c/x' }, { name: 'x', root: 'F:/c/x/' }]).map((p) => p.label);
+    assert.deepEqual(labels, ['project · F:/a', 'project · F:/b', 'shop', 'x · F:/c/x', 'x · F:/c/x/']);
 });
 
 test('a range over several edits lists each, to pick one', () => {

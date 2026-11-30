@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, indexState, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -180,4 +180,18 @@ test('only the index, storage and statistics methods the app calls get through',
     // The Statistics screen (screens/stats.js) calls these two, and nothing else of stats.*.
     const stats = Object.keys(SERVE_METHODS).filter((m) => m.startsWith('stats.'));
     assert.deepEqual(stats.sort(), ['stats.prices', 'stats.usage']);
+});
+
+test('a run going on that nothing was heard of for a while is asked after, so the count does not freeze when serve was started again', () => {
+    const going = { enabled: true, built: false, run: { status: 'running', scope: 'all', done: 448, total: 1797 } };
+    const at = 1_000_000;
+    // Quiet for PROGRESS_QUIET_MS while a run goes: ask index.status again.
+    assert.equal(askAgain(going, at - PROGRESS_QUIET_MS, at), true);
+    // Heard of it lately: not.
+    assert.equal(askAgain(going, at - PROGRESS_QUIET_MS + 1, at), false);
+    // No run going (done, off, a hook's run of a few sessions): never.
+    assert.equal(askAgain({ ...going, built: true, run: { ...going.run, status: 'done' } }, 0, at), false);
+    assert.equal(askAgain({ enabled: false, built: true, run: null }, 0, at), false);
+    assert.equal(askAgain({ ...going, built: true, run: { ...going.run, scope: 'sessions' } }, 0, at), false);
+    assert.ok(PROGRESS_QUIET_MS <= 15_000, 'the count catches up within seconds');
 });
