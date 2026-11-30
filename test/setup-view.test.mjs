@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, launchAction, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, launchAction, statusKey, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -246,6 +246,21 @@ test('step 10: one place says the index not read through, by its cause, the same
     assert.match(part, /\} else if \(s !== 'off' && st\.index\?\.complete === false\) \{\s*\/\/[^\n]*\n\s*const w = indexStateWords\(st\.index/);
     assert.match(readFileSync(new URL('../src/renderer/screens/storage.js', import.meta.url), 'utf8'), /const w = ix\?\.enabled && !going\(\) \? indexStateWords\(ix\.index/);
     assert.match(readFileSync(new URL('../src/renderer/blame.js', import.meta.url), 'utf8'), /const w = indexStateWords\(doc\.index, \{ error: run\?\.error \?\? null \}\);/);
+});
+
+test('recheck H2: a run this window did not start (an agent’s hook, the terminal) is noticed: index.status asked on focus and every half minute in view', () => {
+    // Drawn again only when what the four places say changed.
+    const st = { enabled: true, built: true, sessions: 1800, run: { status: 'done', pid: 1, done: 1800, finished_at: 'a' }, index: { complete: true, why: null, sessions: 1800, failed: null } };
+    assert.equal(statusKey(st), statusKey({ ...st, bytes: 999, waiting: { found: 1 } }));
+    assert.notEqual(statusKey(st), statusKey({ ...st, index: { complete: false, why: 'failed', sessions: 1800, failed: { sessions: 2, disk_full: 2, locked: 0, other: 0 } } }));
+    assert.notEqual(statusKey(st), statusKey({ ...st, run: { ...st.run, status: 'running', pid: 2 } }));
+    assert.notEqual(statusKey(st), statusKey({ ...st, run: { ...st.run, finished_at: 'b' } }));
+    assert.ok(LOCAL_CHECK_MS <= 60_000, 'within a minute while the window is in view');
+    const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
+    const check = part.slice(part.indexOf('export async function checkLocal('), part.indexOf('// A run going on that has not been heard of'));
+    assert.match(check, /document\.visibilityState !== 'visible'\) return;/);
+    assert.match(check, /const r = await serve\('index\.status'\);[\s\S]*loc\.status = r\.result;[\s\S]*if \(statusKey\(r\.result\) !== before\) render\(\);/);
+    assert.match(check, /setInterval\(checkLocal, LOCAL_CHECK_MS\);\s*window\.addEventListener\('focus', \(\) => checkLocal\(\)\);/);
 });
 
 test('the sidebar says an index that is empty, or left sessions unread, while no run goes (finding 2: it said nothing after a clear)', () => {

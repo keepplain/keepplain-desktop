@@ -11,7 +11,7 @@
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { go, registerActions, setSideStatus } from '../shell.js';
-import { PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -156,6 +156,23 @@ function retry() {
 }
 
 /* ---------- what serve says unasked ---------- */
+
+/**
+ * index.status asked again quietly, whoever ran the index: a run an agent's hook or the terminal started (this window
+ * hears nothing of it) is noticed going, ended and failed as soon as the window comes into focus, and every
+ * LOCAL_CHECK_MS while it is in view; the page is drawn again only when what it says changed (statusKey).
+ */
+export async function checkLocal() {
+    if (loc.loading || loc.problem || !loc.hello || document.visibilityState !== 'visible') return;
+    const r = await serve('index.status');
+    if (!r.ok || loc.loading) return;
+    const before = statusKey(loc.status);
+    loc.status = r.result;
+    heardAt = Date.now();
+    if (statusKey(r.result) !== before) render();
+}
+setInterval(checkLocal, LOCAL_CHECK_MS);
+window.addEventListener('focus', () => checkLocal());
 
 // A run going on that has not been heard of for a while is asked after (setup.js, askAgain): the serve that started it
 // may have stopped, and the one started again does not tell of a run it did not start.

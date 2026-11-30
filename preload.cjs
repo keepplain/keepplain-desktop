@@ -13,6 +13,8 @@ const serveListeners = new Set();
 ipcRenderer.on('ct:serve', (_event, message) => serveListeners.forEach((cb) => cb(message)));
 const linkListeners = new Set();
 ipcRenderer.on('ct:link', (_event, link) => linkListeners.forEach((cb) => cb(link)));
+const linkWaitListeners = new Set();
+ipcRenderer.on('ct:linkWaits', (_event, link) => linkWaitListeners.forEach((cb) => cb(link)));
 
 contextBridge.exposeInMainWorld('ct', {
     call(method, params = {}, onEvent = null) {
@@ -32,6 +34,10 @@ contextBridge.exposeInMainWorld('ct', {
     /** keepplain://blame?… read by the app ({file, line, to}), as it comes after the page asked for the first (linkReady). */
     onLink(cb) {
         linkListeners.add(cb);
+    },
+    /** An address kept until the person is set up (the welcome is open), each time one comes: the page says it waits. */
+    onLinkWaits(cb) {
+        linkWaitListeners.add(cb);
     },
     /** Where a file dropped on the window is (the Blame screen): the page itself is not told. */
     pathOf(file) {

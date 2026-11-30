@@ -24,7 +24,7 @@ import { indexNote, turnOn } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
-import { blameWay } from '../blame.js';
+import { blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
@@ -818,6 +818,25 @@ function blameFromSession(el, event) {
     openBlame(f.file, { at: { session: sv.id, cursor, ...sub, loose: el.dataset.turn === undefined }, back: 'session' });
 }
 
+/**
+ * "Files this session changed" held inside the window: it hangs from its link, which may stand far right in the head.
+ * Hung from the link's left edge it would pass the page's right one, so it hangs from the link's right edge instead
+ * (to-right). The side is kept with the session, so a page drawn again keeps it.
+ */
+function placeFilesPop() {
+    const sv = state.session;
+    const at = document.querySelector('.sv-files-at');
+    const pop = document.querySelector('.sv-files-pop');
+    const page = document.querySelector('.main');
+    if (!sv || !at || !pop || !page) return;
+    const link = at.getBoundingClientRect();
+    const right = Math.min(window.innerWidth, page.getBoundingClientRect().right) - 16;
+    const side = link.left + pop.offsetWidth > right ? 'right' : 'left';
+    pop.classList.toggle('to-right', side === 'right');
+    if (sv.filesSide !== side) sv.filesSide = side;
+}
+window.addEventListener('resize', () => requestAnimationFrame(placeFilesPop));
+
 /** The files the session changed (sessions.files), for "N files changed" and the Blame beside each change. */
 async function loadFiles(sv) {
     const r = await serve('sessions.files', { id: sv.id });
@@ -829,6 +848,7 @@ async function loadFiles(sv) {
         if (item) blameButtons(sv, el, item);
     }
     render();
+    requestAnimationFrame(placeFilesPop);
 }
 
 /** "N files changed" opened: each file with its lines added and removed, and Blame when the file is on this computer. */
@@ -848,10 +868,10 @@ function filesHtml(sv) {
     const rows = sv.files === undefined || sv.files === null
         ? '<div class="fp"><span class="spinner"></span><span class="muted small">Listing the files…</span></div>'
         : sv.files.length
-            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${f.by_command ? '<span class="badge" title="The git snapshots saw the agent change it by a command: no edit of its shows it">by a command</span>' : ''}<span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${fileWayHtml(f)}</div>`).join('')
+            ? sv.files.map((f) => `<div class="fp">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${commandBadge(f)}<span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>${fileWayHtml(f)}</div>`).join('')
             : `<p class="small muted">${esc(sv.filesError ?? 'The index lists no file this session changed.')}</p>`;
 
-    return `<div class="sv-files-pop" role="dialog" aria-label="Files this session changed"><p class="eyebrow">Files this session changed</p>${rows}</div>`;
+    return `<div class="sv-files-pop${sv.filesSide === 'right' ? ' to-right' : ''}" role="dialog" aria-label="Files this session changed"><p class="eyebrow">Files this session changed</p>${rows}</div>`;
 }
 
 function gapElement(item) {
@@ -1615,6 +1635,7 @@ registerScreen({
                 if (!sv) return;
                 sv.filesOpen = !sv.filesOpen;
                 render();
+                requestAnimationFrame(placeFilesPop);
             },
             'sv-blame': (el, event) => blameFromSession(el, event),
             'sv-kids': () => {

@@ -107,6 +107,25 @@ test('a second start gives its address to the running app; the one it was starte
     assert.deepEqual(sent, [{ file: 'C:\\x\\c.js', line: 1, to: 1 }, { refused: true }]);
 });
 
+test('H3: an address that comes while the welcome is open (a second start) is told to wait as it comes, not met with nothing', () => {
+    const waited = [];
+    const sent = [];
+    const links = createLinks({ send: (l) => sent.push(l), wait: (l) => waited.push(l), platform: 'win32' });
+    links.take(['KeepPlain.exe', address('C:\\x\\a.js', 3)]);
+    links.take('keepplain://run?cmd=calc');
+    assert.deepEqual(waited, [{ file: 'C:\\x\\a.js', line: 3, to: 3 }, { refused: true }]);
+    links.ready();
+    links.take(address('C:\\x\\b.js', 1));
+    assert.equal(waited.length, 2, 'once the page takes them, they are sent, not told to wait');
+    assert.equal(sent.length, 1);
+    // The main process says it to the page; the welcome says it, from the first and from each one after.
+    const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /wait: \(link\) => \{\s*broadcast\('ct:linkWaits', link\);\s*toFront\(\);/);
+    assert.match(readFileSync(new URL('../preload.cjs', import.meta.url), 'utf8'), /onLinkWaits\(cb\) \{\s*linkWaitListeners\.add\(cb\);/);
+    const app = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
+    assert.match(app, /sayLinkWaits\(\);\s*\/\/[^\n]*\n\s*window\.ct\.onLinkWaits\?\.\(\(link\) => sayLinkWaits\(link\)\);/);
+});
+
 test('one app: a second start hands over its command line and quits; the window comes forward; macOS sends its own', () => {
     const main = readFileSync(join(HERE, '..', 'main.mjs'), 'utf8');
     assert.match(main, /if \(!app\.requestSingleInstanceLock\(\)\) app\.quit\(\);/);

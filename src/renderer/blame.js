@@ -111,6 +111,18 @@ export function withEdits(doc, e) {
 }
 
 /**
+ * Whether the git snapshots saw the agent change a file by a command (sessions.files by_command: a change no edit call of
+ * its shows), said for what it is: beside edit calls, "also by a command"; with none, "by a command". Not "this file was
+ * changed by commands", which most of them were not.
+ */
+export function commandBadge(f) {
+    if (!f?.by_command) return '';
+    const also = Number(f.edits ?? 0) > 0;
+
+    return `<span class="badge" title="${also ? 'Besides its edit calls, the git snapshots saw the agent change this file by a command: a change no edit call of its shows' : 'The git snapshots saw the agent change this file by a command: no edit call of its shows it'}">${also ? 'also by a command' : 'by a command'}</span>`;
+}
+
+/**
  * Whether a file a session changed (sessions.files) has a way into Blame: "blame" (on this computer, in a git
  * repository), "not_git" (on this computer, in no repository: Blame cannot tell of it), "away" (not on this computer).
  */
@@ -120,6 +132,29 @@ export function blameWay(f) {
     return f.repository === false ? 'not_git' : 'blame';
 }
 
+/** How far from their old place lines picked are looked for by their text, once the file changed (followLines). */
+export const FOLLOW_WITHIN = 200;
+
+/**
+ * The lines picked, found again in the file as it is now by their text: {from, to, found}. The nearest place within
+ * FOLLOW_WITHIN lines where all of them stand in a row as they were; not found (they changed, or are gone): the same
+ * line numbers, found false, and the screen says so rather than "the lines you picked".
+ */
+export function followLines(picked, lines) {
+    const texts = picked?.texts ?? [];
+    if (!texts.length || !lines?.length) return { from: picked?.from ?? null, to: picked?.to ?? null, found: false };
+    const first = lines[0].n;
+    const at = (n) => lines[n - first]?.text;
+    const fits = (from) => texts.every((t, k) => at(from + k) === t);
+    for (let d = 0; d <= FOLLOW_WITHIN; d++) {
+        for (const from of d ? [picked.from + d, picked.from - d] : [picked.from]) {
+            if (from >= first && fits(from)) return { from, to: from + texts.length - 1, found: true };
+        }
+    }
+
+    return { from: picked.from, to: picked.to, found: false };
+}
+
 /**
  * What the bar above the code says of the file on the disk: {kind, text, action|null}, or null. changed (blame.edits):
  * the file changed since Blame read it, the answer is of the text shown — Blame again. again: it changed, and is shown
@@ -127,7 +162,11 @@ export function blameWay(f) {
  */
 export function diskNote(doc, again = false) {
     if (doc?.changed) return { kind: 'warn', text: 'The file changed on the disk since Blame read it: what is shown is the file as it was then.', action: { name: 'bl-again', label: 'Blame again' } };
-    if (again) return { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now, at the lines you picked.', action: null };
+    // again: true (nothing was picked), {found, moved, from} (the lines picked, found by their text or not).
+    if (again && again.found === false) return { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now, at the same line numbers. The lines you picked are not there as they were.', action: null };
+    if (again?.moved) return { kind: 'info', text: `The file changed on the disk: it is shown again as it is now, with the lines you picked, now at line ${again.from.toLocaleString('en-US')}.`, action: null };
+    if (again?.found) return { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now, with the lines you picked.', action: null };
+    if (again) return { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now.', action: null };
 
     return null;
 }
@@ -595,7 +634,7 @@ function noneSentence(doc, o) {
             ? `commit ${sha} names no session, and no agent edit holds this line. Sessions of the project were at work in the commit’s time, but what their git snapshots saw was cleared on the Storage page${CLEARED_BACK}: who changed it cannot be told now.`
             : seenInCommit(doc, o.commit)
                 ? `commit ${sha} names no session. The git snapshots saw other lines of this commit change while sessions were at work, but none holds this one: the change they kept is cut short before it, or it changed outside the commit’s time. Who wrote it, nothing here says.`
-                : `no agent session is behind commit ${sha} in the time the index holds: committed by hand, or by a session this computer never had.`;
+                : `the index holds no session behind commit ${sha}, in all the time it covers: committed by hand, or by a session this computer never had.`;
         case 'not_in_edits': return (o.commit === UNCOMMITTED
             ? 'changed since the last commit, but no agent edit since then wrote this line as it is'
             : `agents edited the file for commit ${sha}, but none of their edits wrote this line as it is`) + snapshotWords(o);
@@ -1042,7 +1081,7 @@ function whyHand(doc, picked, sel) {
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
         <div class="who-line">${mine ? youMark('lg') : whoMark('lg')}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
         <div class="note-box warn">${note}</div>
-        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now${marks ? '; marked where the change holds them.' : '; the change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
+        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. Numbers are as the file was after it; your ${picked.length === 1 ? 'line is' : 'lines are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.${marks ? ` The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} marked.` : ' The change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
         ${ask}
         ${open}
         ${commitHtml(doc, sha)}

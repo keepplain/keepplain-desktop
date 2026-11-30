@@ -51,14 +51,16 @@ const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/;
 
 /**
  * The files the person opened in Blame, the last first, kept across the app's runs (settings.json, blameOpened):
- *   blameOpened('blameOpened', {}, store)                → [path]
+ *   blameOpened('blameOpened', {}, store)                → [path]: those still on the disk (store.exists): one
+ *                                                          removed since is not listed, and is kept, should it
+ *                                                          come back
  *   blameOpened('setBlameOpened', {files: [path]}, store) → [path] as kept: whole paths of this computer only, each
  *                                                          once, at most BLAME_OPENED_MAX
  *   blameOpened('setBlameOpened', {add: path}, store)     → [path]: that one first, the kept ones after it
  */
-export function blameOpened(method, params, { read, write }) {
+export function blameOpened(method, params, { read, write, exists = () => true }) {
     const kept = () => (read().blameOpened ?? []).filter((f) => typeof f === 'string' && ABSOLUTE.test(f));
-    if (method === 'blameOpened') return kept();
+    if (method === 'blameOpened') return kept().filter((f) => exists(f));
     if (method !== 'setBlameOpened') return null;
     const ok = (f) => typeof f === 'string' && f.length <= 1000 && ABSOLUTE.test(f);
     // {add: path}: put first in the list as it is kept here, the others staying (a window that has not read the list yet,

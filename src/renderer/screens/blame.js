@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -65,7 +65,8 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     // editor: opened from an editor's address ({line, to}), said above the code; one the app could not read ({refused}):
     // Blame shows what it showed, and says nothing was opened.
     b.editor = editor;
-    // again: the file changed on the disk while it was shown, and it is shown again at the lines picked (blameAgain).
+    // again: the file changed on the disk while it was shown, and it is shown again (blameAgain); the lines that were
+    // picked ({from, to, texts}) are looked for by their text once it is read (followLines).
     b.again = again;
     if (!file) {
         if (state.view !== 'blame') go('blame');
@@ -101,6 +102,12 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     }
     rememberOpened(file);
     b.doc = fileDoc(r.result);
+    // Shown again after a change on the disk: the lines picked where their text is now, or the same numbers, said so.
+    if (again?.texts) {
+        const found = followLines(again, b.doc.lines);
+        b.goto = found.from ? { from: found.from, to: found.to } : goto;
+        b.again = { found: found.found, moved: found.found && found.from !== again.from, from: found.from };
+    }
     b.phase = 'ready';
     b.times = { file: Math.round(performance.now() - t0), edits: null };
     render();
@@ -235,7 +242,9 @@ async function renewTicket() {
 function blameAgain() {
     const b = state.blame;
     if (!b.file) return;
-    openBlame(b.file, { back: b.back, part: b.part, editor: b.editor, goto: b.sel ? { ...b.sel } : null, again: true });
+    const d = b.doc;
+    const texts = b.sel && d ? d.lines.slice(indexOf(d, b.sel.from), indexOf(d, b.sel.to) + 1).map((l) => l.text) : null;
+    openBlame(b.file, { back: b.back, part: b.part, editor: b.editor, goto: b.sel ? { ...b.sel } : null, again: texts?.length ? { ...b.sel, texts } : true });
 }
 
 /** The version the keys are on ([ and ]): the next or the one before, in view; past the last, the next page. */
@@ -321,9 +330,10 @@ async function rememberOpened(file) {
     if (Array.isArray(kept)) b.opened = kept;
 }
 
+/** "Opened in Blame" as kept, of those still on the disk (the main process looks): read as Blame and its picker open. */
 async function loadOpened() {
     const kept = await call('blameOpened');
-    if (Array.isArray(kept) && !state.blame.opened.length) state.blame.opened = kept;
+    if (Array.isArray(kept)) state.blame.opened = kept;
 }
 
 /* ---------- the code, kept across renders ---------- */
@@ -769,6 +779,8 @@ function onCodeClick(ev) {
 async function loadPicker({ fresh = false } = {}) {
     if (picker.loading) return;
     picker.loading = true;
+    // Said at once: the lists and the projects come in a few seconds on a big index.
+    drawPicker();
     const [recent, projects] = await Promise.all([
         fresh || !picker.recent ? serve('changes.recent', { limit: 30 }) : null,
         picker.projects ? null : serve('sessions.projects'),
@@ -853,6 +865,8 @@ function drawPicker() {
     list.innerHTML = picker.items.length
         ? sections.map((s) => `<div class="pal-sec">${esc(s.title)}${s.hint ? `<span class="hint">· ${esc(s.hint)}</span>` : ''}</div>${s.items.map((x) => pickItemHtml(x, i++, picker.active, Date.now())).join('')}`).join('')
         : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} or of the other projects on this computer matches “${esc(query)}”.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
+    // Some of it shown (opened here) while the rest is read: said under it.
+    if (picker.items.length && picker.loading) list.insertAdjacentHTML('beforeend', '<p class="pal-note pal-loading"><span class="spinner"></span> Reading the files agents changed lately…</p>');
     if (files?.error) list.insertAdjacentHTML('beforeend', `<p class="pal-note">The project’s files could not be listed: ${esc(files.error)}</p>`);
     else if (files?.more) list.insertAdjacentHTML('beforeend', `<p class="pal-note">${files.more.toLocaleString('en-US')} more files are not listed: type more of the name.</p>`);
     input.setAttribute('aria-activedescendant', picker.items.length ? `bl-pal-${picker.active}` : '');
@@ -861,7 +875,7 @@ function drawPicker() {
     const choose = input.closest('.pal, .pick')?.querySelector('select.pal-project');
     if (choose) {
         const ps = placeLabels(all);
-        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.label)}</option>`).join('') : '<option>No project here</option>';
+        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.label)}</option>`).join('') : picker.projects === null ? '<option>Reading the projects…</option>' : '<option>No project here</option>';
         if (choose.dataset.html !== html) {
             choose.innerHTML = html;
             choose.dataset.html = html;
@@ -944,6 +958,8 @@ function openPalette() {
     drawPicker();
     input.focus();
     loadPicker({ fresh: true });
+    // A file opened here and removed from the disk since leaves the list.
+    loadOpened().then(drawPicker);
 }
 
 function closePalette() {
@@ -1206,15 +1222,19 @@ registerScreen({
     view: viewBlame,
     enter() {
         loadOpened();
-        if (!state.blame.file) loadPicker().then(() => {
+        // The empty page's picker is the one drawn in at once (said reading while its lists come), and again once they have.
+        const aim = () => {
             const input = document.getElementById('bl-pick');
-            if (input && state.view === 'blame') {
-                picker.target = input;
-                picker.list = document.getElementById('bl-pick-list');
-                drawPicker();
-                input.focus();
-            }
-        });
+            if (!input || state.view !== 'blame') return null;
+            picker.target = input;
+            picker.list = document.getElementById('bl-pick-list');
+            drawPicker();
+            return input;
+        };
+        if (!state.blame.file) {
+            requestAnimationFrame(aim);
+            loadPicker().then(() => aim()?.focus());
+        }
         // Back after leaving it before the gutter was asked: asked now.
         if (state.blame.doc && !state.blame.doc.lineEdits && !state.blame.editsError) askEdits(state.blame.seq);
     },

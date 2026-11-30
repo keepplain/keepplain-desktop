@@ -169,6 +169,11 @@ test('the files opened in Blame are kept across runs: whole paths of this comput
     assert.equal(saved.length, BLAME_OPENED_MAX);
     assert.deepEqual(blameOpened('blameOpened', {}, store), saved);
     assert.equal(blameOpened('setBlameOpened', { files: 'F:\\x' }, store), null);
+    // Finding 18 (recheck): a file removed from the disk since is not listed, and stays kept should it come back.
+    const gone = blameOpened('blameOpened', {}, { ...store, exists: (f) => f !== '/home/olga/c.ts' });
+    assert.deepEqual(gone.slice(0, 2), ['F:\\shop\\a.ts', '/x/0.ts']);
+    assert.ok(kept.blameOpened.includes('/home/olga/c.ts'));
+    assert.match(readFileSync(new URL('../main.mjs', import.meta.url), 'utf8'), /blameOpened\(method, params, \{ read: readSettings, write: writeSettings, exists: existsSync \}\)/);
 });
 
 test('a file opened in Blame goes first in the kept list and the others stay, even from a window that has not read the list (a start from an editor)', () => {

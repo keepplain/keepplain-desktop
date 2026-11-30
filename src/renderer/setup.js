@@ -45,6 +45,15 @@ const fullRun = (st) => (st?.run && st.run.scope !== 'sessions' ? st.run : null)
 /** A run going on whose progress has not come for this long is asked after (index.status). */
 export const PROGRESS_QUIET_MS = 10_000;
 
+/** How often index.status is asked while the window is in view, whoever runs the index (an agent's hook, the terminal). */
+export const LOCAL_CHECK_MS = 30_000;
+
+/**
+ * What of index.status the sidebar, Home, Storage and Blame's note say: a run's state and end, the index's state, how
+ * many sessions; two answers with the same key draw the same (the page is not drawn again for nothing).
+ */
+export const statusKey = (st) => JSON.stringify([st?.enabled ?? null, st?.built ?? null, st?.sessions ?? null, st?.run?.status ?? null, st?.run?.pid ?? null, st?.run?.done ?? null, st?.run?.finished_at ?? null, st?.index ?? null]);
+
 /**
  * Whether to ask index.status again: a run is going, and nothing was heard of it (index.progress, index.finished, an
  * index.status read) for PROGRESS_QUIET_MS. The serve that started it may have stopped: the one started again does not

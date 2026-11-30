@@ -129,6 +129,11 @@ const links = createLinks({
         broadcast('ct:link', link);
         toFront();
     },
+    // Not taken yet (the welcome is open): the page says that it waits, also when it comes by a second start.
+    wait: (link) => {
+        broadcast('ct:linkWaits', link);
+        toFront();
+    },
 });
 links.take(process.argv);
 app.on('open-url', (event, url) => {
@@ -195,7 +200,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
     }
     if (method === 'cloudAnswer' || method === 'setCloudAnswer') return cloudAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'usageAnswer' || method === 'setUsageAnswer') return usageAnswer(method, params, { read: readSettings, write: writeSettings });
-    if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings });
+    if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings, exists: existsSync });
     if (method === 'open') return openLink(params?.url);
     if (method === 'linkReady') return links.ready();
     if (method === 'linkPeek') return links.peek();

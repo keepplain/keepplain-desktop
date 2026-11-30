@@ -66,14 +66,16 @@ async function boot() {
     }
     render();
     sayLinkWaits();
+    // One that comes while the welcome is open (a second start from the editor): said as it comes.
+    window.ct.onLinkWaits?.((link) => sayLinkWaits(link));
 }
 
 /**
  * On the welcome, an address from an editor waits until the person is set up (the welcome's end takes it: blame-link.js,
  * takeLinks): said, so that a click in the editor is not met with nothing.
  */
-async function sayLinkWaits() {
-    const link = await call('linkPeek').catch(() => null);
+async function sayLinkWaits(given = null) {
+    const link = given ?? (await call('linkPeek').catch(() => null));
     if (link?.file) toast(`Your editor asked for Blame of ${String(link.file).split(/[\\/]/).pop()}: it opens once you are set up.`);
     else if (link?.refused) toast('Your editor sent an address KeepPlain could not read: nothing will be opened from it.', 'bad');
 }

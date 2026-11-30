@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandOf, diskNote, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -590,7 +590,7 @@ test('Earlier versions say who and why in the words of the Why tab, and what is 
     // Between turns: the same note as Why's, the session at work named.
     assert.match(t, /Changed between turns\. The git snapshots saw this line change between .*by hand, or by this session:\s*Sync · Claude Code · its turns mention this file/s);
     // No session: Why's sentence.
-    assert.match(t, /No session found\. No agent session is behind commit ccccccc in the time the index holds: committed by hand, or by a session this computer never had\./);
+    assert.match(t, /No session found\. The index holds no session behind commit ccccccc, in all the time it covers: committed by hand, or by a session this computer never had\./);
     // Only removed lines: their diff, said so.
     assert.match(t, /bbbbbbb Commit b.*It only removed lines here: what it took out is in its change\./s);
     // The file's name then, and the rename.
@@ -602,7 +602,7 @@ test('Earlier versions say who and why in the words of the Why tab, and what is 
     assert.match(t, /The lines are past the part of the diff kept: likely this edit’s, not checked\./);
     // Not a second set of words: a line no session wrote is said here exactly as the Why tab says it of a line now.
     const now = withEdits(fileDoc({ file: 'src/pay.ts', root: 'F:/shop', lines: [{ n: 1, commit: 'c'.repeat(40), text: 'old' }], commits: { ['c'.repeat(40)]: { short: 'ccccccc', author: 'Olga' } } }), { lines: [{ n: 1, edit: null, none: 'no_session' }], edits: {} });
-    const said = text(whyHtml(now, { from: 1, to: 1 })).match(/No agent session is behind commit ccccccc[^.]*\./)[0];
+    const said = text(whyHtml(now, { from: 1, to: 1 })).match(/The index holds no session behind commit ccccccc[^.]*\./)[0];
     assert.ok(t.includes(said));
 });
 
@@ -846,7 +846,7 @@ test('the wording table as accepted: what each label says is what is known, in t
     assert.match(text(labelOf(cutDoc, groupsOf(cutDoc).find((g) => g.from === 13)).t), /^Olga · likely, not checked$/);
     // "no session found" in the gutter and the panel alike; the panel's sentence still says what that means.
     const ns = text(whyHtml(d, { from: 14, to: 14 }));
-    assert.match(ns, /no session found\s*No session found\. No agent session is behind commit bbbbbbb in the time the index holds: committed by hand, or by a session this computer never had\./);
+    assert.match(ns, /no session found\s*No session found\. The index holds no session behind commit bbbbbbb, in all the time it covers: committed by hand, or by a session this computer never had\./);
 });
 
 test('“stretch” is said nowhere on the screen: every panel, card and version speaks of “that time”', () => {
@@ -881,13 +881,13 @@ test('16. the file changed on the disk: said above the code with Blame again; sh
     assert.deepEqual(diskNote(d), { kind: 'warn', text: 'The file changed on the disk since Blame read it: what is shown is the file as it was then.', action: { name: 'bl-again', label: 'Blame again' } });
     assert.equal(withEdits(fileDoc({ file: 'a', root: 'F:/x', lines: [], commits: {} }), { lines: [], edits: {}, changed: true }).changed, true);
     assert.equal(withEdits(fileDoc({ file: 'a', root: 'F:/x', lines: [], commits: {} }), { lines: [], edits: {} }).changed, false);
-    assert.deepEqual(diskNote(doc(), true), { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now, at the lines you picked.', action: null });
+    assert.deepEqual(diskNote(doc(), true), { kind: 'info', text: 'The file changed on the disk: it is shown again as it is now.', action: null });
     assert.equal(diskNote(doc(), false), null);
     // The screen: Earlier versions of a file changed since (-32007) blames it again at the same lines, the tab kept;
     // a part past the file's end (-32602 with lines) opens the part that holds its last line, or the whole file.
     const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
     assert.match(screen, /if \(!r\.ok && r\.code === -32007\) return blameAgain\(\);/);
-    assert.match(screen, /openBlame\(b\.file, \{ back: b\.back, part: b\.part, editor: b\.editor, goto: b\.sel \? \{ \.\.\.b\.sel \} : null, again: true \}\);/);
+    assert.match(screen, /openBlame\(b\.file, \{ back: b\.back, part: b\.part, editor: b\.editor, goto: b\.sel \? \{ \.\.\.b\.sel \} : null, again: texts\?\.length \? \{ \.\.\.b\.sel, texts \} : true \}\);/);
     assert.match(screen, /if \(part && r\.code === -32602 && Number\.isInteger\(has\) && has > 0\) \{\s*return openBlame\(file, \{ back, goto, editor, again, part: has > MAX_LINES \? partAt\(Math\.min\(part\.from, has\), has, PART\) : null \}\);/);
     // Noticed while it is shown: blame.edits asked again with the ticket on the window's focus and on a line picked
     // (at most every few seconds), its changed said.
@@ -908,4 +908,72 @@ test('a file a session changed outside any git repository: no way into Blame, sa
     const session = readFileSync(new URL('../src/renderer/screens/session.js', import.meta.url), 'utf8');
     assert.match(session, /way === 'not_git' \? '<span class="away" title="Blame tells of files in a git repository">not in a git repository<\/span>'/);
     assert.match(session, /const files = sv\.files\.filter\(\(f\) => blameWay\(f\) === 'blame'\);/);
+});
+
+test('recheck H1: "Files this session changed" stays inside the window, and says of a command only what is known', () => {
+    // by_command: the snapshots saw the agent change the file by a command, beside its edit calls or with none.
+    assert.equal(commandBadge({ by_command: false, edits: 3 }), '');
+    assert.match(commandBadge({ by_command: true, edits: 27 }), />also by a command<\/span>$/);
+    assert.match(commandBadge({ by_command: true, edits: 27 }), /title="Besides its edit calls, the git snapshots saw the agent change this file by a command/);
+    assert.match(commandBadge({ by_command: true, edits: 0 }), />by a command<\/span>$/);
+    // The list hangs from its link's right edge when from its left one it would pass the page's right edge; the side
+    // kept with the session (a page drawn again keeps it).
+    const session = readFileSync(new URL('../src/renderer/screens/session.js', import.meta.url), 'utf8');
+    assert.match(session, /const side = link\.left \+ pop\.offsetWidth > right \? 'right' : 'left';/);
+    assert.match(session, /<div class="sv-files-pop\$\{sv\.filesSide === 'right' \? ' to-right' : ''\}"/);
+    assert.match(session, /sv\.filesOpen = !sv\.filesOpen;\s*render\(\);\s*requestAnimationFrame\(placeFilesPop\);/);
+    const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    assert.match(css, /\.sv-files-pop\.to-right \{\s*left: auto;\s*right: 0;\s*\}/);
+});
+
+test('recheck H4: one word for a commit with no session; the snapshot diff’s foot as the edit’s', () => {
+    const d = doc();
+    const ns = text(whyHtml(d, { from: 14, to: 14 }));
+    assert.match(ns, /No session found\. The index holds no session behind commit bbbbbbb, in all the time it covers: committed by hand, or by a session this computer never had\./);
+    assert.match(labelOf(d, groupsOf(d).find((g) => g.from === 14)).title, /: the index holds no session behind commit bbbbbbb/);
+    assert.doesNotMatch(ns + labelOf(d, groupsOf(d).find((g) => g.from === 14)).title, /no agent session is behind/i);
+    const s = snapshots();
+    const btw = text(whyHtml(s, { from: 5, to: 5 }));
+    assert.match(btw, /What the snapshots saw change then\. Numbers are as the file was after it; your line is line 5 now\. The line you picked is marked\./);
+    assert.doesNotMatch(btw, /holds them/);
+});
+
+test('recheck H5: shown again after a change on the disk, the lines picked are found by their text, or it says the same numbers', () => {
+    const lines = ['// new', 'a', 'function мир() {', 'b'].map((text, i) => ({ n: i + 1, text }));
+    // Picked line 2 ("function мир() {"); a line was put at the top: it is line 3 now.
+    assert.deepEqual(followLines({ from: 2, to: 2, texts: ['function мир() {'] }, lines), { from: 3, to: 3, found: true });
+    // Several lines in a row, moved up.
+    assert.deepEqual(followLines({ from: 4, to: 5, texts: ['a', 'function мир() {'] }, lines), { from: 2, to: 3, found: true });
+    // Not there as they were: the same numbers, said not found.
+    assert.deepEqual(followLines({ from: 2, to: 2, texts: ['gone'] }, lines), { from: 2, to: 2, found: false });
+    // The nearest of two alike; at the same distance, the one below (lines put above push it down).
+    const twice = ['x', 'y', 'x', 'z', 'z'].map((text, i) => ({ n: i + 1, text }));
+    assert.equal(followLines({ from: 2, to: 2, texts: ['x'] }, twice).from, 3);
+    assert.equal(followLines({ from: 1, to: 1, texts: ['z'] }, twice).from, 4);
+    // The bar says which it was.
+    assert.match(diskNote(doc(), { found: true, moved: true, from: 3 }).text, /with the lines you picked, now at line 3\./);
+    assert.match(diskNote(doc(), { found: true, moved: false, from: 3 }).text, /with the lines you picked\.$/);
+    assert.match(diskNote(doc(), { found: false, from: 2 }).text, /at the same line numbers\. The lines you picked are not there as they were\./);
+    assert.equal(diskNote(doc(), true).text, 'The file changed on the disk: it is shown again as it is now.');
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /const found = followLines\(again, b\.doc\.lines\);\s*b\.goto = found\.from \? \{ from: found\.from, to: found\.to \} : goto;/);
+    assert.match(screen, /again: texts\?\.length \? \{ \.\.\.b\.sel, texts \} : true/);
+});
+
+test('recheck H6 and H7: "who?" readable in an oval; the empty Blame says it is reading', () => {
+    const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    const who = css.slice(css.indexOf('.am.who {'), css.indexOf('}', css.indexOf('.am.who {')));
+    assert.match(who, /width: auto;/);
+    const size = Number(who.match(/font: 600 (\d+)px/)?.[1]);
+    assert.ok(size >= 10, `readable at 100 %: ${size}px`);
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /picker\.loading = true;\s*\/\/[^\n]*\n\s*drawPicker\(\);/);
+    assert.match(screen, /picker\.projects === null \? '<option>Reading the projects…<\/option>'/);
+    // Finding 18: "Opened in Blame" is the list the main process checked on the disk, each time Blame or its picker opens
+    // (seen live: a removed file stayed, the page kept its own list once it had one).
+    assert.match(screen, /async function loadOpened\(\) \{\s*const kept = await call\('blameOpened'\);\s*if \(Array\.isArray\(kept\)\) state\.blame\.opened = kept;/);
+    assert.match(screen, /loadPicker\(\{ fresh: true \}\);\s*\/\/[^\n]*\n\s*loadOpened\(\)\.then\(drawPicker\);/);
+    // The empty page's picker is aimed at once, not after its lists came (seen live: empty for seconds).
+    assert.match(screen, /if \(!state\.blame\.file\) \{\s*requestAnimationFrame\(aim\);\s*loadPicker\(\)\.then\(\(\) => aim\(\)\?\.focus\(\)\);/);
+    assert.match(screen, /Reading the files agents changed lately…/);
 });

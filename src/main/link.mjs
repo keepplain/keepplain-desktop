@@ -71,7 +71,7 @@ export function linkIn(argv) {
  * of it: the person is told nothing was opened); a command line with no address at all, nothing (the window only
  * comes to the front).
  */
-export function createLinks({ send, platform = process.platform }) {
+export function createLinks({ send, wait = () => {}, platform = process.platform }) {
     let pending = null;
     let ready = false;
 
@@ -82,7 +82,11 @@ export function createLinks({ send, platform = process.platform }) {
             if (typeof text !== 'string' || !text.toLowerCase().startsWith(`${SCHEME}:`)) return false;
             const link = parseLink(text, platform) ?? { refused: true };
             if (ready) send(link);
-            else pending = link;
+            else {
+                // Kept for the page (the welcome is open): it is told that one waits, each time one comes.
+                pending = link;
+                wait(link);
+            }
 
             return !link.refused;
         },
