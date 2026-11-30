@@ -26,6 +26,7 @@ import { brand, esc, icon } from './lib/html.js';
 import { mountLists, refreshLists } from './lib/vlist.js';
 import { openBlame } from './blame-link.js';
 import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
+import { room } from './room.js';
 
 const REFRESH_ON_FOCUS_MS = 30_000;
 
@@ -159,6 +160,7 @@ function sidebar() {
         <div class="side-bottom">
             ${sideStatus()}
             ${updateBadge()}
+            <button class="side-fold" type="button" data-action="side-fold" aria-expanded="${!room.sideMini}" title="${room.sideMini ? 'Expand the menu (Ctrl+B)' : 'Collapse the menu to icons (Ctrl+B)'}">${icon('panel', 'sm')}<span class="nav-label">Collapse menu</span></button>
             <button class="side-foot" data-action="go" data-view="settings" title="${user ? `@${esc(user)}: account and settings` : 'Not signed in: settings'}"><span class="avatar">${esc((user ?? '?').charAt(0).toUpperCase())}</span><span class="who"><span class="who-name">${user ? `@${esc(user)}` : 'Not signed in'}</span>
                 <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : away ? 'Site not answering' : esc(siteHost())}</span></span>
                 ${state.loading ? '<span class="spinner"></span>' : ''}</button>
@@ -197,7 +199,7 @@ function render() {
     // page (a run's progress, an index.status asked), it stays where it is instead of rising again (it blinked).
     const shown = new Set([...root.querySelectorAll('[data-enter]')].map((el) => el.dataset.enter));
     const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}" data-enter="toast:${esc(t.text)}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
-    const html = screen.frame === false ? screen.view() + toasts : `<div class="shell">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
+    const html = screen.frame === false ? screen.view() + toasts : `<div class="shell${room.sideMini ? ' mini' : ''}">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
     if (!drawAround(root, html)) {
         root.innerHTML = html;
         restoreKept(root, keptScroll, focused);
@@ -254,6 +256,12 @@ export function go(view) {
     screens.get(view)?.enter?.();
 }
 
+/** The sidebar folded to its icons, or opened again: kept across restarts (room.js). */
+export function toggleSide() {
+    room.sideMini = !room.sideMini;
+    render();
+}
+
 registerActions({
     click: {
         // A screen's button clicked while it is shown: the screen's own "again" (Blame: back to its lists), else go.
@@ -261,6 +269,7 @@ registerActions({
         open: (el) => call('open', { url: el.dataset.url }),
         'install-update': () => call('installUpdate'),
         'cancel-login': () => call('cancelLogin'),
+        'side-fold': () => toggleSide(),
     },
 });
 
@@ -284,6 +293,11 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('keydown', (event) => {
     const el = event.target;
+    // Ctrl+B: the sidebar folded or opened, on every screen that has it (by the key's place: any keyboard layout).
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyB' && current()?.frame !== false) {
+        event.preventDefault();
+        return toggleSide();
+    }
     const own = actions.keydown.get(el.dataset?.action);
     if (own) return own(el, event);
     current()?.keydown?.(event);

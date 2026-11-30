@@ -24,7 +24,7 @@ import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
-import { blameWay, commandBadge } from '../blame.js';
+import { blameTrailHtml, blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
@@ -56,12 +56,13 @@ const KEEPS = ['confirm', 'task', 'blame'];
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
  * screen the back button returns to. trail: the sessions left for this one through the head's links (followSession),
  * the last one first back: [{id, title, cursor, delta, back, trail}]; returning: back to one of them, at its place
- * (cursor and delta, as anchorAt keeps a place), unmarked.
+ * (cursor and delta, as anchorAt keeps a place), unmarked. blame: opened from Blame's lines ({file, from, to}): the
+ * trail at the top says so, "Blame › file › lines › session", each part a way back (screens/blame.js, bl-trail).
  */
-export function openSession(id, { cursor = null, back = 'sessions', find = null, trail = [], returning = false, delta = null } = {}) {
+export function openSession(id, { cursor = null, back = 'sessions', find = null, trail = [], returning = false, delta = null, blame = null } = {}) {
     dropSession();
     // find: what was found at that turn (Search: {text, query, path}): shown once the turn is there (reveal).
-    state.session = { id, back, cursor, trail, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+    state.session = { id, back, blame: back === 'blame' ? blame : null, cursor, trail, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
     if (!returning) countAction('session_open');
     go('session');
 }
@@ -85,8 +86,8 @@ function followSession(id, cursor = null) {
     if (!sv || id === sv.id) return;
     const at = sv.phase === 'ready' && sv.store.total ? anchorNow(sv) : null;
     const title = sv.info?.session?.title || sv.prompts?.[0]?.text || 'the session';
-    const here = { id: sv.id, title, cursor: at?.end ? sv.store.total - 1 : (at?.cursor ?? null), delta: at && !at.end ? at.delta : null, back: sv.back, trail: sv.trail };
-    openSession(id, { cursor, back: sv.back, trail: [...sv.trail, here] });
+    const here = { id: sv.id, title, cursor: at?.end ? sv.store.total - 1 : (at?.cursor ?? null), delta: at && !at.end ? at.delta : null, back: sv.back, blame: sv.blame, trail: sv.trail };
+    openSession(id, { cursor, back: sv.back, blame: sv.blame, trail: [...sv.trail, here] });
 }
 
 /**
@@ -1364,8 +1365,10 @@ export function duration(ms) {
 const when = (iso) => new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 
+/** Opened from Blame's lines: the trail of where it came from (blame.js), else the back button. */
 function backButton(sv) {
     const prev = sv?.trail?.at(-1);
+    if (!prev && sv?.back === 'blame' && sv.blame?.file) return blameTrailHtml(sv.blame, sv.info?.session?.title || (sv.phase === 'ready' ? 'Untitled session' : 'Session'));
     const words = prev ? `Back to “${prev.title.length > 60 ? `${prev.title.slice(0, 59)}…` : prev.title}”` : (BACKS[sv?.back] ?? 'Back');
 
     return `<button class="back" data-action="sv-back"${prev ? ` title="${esc(prev.title)}"` : ''}>${icon('back', 'sm')}${esc(words)}</button>`;
@@ -1547,7 +1550,7 @@ function back() {
     const sv = state.session;
     // Left for a linked session: back to that one, where its view was.
     const prev = sv?.trail?.at(-1);
-    if (prev) return openSession(prev.id, { cursor: prev.cursor, delta: prev.delta, back: prev.back, trail: prev.trail, returning: true });
+    if (prev) return openSession(prev.id, { cursor: prev.cursor, delta: prev.delta, back: prev.back, blame: prev.blame, trail: prev.trail, returning: true });
     go(sv?.back ?? 'sessions');
 }
 
@@ -1571,6 +1574,11 @@ function nextPrompt(sv, step) {
 /** The keys of the screen: j and k to the next and the previous prompt, g to "go to turn", Escape back. */
 function keydown(event) {
     const sv = state.session;
+    // Alt+←: back, as a browser's (to where it was opened from: Blame's lines, the search, a session left for this one).
+    if (sv && event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        return back();
+    }
     if (!sv || event.ctrlKey || event.metaKey || event.altKey) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
     if (event.key === 'Escape' && !typing) return back();
@@ -1595,10 +1603,11 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
-    // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from Blame, Blame; from anywhere else, Sessions.
+    // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from anywhere else (Blame too), Sessions.
     get navAs() {
         const back = state.session?.back;
-        return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : back === 'blame' ? 'blame' : 'sessions';
+        // From Blame: a session is not Blame's screen (the trail at the top says where it came from): Sessions is lit.
+        return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : 'sessions';
     },
     view: viewSession,
     enter() {

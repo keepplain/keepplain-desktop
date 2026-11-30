@@ -3,8 +3,12 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, stepTime, when, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, blameWay, commandBadge, stepTime, when, commandOf, diskNote, followLines, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml as versionsList, versionsOpen, blameTrailHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
+
+// The tests of what a version says read every version opened (as the person would open them); the list's own lines and
+// what is open at first: versionsList itself (the test of the short list).
+const versionsHtml = (file, hist, sel, opts = {}) => versionsList(file, hist, sel, { open: new Set((hist.versions ?? []).map((v) => v.key)), ...opts });
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -558,10 +562,10 @@ test('Earlier versions: newest first, the change not committed yet first, a comm
     const t = text(html);
     // The change not committed yet first, said so, its removed line shown.
     assert.ok(t.indexOf('Not committed yet') < t.indexOf('2 changes of this place before one commit'));
-    assert.match(html, /<ol class="vers"><li class="v uncommitted" data-v="u" tabindex="-1"><div class="v-head"><span class="badge warn">Not committed yet<\/span>/);
+    assert.match(html, /<ol class="vers"><li class="v uncommitted opened" data-v="u" tabindex="-1"><button class="v-row"[^>]*>[^]*?<span class="v-date nc">Not committed yet<\/span>/);
     // Said once (no commit line under it), its change named by the file as it is now.
-    assert.doesNotMatch(html, /<li class="v uncommitted"[^]*?Git has no commit for these lines yet[^]*?<li class="v-commit">/);
-    assert.match(versionsHtml('F:\\shop\\src\\pay.ts', h, { from: 5, to: 6 }), /<li class="v uncommitted"[^]*?<span class="p" title="pay\.ts">pay\.ts<\/span>/);
+    assert.doesNotMatch(html, /<li class="v uncommitted[^"]*"[^]*?Git has no commit for these lines yet[^]*?<li class="v-commit">/);
+    assert.match(versionsHtml('F:\\shop\\src\\pay.ts', h, { from: 5, to: 6 }), /<li class="v uncommitted[^"]*"[^]*?<span class="p" title="pay\.ts">pay\.ts<\/span>/);
     assert.match(html, /<span class="d"><i>5<\/i><em>−<\/em>    return null;<\/span>/);
     // Two edits before one commit: one line for the commit, each edit its own change, in the order of their turns.
     assert.match(t, /2 changes of this place before one commit, in the order of the session’s turns\s*aaaaaaa Commit a/);
@@ -1108,4 +1112,91 @@ test('recheck H6 and H7: "who?" readable in an oval; the empty Blame says it is 
     // The empty page's picker is aimed at once, not after its lists came (seen live: empty for seconds).
     assert.match(screen, /if \(!state\.blame\.file\) \{\s*requestAnimationFrame\(aim\);\s*loadPicker\(\)\.then\(\(\) => aim\(\)\?\.focus\(\)\);/);
     assert.match(screen, /Reading the files agents changed lately…/);
+});
+
+test('Blame’s workspace: the gutter keeps the mark and the time; the request, the prompt and the commit are the title’s; lines no edit wrote keep a short word', () => {
+    const d = doc();
+    const groups = groupsOf(d);
+    const first = labelOf(d, groups[0], { now: NOW });
+    assert.equal(first.short, '', 'an edit’s run: its mark and its time only');
+    assert.match(first.mark, /class="am ag-claude-code"/);
+    assert.equal(first.when, '5 d');
+    assert.match(first.title, /prompt 3 of 6: Payments go through twice <b>: make the retry idempotent · commit aaaaaaa/);
+    const none = labelOf(d, groups[1], { now: NOW });
+    assert.match(text(none.short), /^[A-Z]/, 'a short word of its own, the author’s initials as its mark');
+    assert.doesNotMatch(text(none.short), /Olga/);
+    assert.match(none.title, /Olga, commit /);
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    // The run's other lines say nothing more: what they said is the title's and the panel's.
+    assert.match(screen, /else gut = `<span class="g" aria-hidden="true">\$\{repeatedMark\(k\)\}<\/span>`;/);
+    assert.match(screen, /<span class="t">\$\{words\}<\/span>/);
+    assert.match(screen, /: lb\.short;/);
+});
+
+test('Blame’s workspace: Earlier versions is a short list, one line a version, only the newest open at first; what the person opened stays open as more come', () => {
+    const h = history();
+    const html = versionsList('F:/shop/src/pay.ts', h, { from: 5, to: 6 });
+    const rows = [...html.matchAll(/<button class="v-row"[^>]*data-v="([^"]+)" aria-expanded="(true|false)"[^>]*>([^]*?)<\/button>/g)];
+    assert.equal(rows.length, h.versions.length, 'every version a line');
+    assert.deepEqual(rows.filter((r) => r[2] === 'true').map((r) => r[1]), [h.versions[0].key], 'only the newest open');
+    assert.equal((html.match(/class="v-in"/g) ?? []).length, 1);
+    // A line: when, who (the agent, or no agent edit), the commit, the lines it added and removed.
+    const line = (key) => text(rows.find((r) => r[1] === key)[3]);
+    assert.match(line('b'), /No agent edit\s*bbbbbbb\+0 −1$/);
+    assert.match(line('b'), /^20 Nov 2026/);
+    assert.match(line('s2'), /Claude Code\s*aaaaaaa\+1 −1$/);
+    // Opened by the person: kept on the list itself, as more pages come.
+    h.open = new Set(['c']);
+    h.versions.push({ key: 'z', kind: 'commit', commit: { sha: 'e'.repeat(40), short: 'eeeeeee', author: 'Olga', committed_at: '2025-01-01T00:00:00Z' }, diff: null, lines: [], edits: {} });
+    assert.equal(versionsOpen(h), h.open);
+    const more = versionsList('F:/shop/src/pay.ts', h, { from: 5, to: 6 });
+    assert.deepEqual([...more.matchAll(/<li class="v [^"]*opened[^"]*" data-v="([^"]+)"/g)].map((m) => m[1]), ['c']);
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    assert.match(screen, /const open = new Set\(versionsOpen\(h\)\);[^]*?h\.open = open;/);
+});
+
+test('Blame’s workspace: a session opened from Blame says where it came from, each part a way back; back lands on the same lines', () => {
+    const html = blameTrailHtml({ file: 'F:\\shop\\src\\pay.ts', from: 5, to: 7 }, 'Idempotent retries');
+    assert.equal(text(html), 'Blame›pay.ts›lines 5–7›Idempotent retries');
+    assert.deepEqual([...html.matchAll(/data-action="bl-trail" data-to="(\w+)"/g)].map((m) => m[1]), ['home', 'file', 'lines']);
+    assert.match(html, /data-to="lines" data-file="F:\\shop\\src\\pay\.ts" data-from="5" data-to-line="7"/);
+    assert.match(html, /<span class="here" aria-current="page"/, 'the session itself is not a way');
+    assert.match(text(blameTrailHtml({ file: '/a/b.js', from: 9, to: 9 }, 'X')), /b\.js›line 9›X/);
+    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
+    // Leaving for the session keeps the panel's place; the lines, their tab and the code's place are state.blame's.
+    assert.match(screen, /openSession\(e\.session, \{ cursor, back: 'blame', blame: leaveForSession\(\)/);
+    assert.match(screen, /if \(b\.returning\) \{[^]*?body\.scrollTop = b\.whyAt;/);
+    const session = readFileSync(new URL('../src/renderer/screens/session.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(session, /back === 'blame' \? 'blame'/, 'the menu does not light Blame for a session');
+    assert.match(session, /event\.altKey && !event\.ctrlKey && !event\.metaKey && event\.key === 'ArrowLeft'\) \{\s*event\.preventDefault\(\);\s*return back\(\);/);
+});
+
+test('Blame’s workspace: the request shows its start with “Show full prompt”, no scroll of its own; the answer before what shows it', () => {
+    const d = doc();
+    const html = whyHtml(d, { from: 2, to: 3 }, { now: NOW });
+    assert.match(html, /<figure class="ask" data-ask="e1">[^]*?<blockquote>[^<]*<\/blockquote><button class="link ask-more" type="button" data-action="bl-ask-full" data-ask="e1" hidden>Show full prompt<\/button>/);
+    const css = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    const quote = css.match(/\.bl-page \.ask blockquote \{[^}]*\}/)[0];
+    assert.match(quote, /max-height: calc\(1\.55em \* 5\);\s*overflow: hidden;/);
+    assert.doesNotMatch(quote, /overflow-y: auto/);
+    const at = (re) => html.search(re);
+    const order = [/class="who-line/, /class="ask"/, /class="said/, /class="chg"/, /class="commit"/, /data-action="bl-open-session"/].map(at);
+    assert.ok(order.every((p) => p >= 0), String(order));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'who, the request, then what the agent said, the diff, the commit, the way to the session');
+    // A long diff: the lines picked and a few round them, the rest folded; no scroll of its own up and down.
+    const long = doc();
+    const h = long.edits.e1.hunks[0];
+    h.lines = [...Array.from({ length: 40 }, (_, i) => ` pad ${i}`), ...h.lines];
+    // The lines picked apart in the hunk (2 and 3 at its 42nd and 45th line): those two marked, not the lines between.
+    h.places = Array(h.lines.length).fill(null);
+    h.places[41] = 2;
+    h.places[44] = 3;
+    const folded = whyHtml(long, { from: 2, to: 3 }, { now: NOW });
+    assert.match(folded, /data-action="bl-hunk-all" data-id="w:e1:0:above">Show the 38 lines above</);
+    assert.equal((folded.match(/<span class="a here">/g) ?? []).length, 2);
+    assert.ok((folded.match(/<span class="x"><i>/g) ?? []).length < 10, 'not the 40 lines before');
+    assert.match(whyHtml(long, { from: 2, to: 3 }, { now: NOW, all: new Set(['w:e1:0:above']) }), /pad 0/);
+    assert.match(css, /\.bl-page \.why \.diff \{\s*max-height: none;\s*\}/);
+    // What the person unfolded stays unfolded as the panel is drawn again.
+    assert.match(readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8'), /: whyHtml\(b\.doc, b\.sel, \{ now: view\.now, all: b\.histAll \}\);/);
 });

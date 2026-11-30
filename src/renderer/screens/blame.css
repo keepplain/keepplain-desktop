@@ -100,8 +100,9 @@
     min-height: 600px;
     padding-bottom: var(--s5);
 }
+/* The code takes all the room the window has beside the menu and the panel (the menu folded: more of it). */
 .page.wide.bl-page {
-    max-width: calc(1480px + 2 * var(--page-x));
+    max-width: none;
 }
 .bl-page .page-head {
     margin-bottom: var(--s4);
@@ -288,14 +289,87 @@
     flex: 1;
     min-height: 380px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-columns: minmax(0, 1fr) var(--why-w, 400px);
     gap: var(--s4);
     position: relative;
 }
+/* The panel closed (its cross): the code takes the whole width. */
+.bl-layout.shut {
+    grid-template-columns: minmax(0, 1fr);
+}
+.bl-layout.shut :is(.why, .why-grip) {
+    display: none;
+}
+/* The grip between the code and the panel: its width, dragged (kept: room.js). */
+.why-grip {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    right: calc(var(--why-w, 400px) + var(--s4) / 2 - 5px);
+    width: 10px;
+    cursor: col-resize;
+    z-index: 3;
+    border-radius: 5px;
+    touch-action: none;
+}
+.why-grip::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: transparent;
+    transition: background 0.12s;
+}
+.why-grip:hover::after,
+.why-grip.on::after,
+.why-grip:focus-visible::after {
+    background: var(--accent);
+}
+.why-grip:focus-visible {
+    outline: none;
+}
+.bl-tools .bl-show-why {
+    gap: 6px;
+}
+.bl-tools .bl-show-why[hidden] {
+    display: none;
+}
+/* The keys: under their "?" button (and the ? key), not always above the code. */
+.bl-keys-at {
+    position: relative;
+}
+.bl-keys-at .bl-keys {
+    font-weight: 600;
+    font-size: 14px;
+}
+.bl-page .keys-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    width: 300px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+}
+.bl-page .keys-pop[hidden] {
+    display: none;
+}
+.bl-page .keys-pop .keys {
+    flex-direction: column;
+    gap: 7px;
+    margin: 0;
+}
 
 /* ---------------------------------------------------------------- the code */
+/* The gutter: a run's mark and time (a short word where no agent edit wrote it), so the code has the room. */
 .codecard {
-    --gw: 312px;
+    --gw: 196px;
     --row: 21px;
     position: relative;
     min-height: 0;
@@ -558,7 +632,8 @@
     content: '”';
     color: var(--muted);
 }
-.bl-body .ctx .up {
+.bl-body .ctx .up,
+.bl-body .ctx .when {
     color: var(--muted);
     font: 11px var(--mono);
     flex: none;
@@ -674,6 +749,75 @@
 .bl-page li.v {
     outline: none;
 }
+/* A version as one line (when, who, the commit, ± lines); a click opens it in place. */
+.bl-page .vers {
+    gap: 6px;
+}
+.bl-page .vers > li.v.folded,
+.bl-page .v-steps > li.v.folded {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+.bl-page .v-row {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 30px;
+    padding: 4px 6px 4px 2px;
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    color: var(--fg);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.bl-page .v-row:hover {
+    background: var(--sunken);
+}
+.bl-page .v-row:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+.bl-page .v-row .v-chev {
+    flex: none;
+    color: var(--muted);
+    transition: transform 0.12s;
+}
+.bl-page .v-row[aria-expanded='true'] .v-chev {
+    transform: rotate(90deg);
+}
+.bl-page .v-row .v-date {
+    flex: none;
+    color: var(--fg);
+    font-weight: 500;
+}
+.bl-page .v-row .am {
+    margin-right: -4px;
+}
+.bl-page .v-row .v-who {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+}
+.bl-page .v-row .mono {
+    color: var(--muted);
+    font: 11.5px var(--mono);
+}
+.bl-page .v-row .nums {
+    flex: none;
+    font: 11.5px var(--mono);
+}
+.bl-page .v-in {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 2px 0 8px 22px;
+}
 .bl-page li.v.focus {
     box-shadow: -3px 0 0 var(--accent);
 }
@@ -775,8 +919,23 @@
     text-wrap: pretty;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    max-height: 16em;
-    overflow-y: auto;
+    /* Its start: five lines; the rest in place with "Show full prompt" (fitAsks). No scroll of its own. */
+    max-height: calc(1.55em * 5);
+    overflow: hidden;
+}
+.bl-page .ask.cut blockquote {
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.bl-page .ask.full blockquote {
+    max-height: none;
+    mask-image: none;
+}
+.bl-page .ask .ask-more {
+    margin-top: 6px;
+    font-size: 12.5px;
+}
+.bl-page .ask .ask-more[hidden] {
+    display: none;
 }
 .bl-page .ask .then {
     margin: 10px 0 0;
@@ -841,6 +1000,10 @@ code.inl {
     background: none;
     border: 0;
     border-radius: 0;
+}
+/* In the panel a diff has no scroll of its own up and down (the place picked is shown, the rest folded: whyHunkHtml). */
+.bl-page .why .diff {
+    max-height: none;
 }
 .bl-page .diff + .diff {
     border-top: 1px dashed var(--line);
@@ -1577,10 +1740,13 @@ select.pal-project {
 /* ---------------------------------------------------------------- narrower windows */
 @media (max-width: 1280px) {
     .codecard {
-        --gw: 268px;
+        --gw: 184px;
     }
     .bl-layout {
-        grid-template-columns: minmax(0, 1fr) 360px;
+        grid-template-columns: minmax(0, 1fr) var(--why-w, 360px);
+    }
+    .why-grip {
+        right: calc(var(--why-w, 360px) + var(--s4) / 2 - 5px);
     }
 }
 /* Below 1100 px the answer comes over the code, from the right: the line asked about stays where it is, its gutter and
@@ -1599,11 +1765,12 @@ select.pal-project {
         box-shadow: var(--shadow-pop, var(--shadow-2));
         border-color: var(--line-strong);
     }
-    .bl-layout.closed .why {
+    .bl-layout.closed .why,
+    .why-grip {
         display: none;
     }
     .codecard {
-        --gw: 232px;
+        --gw: 172px;
     }
     .bl-page .keys.wide-only {
         display: none;
@@ -1625,7 +1792,7 @@ select.pal-project {
 }
 @media (max-width: 900px) {
     .codecard {
-        --gw: 180px;
+        --gw: 150px;
     }
     .bl-page .g .when {
         display: none;

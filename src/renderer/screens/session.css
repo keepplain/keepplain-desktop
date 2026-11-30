@@ -514,3 +514,41 @@
         padding-right: var(--s1);
     }
 }
+
+/* Opened from Blame's lines: where it came from, each part a way back (blameTrail). */
+.sv-trail {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    margin: 0 0 var(--s4) -4px;
+    font-size: 13px;
+    color: var(--muted);
+    min-width: 0;
+}
+.sv-trail .back {
+    margin: 0;
+    padding: 4px;
+}
+.sv-trail .link {
+    color: var(--muted);
+    font-weight: 500;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sv-trail .link:hover {
+    color: var(--fg);
+}
+.sv-trail .cs {
+    color: var(--faint);
+}
+.sv-trail .here {
+    color: var(--fg);
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

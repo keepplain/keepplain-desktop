@@ -365,6 +365,7 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         const who = unc ? '<span class="wh">Not committed yet</span>' : `<span class="wh">${esc(c.author ?? '?')}</span> <span class="muted">· ${esc(day(c.author_time))}</span>`;
         return {
             cls: `ag-person person${unc ? ' unc' : ''}${o.kind === 'pending' ? ' pending' : ''}`, mark: '', t: who,
+            short: unc ? '<span class="wh">Not committed yet</span>' : `<span class="wh">${esc(c.author ?? '?')}</span>`, ago: unc ? '' : esc(shortAgo(c.author_time, now)),
             when: unc ? '' : esc(c.short ?? ''), meta: !unc && len > 1 && c.subject ? `<span class="mono">${esc(c.subject)}</span>` : '', dot: false,
             title: unc ? 'Not committed yet' : `${c.short} ${c.subject ?? ''} — ${c.author ?? ''}, ${day(c.author_time)}`,
         };
@@ -389,11 +390,13 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         return {
             cls: `${agentClass(e.agent)}${unc ? ' unc' : ''}${weak || snap || script ? ' weak' : ''}${e.subagent ? ' sub' : ''}${snap ? ' snap' : ''}${script ? ' script' : ''}`,
             mark: agentMark(e.agent),
+            // The gutter: the agent's mark and the time; the request, the prompt and the commit are the title's and the panel's.
+            short: '',
             t: ask ? `<span class="q">${esc(ask)}</span>` : `<span class="muted">${esc(e.title || 'Untitled session')}</span>`,
             when: esc(shortAgo(e.at, now)),
             dot: unc && len === 1,
             meta: `<b>${esc(who)}</b> · ${esc(requestPlace(e, turn))} · ${sha}${weak ? ' · <span class="nc">likely, not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}${script ? ' · <span class="nc">likely by its command, not checked</span>' : ''}`,
-            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}${script ? ` — likely written by a command of its, not checked: no edit call holds this line, and its text is word for word in: ${String(e.command?.command ?? e.command?.text ?? '').slice(0, 300)}` : ''}`,
+            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${/^turn /.test(requestPlace(e, turn)) ? '' : `, ${requestPlace(e, turn)}`}${ask ? `: ${ask.slice(0, 300)}` : ''} · ${unc ? 'not committed yet' : `commit ${c.short ?? String(o.commit).slice(0, 7)}`}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}${script ? ` — likely written by a command of its, not checked: no edit call holds this line, and its text is word for word in: ${String(e.command?.command ?? e.command?.text ?? '').slice(0, 300)}` : ''}`,
         };
     }
     if (o.kind === 'hand') {
@@ -412,6 +415,7 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
             cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}${during ? ' during' : ''}`,
             mark: mine ? youMark() : whoMark(),
             t,
+            short: `<span class="wh">${esc(handName(doc, o))}</span>`,
             when: esc(shortAgo(h.at ?? h.between?.to, now)),
             dot: unc && len === 1,
             meta: `${unc ? sha : `commit ${sha}`} · ${meta}`,
@@ -426,21 +430,21 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
     // The index has not read the sessions of this line's time (IndexState): not "by hand", not "no session", only that.
     if (o.none === 'not_read_yet') {
         return {
-            cls: `ag-gone gone nn-not_read_yet${unc ? ' unc' : ''}`, mark: goneMark(), t: '<span class="muted">Not read yet</span>', when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
+            cls: `ag-gone gone nn-not_read_yet${unc ? ' unc' : ''}`, mark: goneMark(), t: '<span class="muted">Not read yet</span>', short: '<span class="muted">Not read yet</span>', when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
             meta: `${unc ? sha : `commit ${sha}`} · ${doc.index?.why === 'cleared' ? 'the index was cleared' : 'the index is reading'}`, dot: false,
             title: `Not read yet: ${noneSentence(doc, o)}`,
         };
     }
     if (o.none === 'not_indexed_yet') {
         return {
-            cls: 'ag-gone gone nn-not_indexed_yet', mark: goneMark(), t: '<span class="muted">Session not indexed yet</span>', when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
+            cls: 'ag-gone gone nn-not_indexed_yet', mark: goneMark(), t: '<span class="muted">Session not indexed yet</span>', short: '<span class="muted">Session not indexed yet</span>', when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
             meta: `commit ${sha}${trailer(c) ? ` · session <span class="mono">${esc(trailer(c))}</span>` : ''}`, dot: false,
             title: `Commit ${c.short ?? ''} names session ${trailer(c) ?? ''}: it is on this computer, and the index has not read it yet`,
         };
     }
     if (o.none === 'session_gone') {
         return {
-            cls: 'ag-gone gone', mark: goneMark(), t: `<span class="muted">${words.t}</span>`, when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
+            cls: 'ag-gone gone', mark: goneMark(), t: `<span class="muted">${words.t}</span>`, short: `<span class="muted">${words.t}</span>`, when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
             meta: `commit ${sha}${trailer(c) ? ` · session <span class="mono">${esc(trailer(c))}</span>` : ''}`, dot: false,
             title: `Commit ${c.short ?? ''} names session ${trailer(c) ?? ''}, which is not on this computer`,
         };
@@ -455,10 +459,12 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         cls: `ag-person person${unc ? ' unc' : ''} nn-${o.none}${o.snapshots === true ? ' snaps-yes' : o.snapshots === false ? ' snaps-no' : o.snapshots === 'cleared' ? ' snaps-cleared' : ''}`,
         mark: unc ?'<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author),
         t: `<span class="wh">${esc(author)}</span> <span class="muted">· ${esc(reason)}</span>`,
+        // The gutter: why no agent edit, short (the author is the mark's initials, the title's and the panel's).
+        short: `<span class="wh">${esc(capitalFirst(reason === 'no agent wrote it as it is' ? 'no agent edit' : reason))}</span>`,
         when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
         dot: unc && len === 1,
         meta: unc ? `${sha} · ${o.snapshots === 'cleared' ? 'snapshots cleared' : o.none === 'uncommitted' ? 'none since the last commit' : 'by hand or a command'}` : `commit ${sha}${why ? ` · ${esc(why)}` : ''}`,
-        title: `${author}: ${noneSentence(doc, o)}`,
+        title: `${author}${unc ? '' : `, commit ${c.short ?? String(o.commit).slice(0, 7)}`}: ${noneSentence(doc, o)}`,
     };
 }
 
@@ -611,11 +617,11 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
     const agents = ownersOf(doc).some((o) => o.who.startsWith('s:'));
 
     return `<p class="eyebrow">Who wrote ${esc(name)}</p><div class="owners">${rows.join('')}</div>
-        <div class="tip">${agents ? 'Click a line, or the words beside it, to see why it is there: what was asked, what the agent said, and the edit itself.' : unreadIndex(doc) ? `No agent edit holds a line of it in what the index has read so far: ${indexWhy(doc)}. Click a line to see its commit.` : 'No agent edit wrote any line of it that this computer’s index holds. Click a line to see its commit and why.'}${keysHtml()}</div>`;
+        <div class="tip">${agents ? 'Click a line, or the words beside it, to see why it is there: what was asked, what the agent said, and the edit itself.' : unreadIndex(doc) ? `No agent edit holds a line of it in what the index has read so far: ${indexWhy(doc)}. Click a line to see its commit.` : 'No agent edit wrote any line of it that this computer’s index holds. Click a line to see its commit and why.'} <span class="muted">The keys: <span class="kbd">?</span></span></div>`;
 }
 
 /** The keys of the screen, as small key caps. */
-export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between groups of lines</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close, then back to the files</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
+export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between groups of lines</span><span><span class="kbd">Enter</span> why (opens the panel)</span><span><span class="kbd">H</span> why or earlier versions</span><span><span class="kbd">[</span><span class="kbd">]</span> between earlier versions</span><span><span class="kbd">Esc</span> close, then back to the files</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span><span><span class="kbd">Ctrl B</span> fold the menu</span><span><span class="kbd">?</span> these keys</span></div>`;
 
 /* ---------- the "why" panel ---------- */
 
@@ -791,13 +797,22 @@ function askCap(r, prompts, { then = false } = {}) {
             : `<b>${then ? 'Then asked' : 'Asked'}</b>${sent}`;
 }
 
+/**
+ * The request's words: its start (a few lines, blame.css) and a button that shows it whole in place, put there by the
+ * screen once it sees the words go past that start (screens/blame.js, fitAsks). No scroll of its own: only the panel
+ * scrolls. $key: what the screen keeps it open by while the panel is drawn again.
+ */
+export function quoteHtml(text, key, from = 'person') {
+    return `<blockquote>${esc(text)}</blockquote><button class="link ask-more" type="button" data-action="bl-ask-full" data-ask="${esc(key)}" hidden>${from === 'session' ? 'Show the whole message' : 'Show full prompt'}</button>`;
+}
+
 function askHtml(e) {
     const r = e.request;
     if (!r?.text) return `<div class="note-box">No request found before this edit: KeepPlain takes a person’s prompt or a session’s message of 20 characters or more.</div>`;
     const cap = askCap(r, e.prompts);
     const then = e.then?.text ? `<p class="then"><b>Then you said</b>${Number.isInteger(e.then.prompt) ? ` · prompt ${n(e.then.prompt)}` : ''}${e.then.at ? ` · ${esc(when(e.then.at))}` : ''}: “${esc(e.then.text)}”</p>` : '';
 
-    return `<figure class="ask"><div class="cap"><span class="dot"></span>${cap}</div><blockquote>${esc(r.text)}</blockquote>${then}</figure>`;
+    return `<figure class="ask" data-ask="${esc(e.key)}"><div class="cap"><span class="dot"></span>${cap}</div>${quoteHtml(r.text, e.key, r.from)}${then}</figure>`;
 }
 
 /** A shell call's command as typed: the call's text is its tool's name and its input ("Bash {"command": "…"}"). */
@@ -849,8 +864,8 @@ function whyScript(doc, picked, sel, e) {
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
         <div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent, 'lg')}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
-        ${scriptHtml(e)}
         ${askHtml(e)}
+        ${scriptHtml(e)}
         ${commitHtml(doc, sha)}`;
 }
 
@@ -912,7 +927,7 @@ function limitsOf(e, matches) {
 }
 
 /** The panel for lines of one agent's edit. */
-function whyEdit(doc, picked, sel) {
+function whyEdit(doc, picked, sel, all = new Set()) {
     const own = picked[0].owner;
     const e = doc.edits[own.edit];
     if (e.basis === 'command') return whyScript(doc, picked, sel, e);
@@ -945,11 +960,11 @@ function whyEdit(doc, picked, sel) {
         ${askHtml(e)}
         ${e.said ? `<div class="said ${agentClass(e.agent)}"><div class="cap"><span class="sq"></span><b>${esc(e.subagent ? 'The subagent' : agentName(e.agent))} said</b> · before the edit, ${e.subagent ? `its turn ${n(e.subagent.cursor + 1)}` : `turn ${n(turn)}`}</div><p>${md(e.said)}</p></div>` : ''}
         <div class="chg"><div class="chg-head"><span class="p" title="${esc(e.path)}">${esc(e.path)}</span>${nums(e.additions, e.deletions)}</div>
-            ${shown.map((h) => hunkHtml(h, marksOf(h))).join('')}
-            ${rest.length ? `<details class="more-hunks"><summary>${rest.length} more ${rest.length === 1 ? 'part' : 'parts'} of this edit</summary>${rest.map((h) => hunkHtml(h, marksOf(h))).join('')}</details>` : ''}
+            ${shown.map((h) => whyHunkHtml(h, marksOf(h), `w:${e.key}:${e.hunks.indexOf(h)}`, all)).join('')}
+            ${rest.length ? `<details class="more-hunks"><summary>${rest.length} more ${rest.length === 1 ? 'part' : 'parts'} of this edit</summary>${rest.map((h) => whyHunkHtml(h, marksOf(h), `w:${e.key}:${e.hunks.indexOf(h)}`, all)).join('')}</details>` : ''}
             <div class="chg-foot">${esc(where)}${limits.map((l) => `<span class="limit">${esc(l)}</span>`).join('')}</div></div>
-        <button class="btn primary open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}">${e.subagent ? 'Open the subagent at this edit' : e.basis === 'snapshot' ? 'Open the session at that time' : 'Open the session at this turn'} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         ${commitHtml(doc, sha)}
+        <button class="btn primary open-turn" type="button" data-action="bl-open-session" data-key="${esc(e.key)}">${e.subagent ? 'Open the subagent at this edit' : e.basis === 'snapshot' ? 'Open the session at that time' : 'Open the session at this turn'} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         <details class="how"><summary>How KeepPlain knows</summary>${e.basis === 'snapshot'
             ? `<p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. Between two snapshots${e.between ? ` (${when(e.between.from)} and ${when(e.between.to)})` : ''} these lines changed, and no edit call of any agent wrote them as they are: ${snapshotWhy(e)} That is weaker than an edit call: what changed the lines is not shown by any call, and a person or a program could have changed them in that time too.`)}</p>${foundHtml(doc, e, sha)}`
             : `<p>${esc(found)} Of the session’s edits to this file, this is the last one that wrote these lines as they are.</p>`}${[...matches].map((m) => `<p>${esc(MATCH[m] ?? '')}</p>`).join('')}</details>`;
@@ -1080,7 +1095,7 @@ function whyMany(doc, picked, sel, now) {
 }
 
 /** The panel's body for a selection of lines: one edit's answer, one reason's, or a list of the several. */
-export function whyHtml(doc, sel, { now = Date.now() } = {}) {
+export function whyHtml(doc, sel, { now = Date.now(), all = new Set() } = {}) {
     const picked = selected(doc, sel);
     if (!picked.length) return '';
     if (!doc.lineEdits) return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div><p class="muted"><span class="spinner"></span> Finding the agent’s edit behind these lines…</p>${commitHtml(doc, picked[0].line.commit)}`;
@@ -1089,14 +1104,14 @@ export function whyHtml(doc, sel, { now = Date.now() } = {}) {
 
     const kind = picked[0].owner.kind;
 
-    return kind === 'edit' ? whyEdit(doc, picked, sel) : kind === 'hand' ? whyHand(doc, picked, sel) : whyNone(doc, picked, sel);
+    return kind === 'edit' ? whyEdit(doc, picked, sel, all) : kind === 'hand' ? whyHand(doc, picked, sel, all) : whyNone(doc, picked, sel);
 }
 
 /**
  * The panel for lines the person changed (by_hand), or that changed between turns while another session was going on
  * (between_turns): what the git snapshots saw then, between which two of them, and the prompt it led to.
  */
-function whyHand(doc, picked, sel) {
+function whyHand(doc, picked, sel, all = new Set()) {
     const o = picked[0].owner;
     const h = doc.edits[o.hand];
     const sha = picked[0].line.commit;
@@ -1110,10 +1125,10 @@ function whyHand(doc, picked, sel) {
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
         <div class="who-line">${mine ? youMark('lg') : whoMark('lg')}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
         <div class="note-box warn">${note}</div>
-        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. Numbers are as the file was after it; your ${picked.length === 1 ? 'line is' : 'lines are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.${marks ? ` The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} marked.` : ' The change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
         ${ask}
-        ${open}
+        ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => whyHunkHtml(x, hunkMarks(x, numbers), `w:${h.key}:${h.hunks.indexOf(x)}`, all)).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. Numbers are as the file was after it; your ${picked.length === 1 ? 'line is' : 'lines are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.${marks ? ` The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} marked.` : ' The change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
         ${commitHtml(doc, sha)}
+        ${open}
         <details class="how"><summary>How KeepPlain knows</summary><p>${esc(`The agents’ plugin takes a git snapshot of the working tree at each prompt and each stop. ${how}`)}</p>${foundHtml(doc, h, sha)}</details>`;
 }
 
@@ -1140,7 +1155,7 @@ function handParts(doc, o, count, attrs = '') {
     const ask = h.by === 'agent'
         ? askHtml(h)
         : h.request?.text
-            ? `<figure class="ask"><div class="cap"><span class="dot"></span>${askCap(h.request, h.prompts, { then: true })}${h.title ? ` · in “${esc(h.title)}”` : ''}</div><blockquote>${esc(h.request.text)}</blockquote></figure>`
+            ? `<figure class="ask" data-ask="${esc(h.key)}"><div class="cap"><span class="dot"></span>${askCap(h.request, h.prompts, { then: true })}${h.title ? ` · in “${esc(h.title)}”` : ''}</div>${quoteHtml(h.request.text, h.key, h.request.from)}</figure>`
             : '';
     const open = during
         ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(h.key)}"${attrs}>Open the session at that time <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`
@@ -1228,16 +1243,30 @@ export function versionHunk(h) {
 export const PLACE_AROUND = 3;
 
 /**
+ * A hunk of the "Why" tab, with no scroll of its own (only the panel scrolls): a long one shows the lines picked, marked,
+ * with PLACE_AROUND lines round them and the rest folded above and below; one with none of them marked, its first
+ * HUNK_SHOWN lines and the rest a click away (all: what the person unfolded, by $id).
+ */
+function whyHunkHtml(h, marks, id, all) {
+    if (!h.lines || h.lines.length <= HUNK_SHOWN) return hunkHtml(h, marks);
+    if (marks.size) return placeHunkHtml(h, { from: Math.min(...marks), to: Math.max(...marks) }, id, all, marks);
+    if (all.has(id)) return hunkHtml(h, marks);
+
+    return `${hunkHtml(h, marks, { to: HUNK_SHOWN - 1 })}<button class="link small v-all" type="button" data-action="bl-hunk-all" data-id="${esc(id)}">Show the other ${n(h.lines.length - HUNK_SHOWN)} lines</button>`;
+}
+
+/**
  * A step's hunk larger than the place asked about (focus: indices into its lines): that place in view and marked (as
  * the "Why" tab marks the lines picked), a few lines around it, the rest folded above and below, each a click away
  * (all: `${id}:above`, `${id}:below`).
  */
-function placeHunkHtml(h, focus, id, all) {
+function placeHunkHtml(h, focus, id, all, picked = null) {
     const last = h.lines.length - 1;
     const from = all.has(`${id}:above`) ? 0 : Math.max(0, focus.from - PLACE_AROUND);
     const to = all.has(`${id}:below`) ? last : Math.min(last, focus.to + PLACE_AROUND);
     const marks = new Set();
-    for (let i = focus.from; i <= focus.to; i++) marks.add(i);
+    if (picked) for (const i of picked) marks.add(i);
+    else for (let i = focus.from; i <= focus.to; i++) marks.add(i);
     const above = from > 0 ? `<button class="link small v-fold" type="button" data-action="bl-hunk-all" data-id="${esc(`${id}:above`)}">Show the ${n(from)} ${from === 1 ? 'line' : 'lines'} above</button>` : '';
     const below = to < last ? `<button class="link small v-fold" type="button" data-action="bl-hunk-all" data-id="${esc(`${id}:below`)}">Show the ${n(last - to)} ${last - to === 1 ? 'line' : 'lines'} below</button>` : '';
 
@@ -1315,7 +1344,7 @@ function editWhoHtml(e, match, attrs) {
     // Likely by a command of its (match script): said as that, with its ways in, not as an edit's.
     if (e.basis === 'command') {
         return `<div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent)}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))}</div></div></div>
-        ${scriptHtml(e, attrs)}${askHtml(e)}`;
+        ${askHtml(e)}${scriptHtml(e, attrs)}`;
     }
 
     return `<div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent)}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))} · turn ${n(turn)}</div></div></div>
@@ -1353,11 +1382,60 @@ export function stepTime(v) {
 
 const stepWhen = (step) => (step.n === step.of ? 'the last before' : step.n === 1 ? 'the first, before' : 'before');
 
-/** One version: its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
-function versionItemHtml(v, { file, keptSince, index, all, focus, lazy }) {
+/**
+ * A session opened from Blame's lines ($from: {file, from, to}): the trail at its top, each part a way back (the screen's
+ * bl-trail) — Blame (its lists), the file, the lines as they were left — then the session itself, not a link. The back
+ * arrow (Esc, Alt+←) is the lines'.
+ */
+export function blameTrailHtml(from, title) {
+    const name = String(from.file ?? '').split(/[\\/]/).pop() || 'the file';
+    const lines = from.from ? (from.from === from.to ? `line ${n(from.from)}` : `lines ${n(from.from)}–${n(from.to)}`) : null;
+    const sep = '<span class="cs" aria-hidden="true">›</span>';
+    const to = (where, words, hint) => `<button class="link" type="button" data-action="bl-trail" data-to="${where}" data-file="${esc(from.file)}"${from.from ? ` data-from="${from.from}" data-to-line="${from.to}"` : ''} title="${esc(hint)}">${esc(words)}</button>`;
+    const shown = title.length > 70 ? `${title.slice(0, 69)}…` : title;
+
+    return `<nav class="sv-trail" aria-label="Opened from Blame"><button class="back" type="button" data-action="sv-back" title="Back to ${esc(lines ?? name)} in Blame (Esc, Alt+←)" aria-label="Back"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>${to('home', 'Blame', 'Blame’s file lists')}${sep}${to('file', name, from.file)}${lines ? `${sep}${to('lines', lines, `Back to ${lines} of ${name}, as you left them`)}` : ''}${sep}<span class="here" aria-current="page" title="${esc(title)}">${esc(shown)}</span></nav>`;
+}
+
+/**
+ * The versions shown open: the ones the person opened ($hist.open, kept while more pages come and the panel is drawn
+ * again), else only the newest.
+ */
+export const versionsOpen = (hist) => hist?.open ?? new Set(hist?.versions?.[0] ? [hist.versions[0].key] : []);
+
+/** Who wrote a version's lines, short: the agents' marks and names, or what wrote them when no agent edit did. */
+function versionWho(vd, v) {
+    const owners = vd.lines.map((_, i) => lineOwner(vd, i));
+    const agents = [...new Set(owners.filter((o) => o.kind === 'edit').map((o) => vd.edits[o.edit]?.agent))];
+    const stepEdit = !owners.length && v.edit ? v.edits?.[v.edit] : null;
+    if (stepEdit) agents.push(stepEdit.agent);
+    if (agents.length) return `${agents.map((a) => agentMark(a)).join('')}<span class="v-who">${esc(agents.map(agentName).join(', '))}</span>`;
+    const hand = owners.find((o) => o.kind === 'hand');
+    if (hand) return `${hand.none === 'by_hand' ? youMark() : whoMark()}<span class="v-who">${esc(handName(vd, hand))}</span>`;
+    if (owners.some((o) => o.none === 'not_read_yet')) return `${goneMark()}<span class="v-who muted">Not read yet</span>`;
+
+    return '<span class="v-who muted">No agent edit</span>';
+}
+
+/** A version's line in the list: when, who, the commit, the lines it added and removed; a click opens it. */
+function versionRowHtml(v, vd, open) {
+    const c = v.commit;
+    const date = v.kind === 'uncommitted' ? 'Not committed yet' : v.kind === 'step' ? stepTime(v) : day(c?.committed_at ?? c?.author_time);
+    const added = v.diff?.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '+').length, 0) ?? 0;
+    const removed = v.diff?.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '-').length, 0) ?? 0;
+    const sha = v.kind === 'uncommitted' ? '' : `<span class="mono">${esc(c?.short ?? '')}</span>`;
+
+    return `<button class="v-row" type="button" data-action="bl-v-open" data-v="${esc(v.key)}" aria-expanded="${open}" title="${open ? 'Fold this version' : 'Open this version: its change, the request, the session'}"><svg class="i sm v-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="v-date${v.kind === 'uncommitted' ? ' nc' : ''}">${esc(date)}</span>${versionWho(vd, v)}${sha}${v.diff ? nums(added, removed) : ''}</button>`;
+}
+
+/** One version: its line; open, its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
+function versionItemHtml(v, { file, keptSince, index, all, focus, lazy, open }) {
     const vd = versionDoc(file, v, keptSince, index);
+    const shown = open.has(v.key);
+    const row = versionRowHtml(v, vd, shown);
+    if (!shown) return `<li class="v ${v.kind} folded${focus === v.key ? ' focus' : ''}" data-v="${esc(v.key)}" tabindex="-1">${row}</li>`;
     const head = v.kind === 'uncommitted'
-        ? '<div class="v-head"><span class="badge warn">Not committed yet</span><span class="small muted">The change in your working tree since the last commit</span></div>'
+        ? '<div class="v-head"><span class="small muted">The change in your working tree since the last commit</span></div>'
         : v.kind === 'step'
             ? `<div class="v-head"><span class="badge">Change ${n(v.step.n)} of ${n(v.step.of)}</span><span class="small muted">${stepWhen(v.step)} commit ${esc(v.commit?.short ?? '')}${stepTime(v) ? ` · ${esc(stepTime(v))}` : ''}</span></div>`
             : '';
@@ -1366,7 +1444,7 @@ function versionItemHtml(v, { file, keptSince, index, all, focus, lazy }) {
     // lazy: the body (its change, who wrote it) put in the page as it comes near the view (screens/blame.js).
     const body = lazy ? `<div class="v-body" data-v="${esc(v.key)}"></div>` : `<div class="v-body">${versionBodyHtml(file, v, { keptSince, index, all })}</div>`;
 
-    return `<li class="v ${v.kind}${focus === v.key ? ' focus' : ''}" data-v="${esc(v.key)}" tabindex="-1">${head}${commit}${body}</li>`;
+    return `<li class="v ${v.kind} opened${focus === v.key ? ' focus' : ''}" data-v="${esc(v.key)}" tabindex="-1">${row}<div class="v-in">${head}${commit}${body}</div></li>`;
 }
 
 /** A version's body: its change of the block, what it did, who wrote its lines and why, the way to the session's turn. */
@@ -1393,7 +1471,7 @@ export function versionBodyHtml(file, v, { keptSince = null, index = null, all =
  * loading, error}; all: hunks shown whole; focus: the version the keys are on; lazy: each version's body left for the
  * screen to put in as it comes near the view (versionBodyHtml), so a long past is not thousands of nodes at once.
  */
-export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(), focus = null, lazy = false } = {}) {
+export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(), focus = null, lazy = false, open = versionsOpen(hist) } = {}) {
     const range = `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)} before now</p></div>`;
     if (hist.error) return `${range}<div class="note-box warn">${esc(hist.error)}</div>`;
     if (!hist.versions.length && hist.loading) return `${range}<p class="muted"><span class="spinner"></span> Reading the lines’ past from git, and the sessions behind each change…</p>`;
@@ -1404,16 +1482,16 @@ export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(
     else if (hist.indexing) notes.push('<div class="note-box">Your sessions are being indexed: a version may not name its session yet. Look again once it is done.</div>');
     if (hist.head === null) notes.push('<div class="note-box">These lines are all new, not committed yet: git has nothing older for them.</div>');
     const items = versionGroups(hist.versions).map((g) => {
-        if (!g.steps) return versionItemHtml(g, { file, keptSince, index, all, focus, lazy });
+        if (!g.steps) return versionItemHtml(g, { file, keptSince, index, all, focus, lazy, open });
         const vd = versionDoc(file, { ...g.steps[0], lines: [], edits: {} }, keptSince, index);
         // git's own change of the commit here: put in the page only when asked (not by default).
         const id = `cd:${g.commit?.sha}`;
-        const open = all.has(id);
+        const diffOpen = all.has(id);
         const whole = g.commit?.diff
-            ? `<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="${esc(id)}" aria-expanded="${open}">${open ? 'Hide the commit’s own change here' : 'The commit’s own change here'}</button>${open ? versionDiffHtml(g.steps[0], { all, path: g.commit.path, diff: g.commit.diff, part: 'c' }) : ''}</div>`
+            ? `<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="${esc(id)}" aria-expanded="${diffOpen}">${diffOpen ? 'Hide the commit’s own change here' : 'The commit’s own change here'}</button>${diffOpen ? versionDiffHtml(g.steps[0], { all, path: g.commit.path, diff: g.commit.diff, part: 'c' }) : ''}</div>`
             : '';
         return `<li class="v-commit"><div class="v-head"><span class="small muted">${n(g.steps.length)} ${g.steps.length === 1 ? 'change' : 'changes'} of this place before one commit, in the order of the session’s turns</span></div>${versionCommitHtml(vd, g.steps[0], file)}${whole}
-            <ol class="v-steps">${g.steps.map((v) => versionItemHtml(v, { file, keptSince, index, all, focus, lazy })).join('')}</ol></li>`;
+            <ol class="v-steps">${g.steps.map((v) => versionItemHtml(v, { file, keptSince, index, all, focus, lazy, open })).join('')}</ol></li>`;
     });
     const end = hist.next
         ? `<div class="v-more"><button class="btn sm" type="button" data-action="bl-hist-more" ${hist.loading ? 'disabled' : ''}>${hist.loading ? '<span class="spinner"></span> Reading older versions…' : 'Older versions'}</button></div>`
@@ -1421,7 +1499,7 @@ export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(
 
     return `${range}${notes.join('')}<ol class="vers">${items.join('')}</ol>${end}
         <p class="small faint">From <span class="mono">git log -L</span> of these lines, each change looked up in this computer’s index, newest first.</p>
-        <div class="keys v-keys"><span><span class="kbd">[</span><span class="kbd">]</span> between versions</span><span><span class="kbd">H</span> Why</span><span><span class="kbd">Esc</span> close</span></div>`;
+        <div class="keys v-keys"><span><span class="kbd">[</span><span class="kbd">]</span> between versions</span><span><span class="kbd">Enter</span> open or fold one</span><span><span class="kbd">H</span> Why</span><span><span class="kbd">Esc</span> close</span></div>`;
 }
 
 /**

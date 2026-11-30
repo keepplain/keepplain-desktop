@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -15,6 +15,7 @@ import { turnOn } from '../parts/local-index.js';
 import { indexState, indexStateWords } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
+import { WHY_W, room, whyWidth } from '../room.js';
 
 /** The height of a line of code (blame.css, --row): every line is one, so the list knows where each is without drawing it. */
 const ROW = 21;
@@ -259,6 +260,21 @@ function focusVersion(step) {
     items[next].focus({ preventScroll: true });
 }
 
+/**
+ * A version of Earlier versions opened or folded: the ones opened are the list's (hist.open), kept as more pages come
+ * and as the panel is drawn again; at first only the newest is.
+ */
+function toggleVersion(key) {
+    const h = state.blame.hist;
+    if (!h || !key) return;
+    const open = new Set(versionsOpen(h));
+    if (open.has(key)) open.delete(key);
+    else open.add(key);
+    h.open = open;
+    paintWhy();
+    view.el?.querySelector(`.why-body li.v[data-v="${CSS.escape(key)}"] .v-row`)?.focus({ preventScroll: true });
+}
+
 /** Why or Earlier versions, kept for the lines picked next. */
 function setTab(tab) {
     const b = state.blame;
@@ -284,6 +300,7 @@ function watchBodies(why) {
         el.innerHTML = versionBodyHtml(b.file, v, { keptSince: b.doc.keptSince, index: b.hist?.index ?? null, all: b.histAll });
         el.dataset.filled = '1';
         el.style.minHeight = '';
+        fitAsks(el);
     };
     const empty = (el) => {
         bodyHeights.set(el.dataset.v, el.offsetHeight);
@@ -306,6 +323,25 @@ function watchBodies(why) {
         }
     }, { root: list, rootMargin: '1200px 0px 1200px 0px' });
     for (const el of bodies) bodyWatch.observe(el);
+}
+
+/** Requests shown whole ("Show full prompt"), by their edit: kept while the panel is drawn again, for this visit. */
+const askFull = new Set();
+
+/** Each request in $root: whole if the person asked so; cut to its start with the button, only where it goes past it. */
+function fitAsks(root) {
+    for (const fig of root.querySelectorAll('.ask[data-ask]')) {
+        const more = fig.querySelector('.ask-more');
+        const quote = fig.querySelector('blockquote');
+        if (!more || !quote) continue;
+        const word = more.dataset.word ?? (more.dataset.word = more.textContent);
+        const full = askFull.has(fig.dataset.ask);
+        fig.classList.toggle('full', full);
+        const cut = !full && quote.scrollHeight > quote.clientHeight + 1;
+        fig.classList.toggle('cut', cut);
+        more.hidden = !full && !cut;
+        more.textContent = full ? 'Show less' : word;
+    }
 }
 
 let histWatch = null;
@@ -367,20 +403,24 @@ const labelFor = (g) => {
     return lb;
 };
 
-/** One line of the code with its gutter: the run's words on its first line, its agent, turn and commit on the second. */
+/**
+ * One line of the code with its gutter: on the run's first line its mark, a short word where no agent edit wrote it, and
+ * the time; the run's lines joined by its coloured line (blame.css). The request, the prompt and the commit: the title
+ * and the panel.
+ */
 function rowHtml(k) {
     const doc = state.blame.doc;
     const line = doc.lines[k];
     const g = view.byLine[k];
     const lb = labelFor(g);
     const first = line.n === g.from;
-    const second = line.n === g.from + 1;
     const mode = state.blame.mode;
     let gut;
     if (first) {
-        const words = g.again ? `<span class="again">same ${mode === 'git' ? 'commit' : 'edit'} as line ${g.again.toLocaleString('en-US')}</span>` : lb.t;
-        gut = `<button class="g" type="button" tabindex="-1" data-g="${g.i}" title="${esc(lb.title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${lb.title}`)}">${lb.mark}<span class="t">${words}</span>${lb.dot ? '<span class="dot-nc" title="Not committed yet"></span>' : ''}<span class="when">${lb.when}</span></button>`;
-    } else gut = `<span class="g" aria-hidden="true">${second && lb.meta && !g.again ? `<span class="t meta">${lb.meta}</span>` : ''}${repeatedMark(k)}</span>`;
+        const sameAs = g.again ? `The same ${mode === 'git' ? 'commit' : 'edit'} as line ${g.again.toLocaleString('en-US')}. ` : '';
+        const words = g.again ? `<span class="again">line ${g.again.toLocaleString('en-US')}</span>` : lb.short;
+        gut = `<button class="g" type="button" tabindex="-1" data-g="${g.i}" title="${esc(sameAs + lb.title)}" aria-label="${esc(`Lines ${g.from}–${g.to}: ${sameAs}${lb.title}`)}">${lb.mark}<span class="t">${words}</span>${lb.dot ? '<span class="dot-nc" title="Not committed yet"></span>' : ''}<span class="when">${lb.ago ?? lb.when}</span></button>`;
+    } else gut = `<span class="g" aria-hidden="true">${repeatedMark(k)}</span>`;
     // Prose (a LICENSE, notes, a lock file) is not code: its "and" and "is" stay plain.
     view.code[k] ??= (PLAIN.test(doc.file) ? esc(line.text) : highlight(line.text)) || ' ';
 
@@ -397,13 +437,13 @@ function repeatedMark(k) {
 function buildBody() {
     const el = document.createElement('div');
     el.className = 'bl-body';
-    el.innerHTML = `<div class="bl-tools"><div class="bl-sum"></div><div class="pills" role="group" aria-label="Gutter">${[['git', 'git blame'], ['sessions', 'KeepPlain']].map(([m, l]) => `<button type="button" data-action="bl-mode" data-mode="${m}">${l}</button>`).join('')}</div></div>
-        ${keysHtml('wide-only')}
+    el.innerHTML = `<div class="bl-tools"><div class="bl-sum"></div><button class="btn ghost sm bl-show-why" type="button" data-action="bl-show-why" title="Show the panel (Enter on a line)" hidden>${icon('panel', 'sm')}Show the panel</button><span class="bl-keys-at"><button class="btn ghost icon sm bl-keys" type="button" data-action="bl-keys" title="Keys (?)" aria-label="Keys" aria-expanded="false" aria-controls="bl-keys-pop">?</button><div class="keys-pop" id="bl-keys-pop" role="dialog" aria-label="Keys" hidden>${keysHtml()}</div></span><div class="pills" role="group" aria-label="Gutter">${[['git', 'git blame'], ['sessions', 'KeepPlain']].map(([m, l]) => `<button type="button" data-action="bl-mode" data-mode="${m}">${l}</button>`).join('')}</div></div>
         <div class="bl-layout closed">
             <div class="codecard">
                 <div class="bl-code" tabindex="-1" data-scroll aria-label="The file’s lines"><div class="rows"><div class="rows-in"></div></div></div>
                 <div class="ctx" role="button" tabindex="-1"></div>
             </div>
+            <div class="why-grip" role="separator" aria-orientation="vertical" aria-label="Width of the panel" tabindex="0" title="Drag to widen or narrow the panel (← →); double-click: its usual width"></div>
             <aside class="why" aria-label="Why these lines are here"></aside>
         </div>`;
     const code = el.querySelector('.bl-code');
@@ -416,6 +456,7 @@ function buildBody() {
     code.addEventListener('mouseover', onMouseOver);
     code.addEventListener('click', onCodeClick);
     el.querySelector('.ctx').addEventListener('click', (ev) => focusGroup(Number(ev.currentTarget.dataset.g), { open: true }));
+    wireGrip(el);
     new ResizeObserver(() => {
         draw();
         paintContext();
@@ -425,6 +466,88 @@ function buildBody() {
     keepElement('bl-body', el);
 
     return el;
+}
+
+/**
+ * The panel's width the person chose (room.js, kept across restarts), as much of it as the layout leaves the code; none
+ * chosen: the stylesheet's (400 px, 360 px at 1280 and below). Beside the code only: below 1100 px it comes over it.
+ */
+function fitWhy() {
+    const lay = view.el?.querySelector('.bl-layout');
+    if (!lay) return;
+    const want = room.whyWidth;
+    if (want === null || window.innerWidth <= 1100) lay.style.removeProperty('--why-w');
+    else lay.style.setProperty('--why-w', `${whyWidth(want, lay.clientWidth)}px`);
+}
+
+/** The grip between the code and the panel: dragged, or ← → on it (Home or a double-click: the usual width). */
+function wireGrip(el) {
+    const grip = el.querySelector('.why-grip');
+    const lay = el.querySelector('.bl-layout');
+    const now = () => el.querySelector('.why')?.getBoundingClientRect().width || WHY_W.def;
+    const keep = (w) => {
+        room.whyWidth = w === null ? null : whyWidth(w, lay.clientWidth);
+        fitWhy();
+    };
+    grip.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        grip.setPointerCapture(ev.pointerId);
+        grip.classList.add('on');
+        const right = lay.getBoundingClientRect().right;
+        const move = (m) => lay.style.setProperty('--why-w', `${whyWidth(right - m.clientX, lay.clientWidth)}px`);
+        const up = () => {
+            grip.removeEventListener('pointermove', move);
+            grip.classList.remove('on');
+            keep(now());
+        };
+        grip.addEventListener('pointermove', move);
+        grip.addEventListener('pointerup', up, { once: true });
+        grip.addEventListener('lostpointercapture', up, { once: true });
+    });
+    grip.addEventListener('dblclick', () => keep(null));
+    grip.addEventListener('keydown', (ev) => {
+        const step = ev.key === 'ArrowLeft' ? WHY_W.step : ev.key === 'ArrowRight' ? -WHY_W.step : 0;
+        if (ev.key === 'Home') keep(null);
+        else if (step) keep(now() + step);
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
+    });
+    new ResizeObserver(() => fitWhy()).observe(lay);
+}
+
+/** The keys, under their "?" button (and the ? key): shown or hidden; Esc or a click elsewhere hides them. */
+function showKeys(on) {
+    const pop = view.el?.querySelector('.keys-pop');
+    if (!pop) return;
+    const show = on ?? pop.hidden;
+    pop.hidden = !show;
+    view.el.querySelector('.bl-keys').setAttribute('aria-expanded', String(show));
+}
+document.addEventListener('click', (ev) => {
+    if (!ev.target.closest?.('.bl-keys-at')) showKeys(false);
+});
+
+/**
+ * A session opened from the panel: where Blame is left (the lines, their tab, the code's place are state.blame's and
+ * stay; the panel's scroll is kept here), and the lines for the session's trail ({file, from, to}).
+ */
+function leaveForSession() {
+    const b = state.blame;
+    b.whyAt = view.el?.querySelector('.why-body')?.scrollTop ?? 0;
+    b.returning = true;
+
+    return { file: b.file, from: b.sel?.from ?? null, to: b.sel?.to ?? null };
+}
+
+/** The panel closed with its cross: the code gets its room; a line picked or Enter on a run opens it again. */
+function shutWhy() {
+    const b = state.blame;
+    b.whyShut = true;
+    paintWhy();
+    const g = view.groups[b.focus]?.i ?? view.byLine[indexOf(b.doc, b.sel?.from ?? b.doc.lines[0]?.n ?? 1)]?.i;
+    if (g !== undefined) view.el?.querySelector(`.rows-in .g[data-g="${g}"]`)?.focus({ preventScroll: true });
 }
 
 /** The lines in view drawn (and OVERSCAN more), the rest as space above and below: a 10,000-line file keeps ~100 rows. */
@@ -503,8 +626,8 @@ function paintContext() {
     if (g && g.from < nn && g.to > nn + 1) {
         const lb = labelFor(g);
         ctx.className = `ctx on ${lb.cls}`;
-        // The run's own words (its request), even where its first line says "same edit as line N": that line is out of view.
-        ctx.innerHTML = `${lb.mark}<span class="t">${lb.t}</span><span class="up">↑ ${g.from.toLocaleString('en-US')}</span>`;
+        // The run's own mark and words, even where its first line says "line N" (the same edit): that line is out of view.
+        ctx.innerHTML = `${lb.mark}<span class="t">${lb.short}</span><span class="when">${lb.ago ?? lb.when}</span><span class="up">↑ ${g.from.toLocaleString('en-US')}</span>`;
         ctx.dataset.g = g.i;
         ctx.title = `Lines ${g.from}–${g.to}: ${lb.title}`;
     } else ctx.className = 'ctx';
@@ -530,11 +653,14 @@ function paintWhy() {
     const b = state.blame;
     if (!el || !b.doc) return;
     const why = el.querySelector('.why');
-    el.querySelector('.bl-layout').classList.toggle('closed', !b.sel);
+    const lay = el.querySelector('.bl-layout');
+    lay.classList.toggle('shut', Boolean(b.whyShut));
+    lay.classList.toggle('closed', !b.sel || Boolean(b.whyShut));
+    el.querySelector('.bl-show-why').hidden = !b.whyShut;
     if (!b.sel) {
         delete why.dataset.sel;
         const body = b.doc.lineEdits ? ownersHtml(b.doc, { on: b.on && !b.on.startsWith('k:') ? b.on : null, now: view.now }) : stepsHtml();
-        why.innerHTML = `<div class="why-head"><div class="tabs"><span class="tab on">This file</span></div></div><div class="why-body">${body}</div>`;
+        why.innerHTML = `<div class="why-head"><div class="tabs"><span class="tab on">This file</span></div><button class="btn ghost icon sm" type="button" data-action="bl-close" title="Close the panel (Enter on a line opens it)" aria-label="Close the panel">${icon('x', 'sm')}</button></div><div class="why-body">${body}</div>`;
         for (const i of why.querySelectorAll('[data-width]')) i.style.width = `${i.dataset.width}%`;
         return;
     }
@@ -546,11 +672,12 @@ function paintWhy() {
     // Earlier versions of the lines picked (blame.history), beside Why; asked once the tab shows.
     const h = b.hist?.key === `${b.seq}:${b.sel.from}-${b.sel.to}` ? b.hist : null;
     const count = h && h.versions.length ? `<span class="count">${h.versions.length}${h.next ? '+' : ''}</span>` : '';
-    const tab = (id, label) => `<button type="button" role="tab" class="tab${b.tab === id ? ' on' : ''}" data-action="bl-tab" data-tab="${id}" aria-selected="${b.tab === id}">${label}</button>`;
+    const tab = (id, label) => `<button type="button" role="tab" class="tab${b.tab === id ? ' on' : ''}" data-action="bl-tab" data-tab="${id}" aria-selected="${b.tab === id}" title="${id === 'why' ? 'Why these lines are here' : 'Earlier versions of these lines'} (H)">${label}</button>`;
     const body = history
         ? versionsHtml(b.file, h ?? { versions: [], loading: true, next: null }, b.sel, { keptSince: b.doc.keptSince, all: b.histAll, focus: b.histFocus, lazy: true })
-        : whyHtml(b.doc, b.sel, { now: view.now });
-    why.innerHTML = `<div class="why-head"><div class="tabs" role="tablist">${tab('why', 'Why')}${tab('history', `Earlier versions${count}`)}</div><button class="btn ghost icon sm" type="button" data-action="bl-close" title="Close (Esc)" aria-label="Close">${icon('x', 'sm')}</button></div><div class="why-body">${body}</div>`;
+        : whyHtml(b.doc, b.sel, { now: view.now, all: b.histAll });
+    why.innerHTML = `<div class="why-head"><div class="tabs" role="tablist">${tab('why', 'Why')}${tab('history', `Earlier versions${count}`)}</div><button class="btn ghost icon sm" type="button" data-action="bl-close" title="Close the panel (Enter on a line opens it)" aria-label="Close the panel">${icon('x', 'sm')}</button></div><div class="why-body">${body}</div>`;
+    fitAsks(why);
     if (same_) why.querySelector('.why-body').scrollTop = scroll;
     if (history) {
         if (!h) loadHistory();
@@ -604,10 +731,12 @@ async function checkChanged() {
 }
 window.addEventListener('focus', () => checkChanged());
 
-function select(from, to, { scroll = true, focusGroup: withFocus = true } = {}) {
+function select(from, to, { scroll = true, focusGroup: withFocus = true, open = true } = {}) {
     const b = state.blame;
     if (!b.doc) return;
     checkChanged();
+    // Lines picked open the panel again; J and K with it closed move the pick and leave it closed.
+    if (open) b.whyShut = false;
     b.sel = { from: Math.min(from, to), to: Math.max(from, to) };
     if (withFocus) b.focus = view.byLine[indexOf(b.doc, b.sel.from)]?.i ?? -1;
     paintRows();
@@ -643,7 +772,7 @@ function focusGroup(i, { open = false } = {}) {
     if (!view.groups.length) return;
     b.focus = Math.max(0, Math.min(view.groups.length - 1, i));
     const g = view.groups[b.focus];
-    if (open || b.sel) select(g.from, g.to, { focusGroup: false });
+    if (open || b.sel) select(g.from, g.to, { focusGroup: false, open });
     else {
         paintRows();
         reveal(g.from, g.to);
@@ -1108,6 +1237,16 @@ function afterRender() {
     paintContext();
     paintSummary();
     paintWhy();
+    fitWhy();
+    // Back from a session opened here: the panel where it was read, the keys on the lines' group.
+    const b = state.blame;
+    if (b.returning) {
+        b.returning = false;
+        const body = view.el.querySelector('.why-body');
+        if (body && b.whyAt) body.scrollTop = b.whyAt;
+        const g = view.groups[b.focus]?.i;
+        if (g !== undefined) view.el.querySelector(`.rows-in .g[data-g="${g}"]`)?.focus({ preventScroll: true });
+    }
 }
 
 /* ---------- the keys ---------- */
@@ -1126,6 +1265,15 @@ function keydown(ev) {
     if (ev.defaultPrevented || (palette.el && !palette.el.hidden) || ev.target.closest?.('input, select, textarea, [contenteditable]')) return;
     if (!b.doc || !view.el || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const k = ev.key;
+    if (k === '?') {
+        ev.preventDefault();
+        showKeys();
+        return;
+    }
+    if (k === 'Escape' && view.el.querySelector('.keys-pop:not([hidden])')) {
+        showKeys(false);
+        return;
+    }
     const down = k === 'j' || k === 'J' || k === 'ArrowDown';
     const up = k === 'k' || k === 'K' || k === 'ArrowUp';
     if (down || up) {
@@ -1135,7 +1283,7 @@ function keydown(ev) {
         if (ev.shiftKey && b.sel) {
             const g = view.groups[Math.max(0, Math.min(view.groups.length - 1, start + (down ? 1 : -1)))];
             b.focus = g.i;
-            select(Math.min(b.sel.from, g.from), Math.max(b.sel.to, g.to), { focusGroup: false });
+            select(Math.min(b.sel.from, g.from), Math.max(b.sel.to, g.to), { focusGroup: false, open: false });
             view.el.querySelector(`.rows-in .g[data-g="${g.i}"]`)?.focus({ preventScroll: true });
             return;
         }
@@ -1147,6 +1295,9 @@ function keydown(ev) {
     } else if ((k === '[' || k === ']') && b.sel && b.tab === 'history') {
         ev.preventDefault();
         focusVersion(k === ']' ? 1 : -1);
+    } else if (k === 'Enter' && b.tab === 'history' && ev.target.matches?.('.why-body li.v')) {
+        ev.preventDefault();
+        toggleVersion(ev.target.dataset.v);
     } else if (k === 'Enter' && b.focus >= 0 && !ev.target.closest?.('.why, .head-actions, .bl-tools, .back, .nav, .side, .alert, .from-bar')) {
         ev.preventDefault();
         focusGroup(b.focus, { open: true });
@@ -1248,10 +1399,22 @@ registerScreen({
                 draw();
                 paintWhy();
             },
-            'bl-close': () => clearSelection(),
+            'bl-close': () => shutWhy(),
+            'bl-ask-full': (el) => {
+                const key = el.dataset.ask;
+                if (askFull.has(key)) askFull.delete(key);
+                else askFull.add(key);
+                fitAsks(el.closest('.ask').parentNode);
+            },
+            'bl-keys': () => showKeys(),
+            'bl-show-why': () => {
+                state.blame.whyShut = false;
+                paintWhy();
+            },
             // Why, or Earlier versions of the lines picked.
             'bl-tab': (el) => setTab(el.dataset.tab),
             'bl-hist-more': () => loadHistory({ more: true }),
+            'bl-v-open': (el) => toggleVersion(el.dataset.v),
             'bl-commit-diff': (el) => {
                 const all = state.blame.histAll;
                 if (all.has(el.dataset.id)) all.delete(el.dataset.id);
@@ -1271,7 +1434,7 @@ registerScreen({
             },
             // The edit's turn, the change shown (its call opened in a folded run; a subagent's in its block).
             // The session that sent a request (another session's message): its own page.
-            'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame' }),
+            'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame', blame: leaveForSession() }),
             'bl-open-session': (el) => {
                 // An edit of the lines now, or of a version of Earlier versions (its own edits).
                 const b = state.blame;
@@ -1280,7 +1443,21 @@ registerScreen({
                 const sub = e.subagent ? { id: e.subagent.id, cursor: null } : null;
                 // A turn of its own (a command's run, the turn that wrote its script), else the edit's.
                 const cursor = el.dataset.turn !== undefined && el.dataset.turn !== '' ? Number(el.dataset.turn) : e.cursor;
-                openSession(e.session, { cursor, back: 'blame', find: { text: '', query: '', path: e.path, sub } });
+                openSession(e.session, { cursor, back: 'blame', blame: leaveForSession(), find: { text: '', query: '', path: e.path, sub } });
+            },
+            // The trail of a session opened from here (screens/session.js): Blame's lists, the file, the lines as left.
+            'bl-trail': (el) => {
+                const b = state.blame;
+                const to = el.dataset.to;
+                if (to === 'home') return b.file ? closeFile() : go('blame');
+                const lines = el.dataset.from ? { from: Number(el.dataset.from), to: Number(el.dataset.toLine) } : null;
+                // Another file shown since (the session's own Blame button): the one the trail names, opened again.
+                if (!b.file || !same(b.file, el.dataset.file)) return openBlame(el.dataset.file, { goto: to === 'lines' ? lines : null });
+                if (to === 'file') {
+                    b.sel = null;
+                    b.whyAt = 0;
+                }
+                go('blame');
             },
             'bl-back': () => go(state.blame.back === 'session' ? 'session' : 'search'),
             'bl-index': () => turnOn(),

@@ -1526,6 +1526,82 @@ input.text:disabled {
     display: flex;
     gap: var(--s2);
 }
+/* The sidebar folded to its icons (its button, Ctrl+B; kept: room.js): the screens get its room. The same look as a
+   narrow window's sidebar (900 px, below). */
+.side-fold {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    text-align: left;
+}
+.side-fold:hover {
+    background: color-mix(in srgb, var(--sunken) 70%, transparent);
+    color: var(--fg);
+}
+.shell.mini {
+    --side-w: 68px;
+}
+.shell.mini .side {
+    padding: var(--s4) 10px var(--s3);
+    align-items: stretch;
+}
+.shell.mini .side-brand {
+    padding: 0;
+    display: flex;
+    justify-content: center;
+}
+.shell.mini .side .brand .wordmark,
+.shell.mini .nav-label,
+.shell.mini .who,
+.shell.mini .ix-text > span,
+.shell.mini .update span {
+    display: none;
+}
+.shell.mini :is(.nav button, .side-fold) {
+    justify-content: center;
+    padding: 0;
+    height: 42px;
+}
+.shell.mini .side-fold {
+    height: 34px;
+}
+.shell.mini .side-fold .i {
+    transform: scaleX(-1);
+}
+.shell.mini .nav-badge {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 17px;
+}
+.shell.mini .ix-line {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 10px 8px;
+}
+.shell.mini .ix-text {
+    width: 100%;
+}
+.shell.mini .update {
+    justify-content: center;
+    padding: 9px 0;
+}
+.shell.mini .side-foot {
+    justify-content: center;
+    padding: var(--s3) 0 var(--s1);
+}
 /* The app's own update, in the sidebar. */
 .update {
     display: flex;
@@ -2384,7 +2460,8 @@ input.text:disabled {
     .side .brand .wordmark,
     .nav-label,
     .who,
-    .ix-text > span {
+    .ix-text > span,
+    .side-fold {
         display: none;
     }
     .nav button {
