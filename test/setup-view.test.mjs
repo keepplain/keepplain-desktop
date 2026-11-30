@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, launchAction, statusKey, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, isNewer, launchAction, newerIndexWords, statusKey, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -244,8 +244,44 @@ test('step 10: one place says the index not read through, by its cause, the same
     const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
     assert.match(part, /loc\.status = \{ \.\.\.\(loc\.status \?\? \{\}\), run: params\.run, \.\.\.\('index' in params \? \{ index: params\.index \} : \{\}\) \};/);
     assert.match(part, /\} else if \(s !== 'off' && st\.index\?\.complete === false\) \{\s*\/\/[^\n]*\n\s*const w = indexStateWords\(st\.index/);
-    assert.match(readFileSync(new URL('../src/renderer/screens/storage.js', import.meta.url), 'utf8'), /const w = ix\?\.enabled && !going\(\) \? indexStateWords\(ix\.index/);
+    assert.match(readFileSync(new URL('../src/renderer/screens/storage.js', import.meta.url), 'utf8'), /const w = ix\?\.newer \? indexStateWords\(null, \{ newer: ix\.newer \}\) : ix\?\.enabled && !going\(\) \? indexStateWords\(ix\.index/);
     assert.match(readFileSync(new URL('../src/renderer/blame.js', import.meta.url), 'utf8'), /const w = indexStateWords\(doc\.index, \{ error: run\?\.error \?\? null \}\);/);
+});
+
+test('step 12: an index written by a newer version of KeepPlain — one state, the same words everywhere, the update the only way; no reading, clearing or bringing back, no empty lists', () => {
+    const newer = { store: 'local.db', schema: 24, reads: 23 };
+    const words = { why: 'newer', title: 'The index on this computer was written by a newer version of KeepPlain.', text: 'Update the app to use it.', short: 'Update the app', action: ['ix-update', 'Check for updates'], detail: null };
+    assert.deepEqual(newerIndexWords(newer), words);
+    assert.deepEqual(indexStateWords(null, { newer }), words, 'the one place says it');
+    assert.deepEqual(indexStateWords({ complete: false, why: 'cleared', sessions: 0, failed: null }, { newer }), words, 'before any other state');
+    assert.equal(isNewer({ ok: false, code: -32008 }), true);
+    assert.equal(isNewer({ ok: false, code: -32005 }), false);
+    // The sidebar: that, not "Index is empty" nor a run's state (index.status says built false then).
+    const st = { enabled: true, built: false, sessions: 0, newer, run: { status: 'done', scope: 'all', failed: 0 } };
+    assert.deepEqual(idleIndexLine(st), { kind: 'warn', text: 'Update the app', action: ['ix-update', 'Check for updates'], body: 'The index on this computer was written by a newer version of KeepPlain. Update the app to use it.', detail: null });
+    const read = (f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
+    const part = read('parts/local-index.js');
+    assert.match(part, /if \(st\.newer\) return idleIndexLine\(st\);\s*if \(s === 'going' \|\| loc\.busy\)/, 'before a run’s line');
+    // Not built (built false) is not "build it" then: no run started by itself or by a button (seen live: "Could not
+    // start indexing: … newer version …" under the words), and no "0 sessions, 0 tasks" on Home.
+    assert.equal(launchAction(st), null);
+    assert.equal(launchAction({ ...st, newer: null }), 'run', 'an index not built of this program’s own: built');
+    assert.match(part, /export async function runIndex\(\{ rebuild = false \} = \{\}\) \{\s*\/\/[^\n]*\n\s*if \(loc\.status\?\.newer\) return;/);
+    assert.match(part, /\$\{st\.newer \? '' : `<div class="stats">/);
+    assert.match(part, /if \(st\.newer\) \{\s*\/\/[^\n]*\n\s*const w = newerIndexWords\(st\.newer\);/, 'Home’s card');
+    // The lists' screens: -32008 is its own state, the card in place of the lists (no "Index my sessions").
+    for (const f of ['screens/sessions.js', 'screens/search.js', 'screens/tasks.js', 'screens/stats.js']) {
+        const s = read(f);
+        assert.match(s, /-32008 \? \{ kind: 'newer' \}/, f);
+        assert.match(s, /if \(p\.kind === 'newer' \|\| state\.local\.status\?\.newer\) return newerHtml\(\);/, f);
+    }
+    assert.match(read('screens/session.js'), /if \(sv\.phase === 'newer'\) return/);
+    assert.match(part, /export function newerHtml\(\) \{[\s\S]*data-action="\$\{w\.action\[0\]\}"/);
+    // Storage: no clearing, reading again or bringing back; Blame: the code by git, the words above it.
+    const storage = read('screens/storage.js');
+    assert.match(storage, /if \(newer\(\)\) foot = p\.part === 'memory' \? foot : '';/);
+    const blame = read('screens/blame.js');
+    assert.match(blame, /if \(e\.code === -32008\) \{[\s\S]{0,200}indexStateWords\(null, \{ newer:/);
 });
 
 test('recheck H2: a run this window did not start (an agent’s hook, the terminal) is noticed: index.status asked on focus and every half minute in view', () => {

@@ -12,7 +12,7 @@ import {
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
 import { turnOn } from '../parts/local-index.js';
-import { indexState } from '../setup.js';
+import { indexState, indexStateWords } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
 
@@ -139,7 +139,7 @@ async function askEdits(seq, t0 = performance.now()) {
     if (!r.ok) {
         // A ticket kept too long (the person was away more than ten minutes): git blame again, then this.
         if (r.code === -32002) return openBlame(b.file, { at: b.at, back: b.back, part: b.part, goto: b.goto, editor: b.editor });
-        b.editsError = { code: r.code, text: r.code === -32005 ? null : friendly(r.error, r.code) };
+        b.editsError = { code: r.code, text: r.code === -32005 || r.code === -32008 ? null : friendly(r.error, r.code) };
         b.mode = 'git';
         return render();
     }
@@ -1014,7 +1014,11 @@ function notesHtml() {
     const disk = diskNote(b.doc, b.again);
     if (disk) out += `<div class="from-bar disk-bar${disk.kind === 'warn' ? ' warn' : ''}" role="status">${icon(disk.kind === 'warn' ? 'alert' : 'refresh', 'sm')}<span class="grow">${esc(disk.text)}</span>${disk.action ? `<button class="btn xs" data-action="${disk.action.name}">${esc(disk.action.label)}</button>` : ''}</div>`;
     if (e) {
-        if (e.code === -32005) {
+        if (e.code === -32008) {
+            // A newer version's index: the code by git, the lines unanswered, the same words as everywhere.
+            const w = indexStateWords(null, { newer: state.local?.status?.newer ?? { store: 'local.db' } });
+            out += `<div class="alert warn bl-index-note">${icon('download', 'sm')}<div class="grow"><strong>${esc(w.title)}</strong> <span class="muted">${esc(w.text)} The gutter shows git’s commits until then.</span></div><button class="btn sm" data-action="${w.action[0]}">${esc(w.action[1])}</button></div>`;
+        } else if (e.code === -32005) {
             const going = indexState(state.local?.status) === 'going';
             out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${going ? 'Your sessions are being indexed.' : 'Your sessions are not indexed on this computer.'}</strong> <span class="muted">${going ? 'The gutter shows git’s commits until the first indexing is done; then Blame again for the request behind each line.' : 'The gutter shows git’s commits only. The index of your agents’ sessions stays on this computer; with it, each line shows the request and the session behind it.'}</span></div>${going ? '<button class="btn sm" data-action="ix-toggle">See how far it is</button>' : '<button class="btn sm primary" data-action="bl-index">Index my sessions</button>'}</div>`;
         } else out += alertHtml('bad', `The sessions behind these lines could not be looked up: ${e.text}`);

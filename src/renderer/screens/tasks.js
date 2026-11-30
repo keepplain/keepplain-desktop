@@ -16,7 +16,7 @@
 import { LOCALE, addIcons, agentName, ago, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
 import { mountLists, redrawList, refreshLists, virtualList } from '../lib/vlist.js';
 import { render, serve, state, toast } from '../core.js';
-import { indexNote } from '../parts/local-index.js';
+import { indexNote, newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
@@ -75,7 +75,7 @@ const allowed = () => tk.hello?.allowed !== false;
 const here = () => state.view === 'tasks';
 const shellShown = () => !['boot', 'welcome'].includes(state.view);
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
-const problemOf = (r) => (r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' || r.code === -32601 ? { kind: 'old', text: r.error } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' });
+const problemOf = (r) => (r.code === -32008 ? { kind: 'newer' } : r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' || r.code === -32601 ? { kind: 'old', text: r.error } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' });
 
 /* ---------- words and pieces ---------- */
 
@@ -432,7 +432,7 @@ async function loadList({ keep = false } = {}) {
     const r = await serve('tasks.list', { ...scope(), limit: PAGE, offset: 0 });
     if (gen !== generation) return;
     if (!r.ok) {
-        if (r.code === -32005 || r.code === 'old_program' || r.code === -32601) return setProblem(problemOf(r));
+        if (r.code === -32008 || r.code === -32005 || r.code === 'old_program' || r.code === -32601) return setProblem(problemOf(r));
         tk.listError = r.error || 'KeepPlain did not answer.';
         return paintContent();
     }
@@ -746,6 +746,7 @@ function setTab(tab) {
 /* ---------- the screen ---------- */
 
 function problemHtml(p) {
+    if (p.kind === 'newer' || state.local.status?.newer) return newerHtml();
     if (p.kind === 'noindex') {
         const refused = !going() && state.local.hello?.allowed === false;
         return emptyHtml(
@@ -974,7 +975,7 @@ function paintTask() {
     if (!open) html = '';
     else if (!open.data) {
         if (open.code === -32002) html = emptyHtml('search', 'This task is not there any more', going() ? 'Indexing is going on: the grouping is made again as sessions are read, and this task may have joined another.' : 'Its sessions were grouped again since (an answer, an indexing): they are in another task now.', '<button class="btn" data-action="tk-back">Back</button>');
-        else if (open.code === -32005) html = problemHtml({ kind: 'noindex' });
+        else if (open.code === -32008 || open.code === -32005) html = problemHtml({ kind: open.code === -32008 ? 'newer' : 'noindex' });
         else if (open.code === 'old_program' || open.code === -32601) html = problemHtml({ kind: 'old' });
         else if (open.error) html = emptyHtml('alert', 'Could not open this task', esc(open.error), '<button class="btn primary" data-action="tk-task-retry">Try again</button>');
         else html = `<div class="sv-head sv-skel"><div class="grow"><div class="skel-line w60"></div><div class="skel-line w40"></div></div></div><div class="list">${'<div class="skeleton"></div>'.repeat(4)}</div>`;

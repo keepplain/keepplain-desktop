@@ -6,7 +6,7 @@
 import { addIcons, agentName, esc, icon, mark, AGENTS, LOCALE } from '../lib/html.js';
 import { render, serve, state, toast } from '../core.js';
 import { projectLabel } from '../memory.js';
-import { indexNote } from '../parts/local-index.js';
+import { indexNote, newerHtml } from '../parts/local-index.js';
 import { indexState } from '../setup.js';
 import { registerScreen } from '../shell.js';
 import { PERIODS, allNotes, checkedText, costOf, dayIn, familyNote, familyOf, fillDays, kinds, localZone, longModels, money, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
@@ -49,7 +49,7 @@ const here = () => state.view === 'stats';
 
 /* ---------- reading ---------- */
 
-const problemOf = (r) => (r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' || r.code === -32601 ? { kind: 'old' } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' });
+const problemOf = (r) => (r.code === -32008 ? { kind: 'newer' } : r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' || r.code === -32601 ? { kind: 'old' } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' });
 
 let generation = 0;
 /** Reads the figures for what is on screen; an answer to an older ask (another period, another narrowing) is dropped. */
@@ -356,6 +356,7 @@ function recountHtml(u) {
 
 function problemHtml() {
     const p = sx.problem;
+    if (p.kind === 'newer' || state.local.status?.newer) return newerHtml();
     const going = indexState(state.local.status) === 'going';
     if (p.kind === 'noindex') {
         const refused = !going && state.local.hello?.allowed === false;

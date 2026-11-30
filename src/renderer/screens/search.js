@@ -10,7 +10,7 @@
 // answer to an older question dropped. Its state is state.search.
 import { agentName, ago, esc, icon, mark, plural } from '../lib/html.js';
 import { render, serve, state, toast } from '../core.js';
-import { indexNote } from '../parts/local-index.js';
+import { indexNote, newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
@@ -259,6 +259,7 @@ function introHtml() {
 }
 
 function problemHtml(p) {
+    if (p.kind === 'newer' || state.local.status?.newer) return newerHtml();
     const going = indexState(state.local.status) === 'going';
     if (p.kind === 'noindex') {
         const refused = !going && state.local.hello?.allowed === false;
@@ -405,7 +406,7 @@ async function peekEverywhere(params) {
 function failed(r) {
     const code = r.code;
     sr.answer = null;
-    setProblem(code === -32005 ? { kind: 'noindex' } : code === 'old_program' || code === -32601 ? { kind: 'old' } : { kind: 'failed', text: r.error });
+    setProblem(code === -32008 ? { kind: 'newer' } : code === -32005 ? { kind: 'noindex' } : code === 'old_program' || code === -32601 ? { kind: 'old' } : { kind: 'failed', text: r.error });
 }
 
 /** The next page of the list, added under it. */

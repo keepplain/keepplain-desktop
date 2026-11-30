@@ -20,7 +20,7 @@ import { startedWords } from '../session-tree.js';
 import { tokens } from '../stats-view.js';
 import { visibleRange } from '../lib/vlist.js';
 import { render, serve, siteHost, state, toast } from '../core.js';
-import { indexNote, turnOn } from '../parts/local-index.js';
+import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
@@ -460,7 +460,7 @@ async function loadSession() {
     if (!r.ok) {
         sv.code = r.code;
         sv.error = r.error;
-        sv.phase = r.code === -32002 ? 'missing' : r.code === -32005 ? 'noindex' : r.code === 'old_program' ? 'old' : 'failed';
+        sv.phase = r.code === -32008 ? 'newer' : r.code === -32002 ? 'missing' : r.code === -32005 ? 'noindex' : r.code === 'old_program' ? 'old' : 'failed';
         return render();
     }
     const info = r.result;
@@ -1511,6 +1511,7 @@ function stateHtml(sv) {
             `<div class="row">${goingNote ? '<button class="btn primary" data-action="sv-reload">Try again</button>' : ''}<button class="btn" data-action="sv-back">Back</button></div><p class="small faint">Session <code>${esc(sv.id)}</code></p>`,
         );
     }
+    if (sv.phase === 'newer') return `<div class="page sv-page">${backButton(sv)}${newerHtml()}</div>`;
     if (sv.phase === 'noindex') {
         const going = indexState(state.local.status) === 'going';
         // A window started from an agent's terminal takes no decisions: turning the index on is refused there.

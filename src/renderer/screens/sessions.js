@@ -10,7 +10,7 @@
 import { AGENTS, LOCALE, agentName, alertHtml, esc, icon, mark, plural, time } from '../lib/html.js';
 import { refreshLists, virtualList } from '../lib/vlist.js';
 import { loadSessions, render, serve, state } from '../core.js';
-import { indexNote, turnOn } from '../parts/local-index.js';
+import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { sentHtml } from '../sent-view.js';
 import { distinctNames } from '../projects.js';
@@ -91,7 +91,7 @@ async function loadIndexed({ quiet = false } = {}) {
 
 function failed(r) {
     ix.loading = false;
-    ix.problem = r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' ? { kind: 'old', text: r.error } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' };
+    ix.problem = r.code === -32008 ? { kind: 'newer' } : r.code === -32005 ? { kind: 'noindex' } : r.code === 'old_program' ? { kind: 'old', text: r.error } : { kind: 'failed', text: r.error || 'KeepPlain did not answer.' };
     // Without the index: the agents' recent sessions, as the program reads them, can still be sent.
     if (ix.problem.kind !== 'failed' && !state.sessions.list && !state.sessions.loading) loadSessions({ quiet: true });
     render();
@@ -246,6 +246,7 @@ function fallbackHtml() {
 
 function problemHtml() {
     const p = ix.problem;
+    if (p.kind === 'newer' || state.local.status?.newer) return newerHtml();
     const going = indexState(state.local.status) === 'going';
     if (p.kind === 'noindex') {
         // A window started from an agent's terminal takes no decisions: turning the index on is refused there.

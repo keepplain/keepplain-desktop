@@ -266,6 +266,9 @@ function whyOff(name) {
     return '';
 }
 
+/** The index was written by a newer version of KeepPlain: nothing here reads, clears or brings it back (-32008). */
+const newer = () => Boolean(loc.status?.newer);
+
 function partHtml(p) {
     const part = st.usage.parts[p.part] ?? {};
     let extra = '';
@@ -302,7 +305,9 @@ function partHtml(p) {
     }
     // Why the way back is off says more than why the clear is (there is nothing left to clear once it was).
     const backOff = p.part === 'worktree' && !st.restoring ? restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) : null;
-    const why = backOff || (p.clear ? whyOff(p.part) : '');
+    const why = newer() && foot ? 'The index was written by a newer version of KeepPlain: update the app to clear or read it here.' : backOff || (p.clear ? whyOff(p.part) : '');
+    // A newer version's index: no clearing, reading again or bringing back from this program.
+    if (newer()) foot = p.part === 'memory' ? foot : '';
     // Bringing back: the run it started, counted as it goes.
     const run = st.result?.part === p.part && st.result.run && going() ? runProgress(loc.status?.run) : null;
     const result = st.result?.part === p.part ? resultHtml(run ? { ...st.result, text: `${st.result.text} ${/[.…]$/.test(run.text) ? run.text : `${run.text}.`}`, spin: true } : st.result) : '';
@@ -329,7 +334,7 @@ function readBackHtml() {
     const ix = loc.status;
     // Not read through (the program's IndexState, plugin-blame-10): the same words as the sidebar, Home and Blame; an
     // emptied index adds what waits to be read back.
-    const w = ix?.enabled && !going() ? indexStateWords(ix.index, { error: ix.run?.error ?? null }) : null;
+    const w = ix?.newer ? indexStateWords(null, { newer: ix.newer }) : ix?.enabled && !going() ? indexStateWords(ix.index, { error: ix.run?.error ?? null }) : null;
     if (w && !(w.why === 'cleared' && !Number(ix.sessions ?? 0))) {
         const button = w.action ? `<button class="btn primary" id="st-readback" data-action="${w.action[0]}" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}${esc(w.action[1])}</button>` : '';
         return `<div class="banner st-readback"><span class="dot">${icon('alert', 'sm')}</span><div class="grow"><strong>${esc(w.title)}</strong>

@@ -11,7 +11,7 @@
 import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { go, registerActions, setSideStatus } from '../shell.js';
-import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, newerIndexWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
 import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
@@ -138,6 +138,8 @@ export async function turnOn() {
  * rebuild every session read again into an emptied index (the Storage page, after the person confirmed it).
  */
 export async function runIndex({ rebuild = false } = {}) {
+    // A newer version's index: no run of this program reads it (index.run answers -32008); the line says so already.
+    if (loc.status?.newer) return;
     loc.busy = 'run';
     loc.error = null;
     loc.finished = null;
@@ -241,6 +243,8 @@ export function indexLine() {
         const p = rebuildProgress(st);
         return { kind: 'going', text: p.short, value: p.value, max: p.max };
     }
+    // A newer version's index: that, before any run's state (this program runs none on it).
+    if (st.newer) return idleIndexLine(st);
     if (s === 'going' || loc.busy) return { kind: 'going', ...(runShort(st.run) ?? { text: 'Indexing…' }) };
     if (loc.error) return { kind: 'bad', text: 'Indexing did not start', action: ['ix-run', 'Try again'] };
     if (!st.enabled && loc.hello?.allowed === false && !st.built) return { kind: 'warn', text: 'Index is off in this window' };
@@ -330,7 +334,12 @@ export function indexSection() {
     const agents = (st.agents ?? []).map((a) => ({ id: a.agent, n: Number(a.sessions ?? a.n ?? 0) })).filter((a) => a.id && a.n > 0);
     let status;
     let action = '';
-    if (going && rebuilding(st)) {
+    if (st.newer) {
+        // Written by a newer version of KeepPlain: the same words as the sidebar, Storage, Blame and the lists' screens.
+        const w = newerIndexWords(st.newer);
+        status = `${esc(w.title)} ${esc(w.text)}`;
+        action = `<button class="btn" data-action="${w.action[0]}">${esc(w.action[1])}</button>`;
+    } else if (going && rebuilding(st)) {
         status = `<span class="spinner"></span> ${esc(rebuildProgress(st).text)}. ${esc(REBUILD_WHY)}`;
     } else if (going) {
         const p = runProgress(st.run);
@@ -367,7 +376,7 @@ export function indexSection() {
 
     return `<section class="card here-card">
         <div class="card-head"><div class="grow"><h2>${icon('disk', 'sm')}On this computer</h2><p class="small muted">${status}</p></div>${action}</div>
-        <div class="stats">${stat(n(going ? Math.max(Number(st.sessions ?? 0), Number(st.run?.indexed ?? 0)) : st.sessions), going ? 'sessions so far' : 'sessions')}${stat(n(st.tasks), 'tasks')}${agents.length ? `<div class="stat agents-stat"><span class="marks">${agents.map((a) => `<span title="${esc(agentName(a.id))}: ${plural(a.n, 'session')}">${mark(a.id, 'xs')}</span>`).join('')}</span><span>${agents.length === 1 ? esc(agentName(agents[0].id)) : `${agents.length} agents`}</span></div>` : ''}</div>
+        ${st.newer ? '' : `<div class="stats">${stat(n(going ? Math.max(Number(st.sessions ?? 0), Number(st.run?.indexed ?? 0)) : st.sessions), going ? 'sessions so far' : 'sessions')}${stat(n(st.tasks), 'tasks')}${agents.length ? `<div class="stat agents-stat"><span class="marks">${agents.map((a) => `<span title="${esc(agentName(a.id))}: ${plural(a.n, 'session')}">${mark(a.id, 'xs')}</span>`).join('')}</span><span>${agents.length === 1 ? esc(agentName(agents[0].id)) : `${agents.length} agents`}</span></div>` : ''}</div>`}
         ${going && st.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
         ${st.built ? `<p class="small muted here-space">The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button> · <button class="link" data-action="go" data-view="stats">Tokens and cost</button></p>` : ''}
     </section>`;
@@ -387,6 +396,16 @@ export function indexNote(what, { rebuild = REBUILD_LISTS } = {}) {
     const p = runShort(st.run);
 
     return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(p.text)}${p.text.endsWith('…') ? '' : '.'}</strong> ${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
+}
+
+/**
+ * In place of a screen's lists (Sessions, Search, Tasks, Statistics, a session): the index on this computer was written
+ * by a newer version of KeepPlain (-32008), so this one reads nothing of it; the update is the way, nothing else offered.
+ */
+export function newerHtml() {
+    const w = newerIndexWords(loc.status?.newer ?? { store: 'local.db' });
+
+    return `<div class="card ix-problem newer">${icon('download')}<div class="grow"><h2>${esc(w.title)}</h2><p class="muted">${esc(w.text)} Your sessions, tasks and search come back as they were once it is updated: nothing in the index was changed.</p></div><button class="btn primary" data-action="${w.action[0]}">${esc(w.action[1])}</button></div>`;
 }
 
 /** One line of the run for the welcome's last step: it goes on while the person answers. */

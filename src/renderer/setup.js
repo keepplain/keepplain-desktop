@@ -116,6 +116,8 @@ export function agentOutcomes(ids, steps = [], done = null, statusAgents = []) {
  * 'enable' (turn on, then read), 'run', or null.
  */
 export function launchAction(st, { connecting = false } = {}) {
+    // A newer version's index (built false, newer): nothing to build or read here — the update is the way.
+    if (st?.newer) return null;
     const s = indexState(st);
     if (s === null || s === 'going') return null;
     if (connecting) {
@@ -215,7 +217,10 @@ export function runProgress(run) {
  * rebuild, upgrade, stopped; and the sessions a run could not write, by kind (failed: disk_full, locked, other), whatever
  * why is. error: the last run's error text, only shown as it is (detail) for the "other" kind, never read for its kind.
  */
-export function indexStateWords(index, { error = null } = {}) {
+export function indexStateWords(index, { error = null, newer = null } = {}) {
+    // The index on this computer was written by a newer version of KeepPlain (index.status newer, -32008): this program
+    // leaves it as it is; nothing to read, clear or bring back here — the app's update is the way.
+    if (newer) return newerIndexWords(newer);
     if (!index || index.complete !== false) return null;
     const why = index.why ?? null;
     const held = Number(index.sessions ?? 0);
@@ -245,12 +250,30 @@ export function indexStateWords(index, { error = null } = {}) {
 }
 
 /**
+ * A store written by a newer version of KeepPlain than this program (index.status newer, -32008 {store, schema, reads}):
+ * the same words everywhere, and the update as the only way (no reading, clearing or bringing back).
+ */
+export function newerIndexWords(newer) {
+    if (!newer) return null;
+
+    return { why: 'newer', title: 'The index on this computer was written by a newer version of KeepPlain.', text: 'Update the app to use it.', short: 'Update the app', action: ['ix-update', 'Check for updates'], detail: null };
+}
+
+/** Whether an answer of serve said the index is a newer version's (-32008). */
+export const isNewer = (r) => r?.code === -32008;
+
+/**
  * The sidebar's line for an index that is not read through while no run goes (index.status: it says no more than this):
  * {kind, text, action: [name, label], body} or null. Empty (built, no session: cleared on the Storage page) — the way
  * to Storage, where it is read back; the last run of every session left sessions unread (it failed on them: a full
  * disk, a locked file) — read them again.
  */
 export function idleIndexLine(st) {
+    // A newer version's index: said whatever the run's state (none of this program's runs touches it).
+    if (st?.newer) {
+        const w = newerIndexWords(st.newer);
+        return { kind: 'warn', text: w.short, action: w.action, body: `${w.title} ${w.text}`, detail: null };
+    }
     const s = indexState(st);
     if (s === null || s === 'going' || s === 'off') return null;
     // The program says it (index.status index, plugin-blame-10): its words, no guess from the run.
