@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexingNote, pickItemHtml, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, keysHtml, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, summaryHtml, PLACE_AROUND, indexNote, indexingNote, ownersHtml, pickItemHtml, untrackedWords, placeLabels, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -58,17 +58,22 @@ test('the gutter: a run of one edit’s lines says the request behind it, the ag
     assert.deepEqual(runs, ['1-4', '5-8', '9-10', '11-11', '12-12', '13-13', '14-20', '21-22', '23-23', '24-30']);
     const first = labelOf(d, groups[0], { now: NOW });
     assert.match(first.t, /Payments go through twice &lt;b&gt;: make the retry idempotent/, 'the request, escaped');
-    assert.match(text(first.meta), /Claude Code · turn 14 · aaaaaaa/);
+    // Wording table: the person's own prompt by its number among theirs, not the session's turn (that stays in the title).
+    assert.match(text(first.meta), /Claude Code · prompt 3 of 6 · aaaaaaa/);
+    assert.match(first.title, /turn 14/);
+    assert.doesNotMatch(text(first.meta), /turn/);
     assert.equal(first.when, '5 d');
     // The same edit 4 lines below: not its request again.
     assert.equal(groups[2].again, 1);
     // A subagent's edit says it is one; lines past the diff kept are their own run, "not checked".
-    assert.match(text(labelOf(d, groups[3], { now: NOW }).meta), /Subagent · Gateway tests · turn 8/);
+    // Its request was another session's message: that message's number; no number at all: the turn, not a made-up one.
+    assert.match(text(labelOf(d, groups[3], { now: NOW }).meta), /Subagent · Gateway tests · message 2/);
+    assert.match(text(labelOf(d, groups[4], { now: NOW }).meta), /Claude Code · turn 91 · /);
     assert.match(labelOf(d, groups[3]).cls, /\bsub\b/);
     assert.doesNotMatch(labelOf(d, groups[4]).cls, /\bweak\b/, 'the lines of the same edit its diff holds: checked');
     const cut = labelOf(d, groups[5], { now: NOW });
     assert.match(cut.cls, /\bweak\b/);
-    assert.match(text(cut.meta), /not checked/);
+    assert.match(text(cut.meta), /likely, not checked/);
     // Not committed: dashed (unc), a single line a dot; its commit "not committed".
     const unc = labelOf(d, groups[7], { now: NOW });
     assert.match(unc.cls, /\bunc\b/);
@@ -79,8 +84,9 @@ test('lines no agent edit wrote say why, by their commit’s author, and never �
     const d = doc();
     const groups = groupsOf(d);
     const words = (i) => text(labelOf(d, groups[i], { now: NOW }).t);
-    assert.equal(words(1), 'Olga · not an agent edit');
-    assert.equal(words(6), 'Omar Haddad · no session');
+    // Wording table: what is known — no agent edit matches the line; no session was found (looked for, not "there was none").
+    assert.equal(words(1), 'Olga · no agent wrote it as it is');
+    assert.equal(words(6), 'Omar Haddad · no session found');
     assert.equal(words(8), 'Not committed · no agent edit');
     assert.equal(words(9), 'Omar Haddad · before KeepPlain');
     for (const g of groups) assert.doesNotMatch(text(labelOf(d, g).t + labelOf(d, g).meta + labelOf(d, g).title), /by hand(?!,? or)|You ·/i, `${g.from}: never “by hand” as a fact`);
@@ -106,9 +112,10 @@ test('the panel of an edit: the request with its prompt’s number, what the age
     // A line written at several places alike: where it is now said, no line of the diff marked as it.
     const repeated = whyHtml(d, { from: 4, to: 4 });
     assert.match(text(repeated), /several places alike/);
-    assert.match(text(repeated), /the line you picked is line 4 now\. None of them is marked/);
+    assert.match(text(repeated), /Numbers are as the file was after this edit; your line is line 4 now\. None of them is marked/);
     assert.doesNotMatch(repeated, / here"/);
-    assert.match(text(html), /the lines you picked are lines 2–3 now\. Marked: where the diff holds them\./);
+    assert.match(text(html), /Numbers are as the file was after this edit; your lines are lines 2–3 now\. The lines you picked are marked\./);
+    assert.doesNotMatch(text(html), /after turn|diff holds/);
     const sub = text(whyHtml(d, { from: 11, to: 11 }));
     assert.match(sub, /Memory plan review asked · message 2/);
     assert.match(sub, /Open the subagent at this edit/);
@@ -130,6 +137,82 @@ test('the panel of lines no edit wrote: why, what an agent wrote there and what 
     assert.match(html, /data-action="bl-open-session" data-key="e1"/);
     assert.match(text(whyHtml(d, { from: 24, to: 24 })), /before this computer’s index holds sessions of the project \(since 1 Nov 2026\)/);
     assert.doesNotMatch(text(html), /by hand(?!,? or)|You,/);
+    // 18 (finding 8): a lone bracket is not compared with what an edit wrote at its place; said that its text tells too little.
+    const brace = doc();
+    brace.lines[4].text = '    });';
+    const bh = whyHtml(brace, { from: 5, to: 5 });
+    assert.doesNotMatch(bh, /the agent wrote → the file has|line five as the agent wrote it/);
+    assert.match(text(bh), /A line of a lone bracket, or a blank one, says too little to tell by the text which edit wrote it\./);
+    assert.doesNotMatch(text(html), /lone bracket/);
+});
+
+test('15. while the index has not read the sessions through, a line no edit read holds says so: not "by hand", not "no session"; the note says why and what to do', () => {
+    const lines = [{ n: 1, commit: A, text: 'a' }, { n: 2, commit: A, text: 'b' }, { n: 3, commit: UNCOMMITTED, text: 'c' }];
+    const file = fileDoc({ file: 'src/a.js', root: 'F:/x', lines, commits: { [A]: { short: 'aaaaaaa', author: 'Olga', author_time: '2026-11-20T10:00:00Z' }, [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' } } });
+    const e1 = { key: 'e1', session: 's1', agent: 'codex', title: 'T', cursor: 2, at: '2026-11-20T09:00:00Z', found_by: 'commit', hunks: [] };
+    const answer = (why, extra = {}) => withEdits(file, { lines: [{ n: 1, edit: 'e1', match: 'text', hunk: 0 }, { n: 2, edit: null, none: 'not_read_yet' }, { n: 3, edit: null, none: 'not_read_yet' }], edits: { e1 }, index: { complete: false, why, sessions: 12 }, ...extra });
+    const d = answer('cleared');
+    // The gutter and the bar: their own kind, never a person's.
+    const g = groupsOf(d).find((x) => x.from === 2);
+    const label = labelOf(d, g);
+    assert.match(text(label.t), /Not read yet/);
+    assert.match(label.meta, /the index was cleared/);
+    assert.doesNotMatch(label.title + label.t + label.meta, /by hand|no session|Olga/);
+    assert.deepEqual(summaryOf(d).map((p) => [p.kind, p.lines]), [['codex', 1], ['unread', 2]]);
+    assert.match(text(summaryHtml(d)), /Not read by the index yet/);
+    // The panel: why, in the index's own case, and the way to read the sessions back after a clear.
+    const panel = whyHtml(d, { from: 2, to: 2 });
+    assert.match(text(panel), /Not read yet\. The index was cleared on the Storage page and has not read your sessions back \(it holds 12 sessions so far\): the sessions of commit aaaaaaa’s time may not be read yet, so which edit wrote this line, or whether one did, cannot be told until it has\./);
+    assert.match(panel, /data-action="ix-run">Read my sessions back/);
+    assert.doesNotMatch(text(panel), /by hand|never had|No agent session/);
+    assert.match(text(whyHtml(d, { from: 3, to: 3 })), /the sessions since the last commit may not be read yet/);
+    assert.doesNotMatch(text(whyHtml(d, { from: 3, to: 3 })), /No agent edit wrote it/);
+    // The note above the code, by why: cleared → read them back; new → the first indexing; update → it reads again.
+    const cleared = indexNote(d, false);
+    assert.equal(cleared.title, 'The index was cleared: it holds only the 12 sessions added since.');
+    assert.equal(cleared.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Read your sessions back, and Blame again.');
+    assert.deepEqual(cleared.action, { name: 'ix-run', label: 'Read my sessions back' });
+    assert.equal(indexNote(withEdits(file, { lines: [], edits: {}, index: { complete: false, why: 'cleared', sessions: 0 } }), false).title, 'The index is empty: it was cleared.');
+    assert.deepEqual(indexNote(answer('cleared'), true), { kind: 'warn', title: 'Your sessions are being read back.', text: '2 lines are of sessions it has not read: they say so, not who wrote them. Blame again once it is done.', action: { name: 'ix-toggle', label: 'See how far it is' } });
+    assert.equal(indexNote(answer('new'), true).title, 'Your sessions are being indexed for the first time.');
+    assert.equal(indexNote(answer('upgrade'), true).title, 'The index is being updated: it reads your sessions again.');
+    assert.equal(indexNote(answer('upgrade'), false).action.name, 'ix-toggle');
+    assert.equal(indexNote(answer('rebuild'), true).title, 'The index is being read again from the start.');
+    assert.deepEqual(indexNote(answer('new'), false).action, { name: 'ix-run', label: 'Continue indexing' });
+    // Read back after the answer came (a run of every session, started after it, none failing): the answer is old, Blame
+    // again — not "read your sessions back" (seen live: the note went back to it once the read-back was over).
+    const old = { ...answer('cleared'), answeredAt: '2026-11-30T07:50:00.000Z' };
+    const run = { status: 'done', scope: 'all', failed: 0, started_at: '2026-11-30T07:54:44.454Z' };
+    assert.deepEqual(indexNote(old, false, run), { kind: 'info', title: 'Indexing is done.', text: 'This answer is from before it: Blame again for what it read.', action: { name: 'bl-reload', label: 'Blame again' } });
+    assert.equal(indexNote(old, false, { ...run, failed: 3 }).action.name, 'ix-run');
+    assert.equal(indexNote(old, false, { ...run, started_at: '2026-11-30T07:40:00.000Z' }).action.name, 'ix-run');
+    assert.equal(indexNote(old, false, { ...run, scope: 'session' }).action.name, 'ix-run');
+    assert.equal(indexNote(old, true, run).action.name, 'ix-toggle');
+    // A run went on during the answer and is over now: Blame again.
+    assert.deepEqual(indexNote(answer('new', { indexing: { status: 'running' } }), false).action, { name: 'bl-reload', label: 'Blame again' });
+    // A complete index: only what a run during the answer left out (indexingNote), or nothing.
+    const whole = withEdits(file, { lines: [{ n: 1, edit: 'e1', match: 'text', hunk: 0 }], edits: { e1 }, index: { complete: true, why: null, sessions: 12 } });
+    assert.equal(indexNote(whole, false), null);
+    assert.equal(indexNote({ ...whole, indexing: { status: 'running' } }, true).title, 'Your sessions are being indexed.');
+    // "Who wrote": the lines not read named as such, and its tip says the index has not read them all.
+    const solo = answer('new');
+    solo.lineEdits[0] = { n: 1, edit: null, none: 'not_read_yet' };
+    const owners = text(ownersHtml(solo));
+    assert.match(owners, /Not read by the index yet/);
+    assert.match(owners, /No agent edit holds a line of it in what the index has read so far: the index has not read all your sessions yet: its first indexing is not over\./);
+    assert.doesNotMatch(owners, /that this computer’s index holds/);
+});
+
+test('a file git does not know: said so in the head’s words and its commit line, not "not committed"', () => {
+    const lines = [{ n: 1, commit: UNCOMMITTED, text: 'a' }];
+    const base = { file: 'app/New.php', root: 'F:/x', lines, commits: { [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' } } };
+    assert.equal(untrackedWords(fileDoc(base)), null);
+    assert.equal(untrackedWords(fileDoc({ ...base, tracked: false, ignored: false })).badge, 'Git does not know this file');
+    assert.equal(untrackedWords(fileDoc({ ...base, tracked: false, ignored: true })).badge, 'Git ignores this file');
+    const d = withEdits(fileDoc({ ...base, tracked: false, ignored: true }), { lines: [{ n: 1, edit: null, none: 'uncommitted', snapshots: false }], edits: {} });
+    const panel = text(whyHtml(d, { from: 1, to: 1 }));
+    assert.match(panel, /Git ignores this file\s*Its \.gitignore leaves it out/);
+    assert.doesNotMatch(panel, /Git has no commit for these lines yet/);
 });
 
 /** A file of the program's git snapshots (schema 22): an agent's change by a command whose text writes the file (1–2),
@@ -187,25 +270,28 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     // command" only where the program says the command's text writes the file, else "no edit call".
     // Its request was another session's message: the gutter names the session (the same brief would head hundreds of
     // lines); the panel says who asked, and the message.
-    assert.match(words(0), /^Format the code \| Codex · turn 31 · not committed · by a command$/);
+    assert.match(words(0), /^Format the code \| Codex · message 3 · not committed · by a command$/);
     assert.match(text(whyHtml(d, { from: 1, to: 1 })), /Memory plan review asked · message 3 · .*Format every file the way the repository says/s);
     assert.match(labelOf(d, groups[0]).cls, /\bweak\b/);
-    assert.match(words(6), /\| Codex · turn 70 · not committed · no edit call$/);
+    assert.match(words(6), /\| Codex · prompt 1 of 2 · not committed · no edit call$/);
     assert.match(labelOf(d, groups[6]).cls, /\bweak\b/);
     assert.doesNotMatch(words(6) + labelOf(d, groups[6]).title + words(8) + labelOf(d, groups[8]).title, /by a command|writes the file/);
     // One word for one kind, the same in the gutter, the panel and the cards; short enough not to be cut in the gutter.
     assert.equal(words(1), 'You, by hand · not committed | not committed · no session at work');
+    // Wording table: a change whose maker is not known for sure says so at once, its mark a word, not a lone "?".
+    assert.match(labelOf(d, groups[2]).mark, />who\?</);
+    assert.doesNotMatch(labelOf(d, groups[2]).mark + labelOf(d, groups[7]).mark, />\?</);
     // Between turns: by hand, or one of the sessions at work then, counted (the panel names them).
-    assert.equal(words(2), 'By hand or another session | not committed · 2 other sessions at work');
+    assert.equal(words(2), 'By hand or another session | not committed · not sure who: 2 other sessions at work');
     const single = snapshots();
     single.edits.hand2.others = single.edits.hand2.others.slice(0, 1);
-    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · 1 other session at work');
+    assert.equal(text(labelOf(single, groupsOf(single)[2]).meta), 'not committed · not sure who: 1 other session at work');
     assert.match(words(3), /Session not indexed yet \| commit aaaaaaa · session efaf2f8e/);
     // In an agent's turns, no command of its writing the file, another session at work: the agent or it, never the agent.
-    assert.equal(words(7), 'Codex or another session | not committed · no edit call');
+    assert.equal(words(7), 'Codex or another session | not committed · not sure who: 1 other session at work');
     for (const [i, n] of [[1, 3], [2, 5], [7, 10]]) {
         const name = text(labelOf(d, groups[i]).t).split(' · ')[0];
-        assert.match(text(whyHtml(d, { from: n, to: n })), new RegExp(`^Lines? ${n}\\s*[?]?\\s*(?:you)?\\s*${name}`), `line ${n}: “${name}” in the panel too`);
+        assert.match(text(whyHtml(d, { from: n, to: n })), new RegExp(`^Lines? ${n}\\s*(?:who[?]|you)?\\s*${name}`), `line ${n}: “${name}” in the panel too`);
     }
     assert.ok(summaryOf(d).some((s) => s.kind === 'between') && text(summaryHtml(d)).includes('By hand or another session'), 'and in the legend');
     assert.doesNotMatch(labelOf(d, groups[7]).cls, /\bag-codex\b/, 'not drawn as the agent’s');
@@ -249,13 +335,25 @@ test('what the git snapshots saw: a change while a session worked (weaker than a
     assert.match(hand, /Then you asked · prompt 2 of 2 · /);
     // Between turns: the sessions at work then, each a way to it, what its turns named said.
     const btw = whyHtml(d, { from: 5, to: 5 });
-    assert.match(text(btw), /Changed between turns\..*by hand, or by one of these sessions:\s*Sync the site’s renderer · Claude Code · its turns name this file\s*Docs &lt;draft&gt; · Cursor/s);
+    assert.match(text(btw), /Changed between turns\..*by hand, or by one of these sessions:\s*Sync the site’s renderer · Claude Code · its turns mention this file\s*Docs &lt;draft&gt; · Cursor/s);
     assert.deepEqual([...btw.matchAll(/data-action="bl-open-by" data-id="([^"]+)"/g)].map((m) => m[1]), ['o-sync', 'o-docs']);
     assert.doesNotMatch(text(btw), /does not say/);
     // During an agent's turns: its agent or the other session, which one not known; a way to that stretch and to it.
     const dur = whyHtml(d, { from: 10, to: 10 });
     assert.match(text(dur), /Codex or another session/);
-    assert.match(text(dur), /Changed while “Format the code” worked\..*no edit call or command of its writes the file\. Other sessions of this computer were at work then: its agent, or this one:\s*Sync the site’s renderer · Claude Code · its turns name this folder/s);
+    // 18 (finding 5): only what the answer says of the stretch's commands (none names the file here), never "no command writes it".
+    assert.match(text(dur), /Changed while “Format the code” worked\..*No edit call of its wrote this line, and no command of its in that stretch names the file\. Other sessions of this computer were at work then: its agent, or this one:\s*Sync the site’s renderer · Claude Code · its turns mention this folder/s);
+    assert.doesNotMatch(text(dur), /worked on this/);
+    assert.doesNotMatch(text(dur), /command of its writes the file/);
+    // A command of the stretch names the file: whether it only reads it, or may write it, as the answer says.
+    const names = snapshots();
+    names.edits.dur.command = { cursor: 3, text: 'cat src/pay.ts', command: 'cat src/pay.ts', writes: 'names' };
+    assert.match(text(whyHtml(names, { from: 10, to: 10 })), /No edit call of its wrote this line, and a command of its names the file, but by its text only reads it or mentions it\./);
+    const may = snapshots();
+    may.edits.dur.command = { cursor: 3, text: 'python fix.py src/pay.ts', command: 'python fix.py src/pay.ts', writes: 'unknown' };
+    const mayText = text(whyHtml(may, { from: 10, to: 10 }));
+    assert.match(mayText, /a command of its names the file and may write it \(a script or a program\): its text does not tell\./);
+    assert.match(labelOf(may, groupsOf(may).find((g) => g.from === 10)).title, /no edit call of its; a command of its names the file and may write it/);
     assert.match(text(dur), /Open the session at that stretch/);
     assert.match(text(dur), /You asked · prompt 1 of 2/);
     assert.match(dur, /data-action="bl-open-by" data-id="o-sync"/);
@@ -381,7 +479,11 @@ test('what the snapshots saw, cleared on the Storage page, is said so: not “no
     assert.match(text(cut), /the git snapshots saw the file change between .* while “L3: the Session screen” \(Claude Code\) was at work, but kept that change only in part .* whose it is cannot be told\./i);
     assert.doesNotMatch(text(cut), /The last agent edit here/);
     assert.match(text(cut), /Open the session at that stretch/);
-    assert.match(text(label(3).meta), /the change seen is cut/);
+    // Its panel names nobody either (seen live: the gutter said so, the panel's line under the author said "likely").
+    assert.doesNotMatch(text(cut), /likely/);
+    assert.match(text(label(3).meta), /its change kept only in part/);
+    // Not "likely": a change the snapshots kept in part names nobody.
+    assert.doesNotMatch(text(label(3).t), /likely/);
     // A change by a command, its session named by the commit: how it was found, said (found_by agent_session).
     const py = text(whyHtml(d, { from: 5, to: 5 }));
     assert.match(py, /A command of the agent’s, turn 17, writes the file by its text/);
@@ -418,6 +520,20 @@ function history() {
         ],
     };
 }
+
+test('15. Earlier versions while the index has not read the sessions through: said above them, and a version’s line not read says why', () => {
+    const h = history();
+    h.index = { complete: false, why: 'cleared', sessions: 0 };
+    h.versions[4].lines = [{ n: 5, edit: null, none: 'not_read_yet', text: 'old' }];
+    const t = text(versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }));
+    assert.match(t, /The index was cleared on the Storage page and has not read your sessions back: a version may not name its session yet, and its lines say so rather than who wrote them\./);
+    assert.match(t, /Not read by the index yet\s*not read yet\s*Not read yet\. The index was cleared on the Storage page/);
+    assert.doesNotMatch(t, /Your sessions are being indexed/);
+    // As the screen puts a version's body in (lazy): the same.
+    assert.match(text(versionBodyHtml('F:/shop/src/pay.ts', h.versions[4], { index: h.index })), /Not read yet\. The index was cleared on the Storage page/);
+    // A whole index: no such note.
+    assert.doesNotMatch(text(versionsHtml('F:/shop/src/pay.ts', history(), { from: 5, to: 6 })), /has not read|being indexed/);
+});
 
 test('Earlier versions: newest first, the change not committed yet first, a commit’s edits as steps under it in the order of their turns, git’s own change a click away', () => {
     const h = history();
@@ -457,9 +573,9 @@ test('Earlier versions say who and why in the words of the Why tab, and what is 
     // The request and its prompt, as Why says it.
     assert.match(t, /You asked · prompt 3 of 6/);
     // Between turns: the same note as Why's, the session at work named.
-    assert.match(t, /Changed between turns\. The git snapshots saw this line change between .*by hand, or by this session:\s*Sync · Claude Code · its turns name this file/s);
+    assert.match(t, /Changed between turns\. The git snapshots saw this line change between .*by hand, or by this session:\s*Sync · Claude Code · its turns mention this file/s);
     // No session: Why's sentence.
-    assert.match(t, /No agent session\. No agent session is behind commit ccccccc in the time the index holds: committed by hand, or by a session this computer never had\./);
+    assert.match(t, /No session found\. No agent session is behind commit ccccccc in the time the index holds: committed by hand, or by a session this computer never had\./);
     // Only removed lines: their diff, said so.
     assert.match(t, /bbbbbbb Commit b.*It only removed lines here: what it took out is in its change\./s);
     // The file's name then, and the rename.
@@ -615,13 +731,29 @@ test('11, 17. the picker names another project’s file by its project, tells pr
     const rows = lately.items.map((x, i) => text(pickItemHtml(x, i, 0)));
     assert.match(rows[1], /coders\.talk docs\//);
     assert.doesNotMatch(rows[0], /shop src\//);
-    // 1 (from now on): a file that cannot be opened says why in place of who changed it, and is drawn so.
-    assert.match(rows[2], /Not found in coders-talk-plugin’s folder here/);
+    // 1, 14: a file no longer on this computer (file null: in no folder where it was edited) says so in place of who
+    // changed it, and is drawn so.
+    assert.match(rows[2], /No longer on this computer · coders-talk-plugin/);
     assert.match(pickItemHtml(lately.items[2], 2, 0), /class="pal-item away"[^>]*aria-disabled="true"/);
     // Its name typed: found, said so, not "no file matches".
     const typed = pickSections({ query: 'blame-edits', recent, root: 'F:/shop', files: [] });
     assert.deepEqual(typed.map((s) => [s.title, s.items.map((x) => x.path)]), [['Changed by agents lately', ['scripts/local/blame-edits.mjs']]]);
-    assert.equal(typed[0].hint, 'not found in its project’s folder here');
+    assert.equal(typed[0].hint, 'no longer on this computer');
+    // 14: a file edited in another folder than its project's (a worktree's): found by its name where it was edited, and
+    // opens (no "away"), its project named; the other project's own copy found apart.
+    const wt = [...recent, { path: 'scripts/local/serve.mjs', file: 'F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs', project: { name: 'coders-talk-plugin' }, sessions: [{ agent: 'claude-code', agent_name: 'Claude Code' }], at: '2026-11-29T07:00:00Z', additions: 3, deletions: 1 }];
+    const plugin = { name: 'coders-talk-plugin', root: 'E:/dev/coders-talk-plugin', files: ['scripts/local/serve.mjs'] };
+    const inWt = pickSections({ query: 'serve.mjs', recent: wt, root: 'F:/shop', files: [], others: [plugin] });
+    assert.deepEqual(inWt.map((s) => [s.title, s.hint, s.items.map((x) => x.file)]), [
+        ['coders-talk-plugin', '1 file · another project', ['E:/dev/coders-talk-plugin/scripts/local/serve.mjs']],
+        ['Changed by agents lately', 'in other folders', ['F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs']],
+    ]);
+    const wtRow = pickItemHtml(inWt[1].items[0], 0, 0);
+    assert.doesNotMatch(wtRow, /away|aria-disabled/);
+    assert.match(text(wtRow), /coders-talk-plugin scripts\/local\/.*Claude Code/);
+    // The same file among the other project's found: listed once.
+    const once = pickSections({ query: 'serve.mjs', recent: wt, root: 'F:/shop', files: [], others: [{ ...plugin, root: 'F:/dev/coders-talk-plugin-local' }] });
+    assert.deepEqual(once.flatMap((s) => s.items.map((x) => x.file)), ['F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs']);
     // 17. While the first indexing reads, the list says it is not whole.
     assert.match(pickSections({ recent, root: 'F:/shop', indexing: true })[0].hint, /the index is still reading your sessions: more come as it does/);
     assert.equal(pickSections({ recent, root: 'F:/shop' })[0].hint, 'newest first');
@@ -675,4 +807,29 @@ test('the file picker with nothing typed: the files agents changed lately, then 
     assert.deepEqual(sections.map((s) => s.title), ['Changed by agents lately', 'Opened in Blame']);
     assert.deepEqual(sections[0].items.map((x) => [x.path, x.file]), [['src/a.ts', 'F:/shop/src/a.ts'], ['lib/far.ts', null]]);
     assert.deepEqual(sections[1].items.map((x) => x.path), ['docs/b.md'], 'a file in both lists once');
+});
+
+test('the wording table as accepted: what each label says is what is known, in the person’s words', () => {
+    const d = doc();
+    // The panel over an edit: how many lines of the file it wrote, said plainly beside the range, not in its caps.
+    const html = whyHtml(d, { from: 2, to: 3 });
+    assert.match(html, /<p class="eyebrow">Lines 2–3<\/p><p class="small muted bl-wrote">This edit wrote 6 lines of this file<\/p>/);
+    assert.doesNotMatch(text(html), /lines here/);
+    // The keys: J and K go by the gutter's groups of lines.
+    assert.match(text(keysHtml()), /JK between groups of lines/);
+    // The picker: "2 changes by its commands", not "2 by a command".
+    const recent = [{ path: 'src/a.ts', file: 'F:/shop/src/a.ts', project: { name: 'shop' }, sessions: [{ agent: 'codex', agent_name: 'Codex' }], at: '2026-11-29T10:00:00Z', by_command: 2 }];
+    const [lately] = pickSections({ recent, root: 'F:/shop' });
+    assert.match(text(pickItemHtml(lately.items[0], 0, 0)), /Codex · .* ago · 2 changes by its commands/);
+    assert.match(text(pickItemHtml({ ...lately.items[0], recent: { ...recent[0], by_command: 1 } }, 0, 0)), /· 1 change by its commands/);
+    // "Who wrote": the change whose maker is not known for sure has the word, not a lone "?".
+    const s = snapshots();
+    assert.match(ownersHtml(s), /<span class="am person who" aria-hidden="true">who\?<\/span><span class="ot">By hand or another session/);
+    // A line past an edit's diff kept (cut, its last edit an agent's call): "likely, not checked".
+    const cutDoc = doc();
+    cutDoc.lineEdits[12] = { n: 13, edit: null, none: 'cut', last: { edit: 'e3' } };
+    assert.match(text(labelOf(cutDoc, groupsOf(cutDoc).find((g) => g.from === 13)).t), /^Olga · likely, not checked$/);
+    // "no session found" in the gutter and the panel alike; the panel's sentence still says what that means.
+    const ns = text(whyHtml(d, { from: 14, to: 14 }));
+    assert.match(ns, /no session found\s*No session found\. No agent session is behind commit bbbbbbb in the time the index holds: committed by hand, or by a session this computer never had\./);
 });

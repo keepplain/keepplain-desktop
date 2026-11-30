@@ -38,6 +38,8 @@ test('clearing the index is confirmed with its own truth: the space, the session
     assert.match(c.detail, /Nothing is read back by itself/);
     assert.match(c.detail, /reads the 1,918 sessions your agents still keep\. It takes about 8 minutes/);
     assert.match(c.detail, /agents’ own session files and the memory are not touched/);
+    // 15: Blame too, until they are read back (finding 2: it warned of Sessions, Search and Tasks only).
+    assert.match(c.detail, /Until then Sessions, Search and Tasks show only the sessions your agents add as they end, and Blame cannot tell which session wrote a line/);
     assert.equal(c.yes, 'Clear the index');
 
     // With nothing gone, it says so; without a full run to go by, it gives no time it does not know.
@@ -160,22 +162,26 @@ test('sizes are written one way, as the system\'s file manager writes them', () 
 });
 
 test('what the snapshots saw change is a part of its own: its line, its share of the bar, its count, said as what Blame answers from', () => {
-    // A copy of this computer's index: about 11 MB, 228 sessions, 554 stretches between turns.
+    // A copy of this computer's index: about 11 MB, 228 sessions, 554 intervals.
     const u = usage({ worktree: { bytes: 11_534_336, sessions: 228, intervals: 554 } });
     u.total += 11_534_336;
     const part = PARTS.find((p) => p.part === 'worktree');
     assert.ok(part, 'a line of its own');
     assert.ok(part.clear);
-    assert.match(part.what, /changed between your sessions’ turns/);
+    // Wording table (as accepted): it holds changes in the agents' turns too, so not "between turns" alone, and not "stretches".
+    assert.equal(part.title, 'Changes seen by snapshots');
+    assert.match(part.what, /changed between two snapshots of the working tree, in your agents’ turns and between them/);
+    assert.doesNotMatch(`${part.title} ${part.what} ${part.from}`, /stretch|between your sessions’ turns/);
     assert.match(part.what, /Blame/);
     // One line: the index's clear and reading it again leave it; the keeping time takes a session's part.
     assert.match(part.from, /Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session\./);
-    assert.equal(partCount('worktree', u.parts.worktree), '554 stretches between turns of 228 sessions');
+    assert.equal(partCount('worktree', u.parts.worktree), 'Changes seen in 228 sessions (554 intervals)');
+    assert.equal(partCount('worktree', { bytes: 9, sessions: 1, intervals: 1 }), 'Changes seen in 1 session (1 interval)');
     assert.equal(partCount('worktree', { bytes: 4096, sessions: 0, intervals: 0 }), 'Empty');
     // Once cleared, the part does not look as if nothing had been there: for how many sessions, and what comes back.
     assert.equal(partCount('worktree', { bytes: 49_152, sessions: 0, intervals: 0, cleared: 228 }), 'Cleared for 228 sessions');
-    assert.equal(partCount('worktree', { bytes: 700_000, sessions: 2, intervals: 74, cleared: 226 }), '74 stretches between turns of 2 sessions, cleared for 226 sessions');
-    assert.equal(worktreeCleared({ cleared: 228 }), 'What the snapshots saw was cleared for 228 sessions. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.');
+    assert.equal(partCount('worktree', { bytes: 700_000, sessions: 2, intervals: 74, cleared: 226 }), 'Changes seen in 2 sessions (74 intervals), cleared for 226 sessions');
+    assert.equal(worktreeCleared({ cleared: 228 }), 'The changes seen by snapshots were cleared for 228 sessions. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.');
     assert.equal(worktreeCleared({ cleared: 0 }), null);
     // Its clear is off with no stretch left, though a small file stays (bytes not 0).
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
@@ -194,11 +200,12 @@ test('what the snapshots saw change is a part of its own: its line, its share of
 test('clearing what the snapshots saw is confirmed with its truth: the only copy past 14 days, Blame’s answers lost for good, the fresh ones read again', async () => {
     const u = usage({ worktree: { bytes: 11_534_336, sessions: 228, intervals: 554 } });
     const c = clearConfirm('worktree', u);
-    assert.equal(c.message, 'Clear what the snapshots saw change?');
+    assert.equal(c.message, 'Clear the changes seen by snapshots?');
+    assert.doesNotMatch(`${c.message} ${c.detail}`, /stretch|between turns/);
     // A small file stays (which sessions had snapshots): not all of it goes back.
-    assert.match(c.detail, /^Most of its 11 MB goes back to the disk: 554 stretches between turns of 228 sessions\. A small file stays, with which sessions had snapshots\./);
+    assert.match(c.detail, /^Most of its 11 MB goes back to the disk: the changes seen in 228 sessions \(554 intervals\)\. A small file stays, with which sessions had snapshots\./);
     assert.match(c.detail, /The snapshots themselves are kept 14 days\. For sessions older than that this is the only copy/);
-    assert.match(c.detail, /Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line\. That does not come back\./);
+    assert.match(c.detail, /Blame says their snapshots were cleared, and no longer that an agent’s command, another session at work or your own hand made a line\. That does not come back\./);
     assert.match(c.detail, /For sessions of the last 14 days it comes back from their snapshots when the index reads them again/);
     // A send to the site takes a session's working tree's changes from this store: after clearing, without them.
     assert.match(c.detail, /A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here\./);
@@ -208,7 +215,7 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     const clearing = createClearing({ serve: async (method, params) => (sent.push([method, params]), { ok: true, result: { cleared: [{ part: 'worktree', bytes: 11_534_336, files: 1, failed: 0 }], usage: u } }) });
     const done = await clearing.clear('worktree');
     assert.deepEqual(sent, [['storage.clear', { parts: ['worktree'] }]]);
-    assert.match(done.text, /What the snapshots saw change: cleared: 11 MB back \(1 file\)\./);
+    assert.match(done.text, /Changes seen by snapshots: cleared: 11 MB back \(1 file\)\./);
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
     const clearPart = screen.slice(screen.indexOf('async function clearPart('), screen.indexOf('async function rebuild('));
     assert.match(clearPart, /const ask = clearConfirm\(name, st\.usage[^;]*;\s*if \(!\(await call\('confirm', ask\)\)\) return;[\s\S]*clearing\.clear\(name\)/, 'the confirmation first, the clear after a yes');

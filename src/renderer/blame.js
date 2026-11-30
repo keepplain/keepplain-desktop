@@ -81,7 +81,20 @@ const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
  * commits, edits: null, lineEdits: null}. The lines' numbers are the file's (a part asked with from..to starts at from).
  */
 export function fileDoc(r) {
-    return { file: r.file, root: r.root, rev: r.rev ?? 'HEAD', ticket: r.ticket ?? null, lines: r.lines ?? [], commits: r.commits ?? {}, edits: null, lineEdits: null, project: null, keptSince: null, sessions: [] };
+    // tracked false: git does not know the file (new and not added, or, ignored, one its .gitignore leaves out).
+    return { file: r.file, root: r.root, rev: r.rev ?? 'HEAD', ticket: r.ticket ?? null, lines: r.lines ?? [], commits: r.commits ?? {}, edits: null, lineEdits: null, project: null, keptSince: null, sessions: [], tracked: r.tracked !== false, ignored: r.ignored === true };
+}
+
+/**
+ * What the head says of a file git does not know (blame.file tracked false), in place of "blamed at HEAD" and "N lines
+ * not committed": {badge, text}; null for a file git tracks.
+ */
+export function untrackedWords(doc) {
+    if (!doc || doc.tracked !== false) return null;
+
+    return doc.ignored
+        ? { badge: 'Git ignores this file', text: 'Its .gitignore leaves it out, so none of its lines is ever committed: each is put to the agents’ edits since the last commit.' }
+        : { badge: 'Git does not know this file', text: 'It is new and not added to git yet: none of its lines is committed, each is put to the agents’ edits since the last commit.' };
 }
 
 /**
@@ -93,7 +106,62 @@ export function withEdits(doc, e) {
     for (const [sha, c] of Object.entries(doc.commits)) commits[sha] = { ...c, ...(e.commits?.[sha] ?? {}) };
     const byN = new Map((e.lines ?? []).map((l) => [l.n, l]));
 
-    return { ...doc, commits, edits: e.edits ?? {}, lineEdits: doc.lines.map((l) => byN.get(l.n) ?? { n: l.n, edit: null, none: 'not_asked' }), project: e.project ?? null, keptSince: e.kept_since ?? null, sessions: e.sessions ?? [], indexing: e.indexing ?? null };
+    return { ...doc, commits, edits: e.edits ?? {}, lineEdits: doc.lines.map((l) => byN.get(l.n) ?? { n: l.n, edit: null, none: 'not_asked' }), project: e.project ?? null, keptSince: e.kept_since ?? null, sessions: e.sessions ?? [], indexing: e.indexing ?? null, index: e.index ?? null };
+}
+
+/** Whether the answer is of an index that has not read this computer's sessions through (IndexState complete false). */
+const unreadIndex = (doc) => doc?.index?.complete === false;
+
+/** Why the index has not read the sessions through (IndexState.why), as a sentence's start. */
+const INDEX_WHY = {
+    new: 'the index has not read all your sessions yet: its first indexing is not over',
+    cleared: 'the index was cleared on the Storage page and has not read your sessions back',
+    rebuild: 'the index is read again from the start, and that is not over',
+    upgrade: 'the index reads your sessions again after an update of KeepPlain, and that is not over',
+};
+const indexWhy = (doc) => INDEX_WHY[doc?.index?.why] ?? 'the index has not read all your sessions yet';
+
+/**
+ * What Blame says above the code of the index behind its answer: {kind: info | warn, title, text, action: {name,
+ * label} | null}, or null when there is nothing to say. An index that has not read the sessions through (doc.index
+ * complete false: new, cleared, rebuild, upgrade) says so and what to do: read the sessions back after a clear, see
+ * how far a run is, go on with one stopped half way, or Blame again once it is done. Otherwise, an answer given
+ * during an index run says what is missing from it (indexingNote). going: whether a run is going on now; run: the
+ * last run (index.status), which, when it read every session after the answer came (doc.answeredAt), makes it old.
+ */
+export function indexNote(doc, going, run = null) {
+    if (!unreadIndex(doc)) {
+        const ix = indexingNote(doc, going);
+        return ix ? { kind: ix.title.startsWith('Indexing is done') ? 'info' : 'warn', ...ix, action: { name: 'bl-reload', label: 'Blame again' } } : null;
+    }
+    const why = doc.index.why;
+    const unread = (doc.lineEdits ?? []).filter((l) => l.none === 'not_read_yet').length;
+    const lines = unread ? `${unread.toLocaleString('en-US')} ${unread === 1 ? 'line is' : 'lines are'} of sessions it has not read: ${unread === 1 ? 'it says' : 'they say'} so, not who wrote ${unread === 1 ? 'it' : 'them'}.` : 'Lines of sessions it has not read would say so, not who wrote them.';
+    const held = Number(doc.index.sessions ?? 0);
+    // A run of every session started after this answer and read them all: the answer is from before it.
+    const readSince = !going && run?.status === 'done' && run.scope === 'all' && !Number(run.failed) && doc.answeredAt && run.started_at > doc.answeredAt;
+    if (readSince) return { kind: 'info', title: 'Indexing is done.', text: 'This answer is from before it: Blame again for what it read.', action: { name: 'bl-reload', label: 'Blame again' } };
+    if (going) {
+        const title = { new: 'Your sessions are being indexed for the first time.', cleared: 'Your sessions are being read back.', rebuild: 'The index is being read again from the start.', upgrade: 'The index is being updated: it reads your sessions again.' }[why] ?? 'Your sessions are being indexed.';
+        return { kind: 'warn', title, text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
+    }
+    // The answer came during a run that is over now: what it read since is not in this answer.
+    if (doc.indexing) return { kind: 'info', title: 'Indexing is done.', text: `This answer is from while it was going. ${lines} Blame again for what it read.`, action: { name: 'bl-reload', label: 'Blame again' } };
+    if (why === 'cleared') {
+        return {
+            kind: 'warn',
+            title: held ? `The index was cleared: it holds only the ${held.toLocaleString('en-US')} ${held === 1 ? 'session' : 'sessions'} added since.` : 'The index is empty: it was cleared.',
+            text: `${lines} Read your sessions back, and Blame again.`,
+            action: { name: 'ix-run', label: 'Read my sessions back' },
+        };
+    }
+
+    // An update reads the index again by itself (the program starts that run); a first indexing or a rebuild stopped
+    // half way goes on when asked.
+    if (why === 'upgrade') return { kind: 'warn', title: 'The index is being updated: it reads your sessions again after an update of KeepPlain.', text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
+    const title = why === 'rebuild' ? 'The index was being read again from the start, and stopped before the end.' : 'The index has not read all your sessions yet: its first indexing stopped before the end.';
+
+    return { kind: 'warn', title, text: `${lines} Go on with it, and Blame again once it is done.`, action: { name: 'ix-run', label: 'Continue indexing' } };
 }
 
 /** Where a line is in the file's list: its number less the first one's. */
@@ -205,15 +273,25 @@ export function groupsOf(doc, mode = 'sessions') {
 /** The trailers' sessions of a commit, shortened: "efaf2f8e". */
 const trailer = (c) => (c?.agent_sessions?.[0] ? String(c.agent_sessions[0]).slice(0, 8) : null);
 
+/** A line past a change the snapshots saw and kept only in part (cut, its last a stretch they saw): it names nobody. */
+const cutSeen = (doc, o) => Boolean(o.none === 'cut' && o.last?.edit && (doc.edits[o.last.edit]?.basis === 'snapshot' || doc.edits[o.last.edit]?.by === 'person'));
+
+/**
+ * Why no agent edit wrote a line, in a few words, the same in the gutter, the panel and the cards: "likely, not
+ * checked" only of an edit cut short (a change the snapshots kept in part names nobody, so not "likely").
+ */
+const noneWord = (doc, o) => (cutSeen(doc, o) ? 'not checked' : (NONE_WORDS[o.none]?.t ?? ''));
+
 /** Why no agent edit wrote a line, in the gutter's few words and the panel's full ones. */
 const NONE_WORDS = {
     before_index: { t: 'before KeepPlain', meta: 'older than the index' },
-    no_session: { t: 'no session', meta: 'no agent session' },
-    not_in_edits: { t: 'not an agent edit', meta: 'by hand or a command' },
-    cut: { t: 'not checked', meta: 'the edit’s diff is cut' },
+    no_session: { t: 'no session found', meta: '' },
+    not_in_edits: { t: 'no agent wrote it as it is', meta: 'by hand or a command' },
+    cut: { t: 'likely, not checked', meta: 'the edit’s diff is cut' },
     withheld: { t: 'content not kept', meta: 'may hold secrets' },
     session_gone: { t: 'Session no longer here', meta: '' },
     not_indexed_yet: { t: 'session not indexed yet', meta: '' },
+    not_read_yet: { t: 'not read yet', meta: 'the index is still reading' },
     not_asked: { t: 'not looked up', meta: 'beyond the newest 300 commits' },
     uncommitted: { t: 'not committed', meta: 'no agent edit since the last commit' },
 };
@@ -258,8 +336,8 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
             t: ask ? `<span class="q">${esc(ask)}</span>` : `<span class="muted">${esc(e.title || 'Untitled session')}</span>`,
             when: esc(shortAgo(e.at, now)),
             dot: unc && len === 1,
-            meta: `<b>${esc(who)}</b> · turn ${n(turn)} · ${sha}${weak ? ' · <span class="nc">not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}`,
-            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}`,
+            meta: `<b>${esc(who)}</b> · ${esc(requestPlace(e, turn))} · ${sha}${weak ? ' · <span class="nc">likely, not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}`,
+            title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${ask ? `: ${ask.slice(0, 300)}` : ''}${unc ? ' (not committed yet)' : ''}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}`,
         };
     }
     if (o.kind === 'hand') {
@@ -272,10 +350,10 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         // The same words as the panel and the bar's legend say it (handName), short enough for the gutter's line.
         const t = `<span class="wh">${esc(handName(doc, o))}</span>${mine && unc ? ' <span class="muted">· not committed</span>' : ''}`;
         const at = others.length ? `${n(others.length)} other ${others.length === 1 ? 'session' : 'sessions'} at work` : 'others at work';
-        const meta = mine ? 'no session at work' : during ? 'no edit call' : at;
+        const meta = mine ? 'no session at work' : `not sure who: ${at}`;
         return {
             cls: `ag-person person you${unc ? ' unc' : ''}${mine ? '' : ' between'}${during ? ' during' : ''}`,
-            mark: mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>',
+            mark: mine ? youMark() : whoMark(),
             t,
             when: esc(shortAgo(h.at ?? h.between?.to, now)),
             dot: unc && len === 1,
@@ -283,11 +361,19 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
             title: mine
                 ? `Changed by hand${unc ? ', not committed' : ''}: the git snapshots saw it change after the agent stopped, while no session of this computer was at work`
                 : during
-                    ? `Changed while “${h.title || 'Untitled session'}” worked, with no edit call or command of its writing the file, and other sessions at work: its agent, or ${or}`
+                    ? `Changed while “${h.title || 'Untitled session'}” worked, with no edit call of its; ${commandWords(h)}; other sessions were at work: its agent, or ${or}`
                     : `Changed between turns, while other sessions were at work: by hand, or ${or}`,
         };
     }
     const words = NONE_WORDS[o.none] ?? NONE_WORDS.not_asked;
+    // The index has not read the sessions of this line's time (IndexState): not "by hand", not "no session", only that.
+    if (o.none === 'not_read_yet') {
+        return {
+            cls: `ag-gone gone nn-not_read_yet${unc ? ' unc' : ''}`, mark: goneMark(), t: '<span class="muted">Not read yet</span>', when: esc(shortAgo(unc ? null : (c.committed_at ?? c.author_time), now)),
+            meta: `${unc ? sha : `commit ${sha}`} · ${doc.index?.why === 'cleared' ? 'the index was cleared' : 'the index is reading'}`, dot: false,
+            title: `Not read yet: ${noneSentence(doc, o)}`,
+        };
+    }
     if (o.none === 'not_indexed_yet') {
         return {
             cls: 'ag-gone gone nn-not_indexed_yet', mark: goneMark(), t: '<span class="muted">Session not indexed yet</span>', when: esc(shortAgo(c.committed_at ?? c.author_time, now)),
@@ -303,10 +389,10 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
         };
     }
     const author = unc ? 'Not committed' : (c.author ?? '?');
-    const reason = o.none === 'uncommitted' || (unc && o.none === 'not_in_edits') ? 'no agent edit' : words.t;
     // Below it: why, or what of the snapshots is gone (cleared), or the stretch they saw kept in part (cut, no session).
-    const lastSeen = o.none === 'cut' && o.last?.edit && (doc.edits[o.last.edit]?.basis === 'snapshot' || doc.edits[o.last.edit]?.by === 'person');
-    const why = o.snapshots === 'cleared' ? 'snapshots cleared' : lastSeen ? 'the change seen is cut' : words.meta;
+    const lastSeen = cutSeen(doc, o);
+    const reason = o.none === 'uncommitted' || (unc && o.none === 'not_in_edits') ? 'no agent edit' : noneWord(doc, o);
+    const why = o.snapshots === 'cleared' ? 'snapshots cleared' : lastSeen ? 'its change kept only in part' : words.meta;
 
     return {
         cls: `ag-person person${unc ? ' unc' : ''} nn-${o.none}${o.snapshots === true ? ' snaps-yes' : o.snapshots === false ? ' snaps-no' : o.snapshots === 'cleared' ? ' snaps-cleared' : ''}`,
@@ -330,15 +416,16 @@ export function kindOf(doc, i) {
         return NAMES[agent] ? agent : 'other';
     }
     if (o.kind === 'hand') return HAND_KIND[o.none];
+    if (o.none === 'not_read_yet') return 'unread';
 
     return o.commit === UNCOMMITTED ? 'uncommitted' : 'none';
 }
 
 const HAND_KIND = { by_hand: 'hand', between_turns: 'between', during_turns: 'during' };
-const KIND_ORDER = [...Object.keys(NAMES), 'other', 'hand', 'between', 'during', 'none', 'uncommitted'];
-const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session', during: 'An agent or another session' })[k] ?? agentName(k);
+const KIND_ORDER = [...Object.keys(NAMES), 'other', 'hand', 'between', 'during', 'unread', 'none', 'uncommitted'];
+const kindLabel = (k) => ({ none: 'No agent edit', uncommitted: 'Not committed, no agent edit', other: 'Other agents', hand: 'You, by hand', between: 'By hand or another session', during: 'An agent or another session', unread: 'Not read by the index yet' })[k] ?? agentName(k);
 // The person's kinds told apart in the bar by their own pattern (k-hand, k-between, k-during: screens/blame.css).
-const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' || k === 'during' ? `ag-person person${k === 'none' ? '' : ` you k-${k}`}` : k === 'uncommitted' ? 'ag-person person unc' : agentClass(k));
+const kindClass = (k) => (k === 'none' || k === 'hand' || k === 'between' || k === 'during' ? `ag-person person${k === 'none' ? '' : ` you k-${k}`}` : k === 'uncommitted' ? 'ag-person person unc' : k === 'unread' ? 'ag-gone gone k-unread' : agentClass(k));
 
 /** The lines by kind, in the bar's order: [{kind, lines}] (none before the second step). */
 export function summaryOf(doc) {
@@ -371,6 +458,7 @@ export function whoOf(doc, i) {
     if (o.kind === 'pending') return null;
     if (o.kind === 'edit') return `s:${doc.edits[o.edit].session}`;
     if (o.kind === 'hand') return { by_hand: 'you', between_turns: 'between', during_turns: 'during' }[o.none];
+    if (o.none === 'not_read_yet') return 'unread';
     if (o.commit === UNCOMMITTED) return 'unc';
     if (o.none === 'session_gone' || o.none === 'not_indexed_yet') return 'gone';
 
@@ -423,15 +511,20 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
             cls = 'ag-person person';
             meta = `${o.units.size} ${o.units.size === 1 ? 'change' : 'changes'} the snapshots saw while no session was at work${o.unc ? ' · <span class="nc">not committed</span>' : ''}`;
         } else if (o.who === 'between') {
-            m = '<span class="am person" aria-hidden="true">?</span>';
+            m = whoMark();
             t = 'By hand or another session';
             cls = 'ag-person person';
             meta = 'Changed between turns while other sessions were at work';
         } else if (o.who === 'during') {
-            m = '<span class="am person" aria-hidden="true">?</span>';
+            m = whoMark();
             t = 'An agent or another session';
             cls = 'ag-person person';
-            meta = 'Changed while a session worked, with no command of its writing the file, and others at work';
+            meta = 'Changed while a session worked, with no edit call of its, and others at work';
+        } else if (o.who === 'unread') {
+            m = goneMark();
+            t = 'Not read by the index yet';
+            cls = 'ag-gone';
+            meta = `${capitalFirst(indexWhy(doc))}: whose these lines are cannot be told yet`;
         } else if (o.who === 'unc') {
             m = '<span class="am person unc" aria-hidden="true">±</span>';
             t = 'Not committed, no agent edit';
@@ -453,11 +546,11 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
     const agents = ownersOf(doc).some((o) => o.who.startsWith('s:'));
 
     return `<p class="eyebrow">Who wrote ${esc(name)}</p><div class="owners">${rows.join('')}</div>
-        <div class="tip">${agents ? 'Click a line, or the words beside it, to see why it is there: what was asked, what the agent said, and the edit itself.' : 'No agent edit wrote any line of it that this computer’s index holds. Click a line to see its commit and why.'}${keysHtml()}</div>`;
+        <div class="tip">${agents ? 'Click a line, or the words beside it, to see why it is there: what was asked, what the agent said, and the edit itself.' : unreadIndex(doc) ? `No agent edit holds a line of it in what the index has read so far: ${indexWhy(doc)}. Click a line to see its commit.` : 'No agent edit wrote any line of it that this computer’s index holds. Click a line to see its commit and why.'}${keysHtml()}</div>`;
 }
 
 /** The keys of the screen, as small key caps. */
-export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between edits</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
+export const keysHtml = (cls = '') => `<div class="keys${cls ? ` ${cls}` : ''}"><span><span class="kbd">J</span><span class="kbd">K</span> between groups of lines</span><span><span class="kbd">Enter</span> why</span><span><span class="kbd">H</span> earlier versions</span><span><span class="kbd">Esc</span> close</span><span><span class="kbd">Shift</span> + click a range</span><span><span class="kbd">Ctrl P</span> another file</span></div>`;
 
 /** The map of the whole file: each run of lines as its colour, at its place: [{top, height, cls}] in % of the file. */
 export function mapOf(doc, groups, mode = 'sessions') {
@@ -491,6 +584,10 @@ function noneSentence(doc, o) {
         case 'not_in_edits': return (o.commit === UNCOMMITTED
             ? 'changed since the last commit, but no agent edit since then wrote this line as it is'
             : `agents edited the file for commit ${sha}, but none of their edits wrote this line as it is`) + snapshotWords(o);
+        case 'not_read_yet': {
+            const held = Number(doc.index?.sessions ?? 0);
+            return `${indexWhy(doc)}${held ? ` (it holds ${n(held)} ${held === 1 ? 'session' : 'sessions'} so far)` : ''}: ${o.commit === UNCOMMITTED ? 'the sessions since the last commit' : `the sessions of commit ${sha}’s time`} may not be read yet, so which edit wrote this line, or whether one did, cannot be told until it has.`;
+        }
         case 'not_indexed_yet': return `commit ${sha} names agent session ${trailer(c) ?? ''} in its Agent-Session line: it is on this computer, and the index has not read it yet (during the first indexing, or before the next run).`;
         case 'cut': {
             // A commit no session made, its file changed in a stretch the snapshots saw but kept only in part: the time
@@ -612,7 +709,9 @@ const MATCH = {
 
 /** The commit of the lines, as a second line under the answer. */
 function commitHtml(doc, sha) {
-    if (sha === UNCOMMITTED) return '<div class="commit nc"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></svg><div class="grow"><span class="sha">not committed</span> <span class="subj">In your working tree</span><div class="small faint">Git has no commit for these lines yet: commit them, and Blame again.</div></div></div>';
+    // A file git does not know: no commit of it at all (new, not added), or never one (ignored).
+    const untracked = untrackedWords(doc);
+    if (sha === UNCOMMITTED) return `<div class="commit nc"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></svg><div class="grow"><span class="sha">not committed</span> <span class="subj">${untracked ? esc(untracked.badge) : 'In your working tree'}</span><div class="small faint">${untracked ? esc(untracked.text) : 'Git has no commit for these lines yet: commit them, and Blame again.'}</div></div></div>`;
     const c = doc.commits[sha] ?? {};
     const trailers = (c.agent_sessions ?? []).map((s) => String(s).slice(0, 8));
 
@@ -712,7 +811,7 @@ function snapshotWhy(e) {
 function othersHtml(others) {
     if (!others?.length) return '';
 
-    return `<ul class="bl-others">${others.map((o) => `<li><button class="link" type="button" data-action="bl-open-by" data-id="${esc(o.id)}" title="${esc(`${o.title || 'Untitled session'} · ${o.id}`)}">${esc(o.title || 'Untitled session')}</button> <span class="muted">· ${esc(agentName(o.agent))}${o.names === 'path' ? ' · its turns name this file' : o.names === 'folder' ? ' · its turns name this folder' : ''}</span></li>`).join('')}</ul>`;
+    return `<ul class="bl-others">${others.map((o) => `<li><button class="link" type="button" data-action="bl-open-by" data-id="${esc(o.id)}" title="${esc(`${o.title || 'Untitled session'} · ${o.id}`)}">${esc(o.title || 'Untitled session')}</button> <span class="muted">· ${esc(agentName(o.agent))}${o.names === 'path' ? ' · its turns mention this file' : o.names === 'folder' ? ' · its turns mention this folder' : ''}</span></li>`).join('')}</ul>`;
 }
 
 /** What the edit's diff cannot say, said under it. */
@@ -739,7 +838,7 @@ function whyEdit(doc, picked, sel) {
     const turn = e.cursor + 1;
     const who = e.subagent ? `Subagent · ${e.subagent.name || 'unnamed'}` : agentName(e.agent);
     const matches = new Set(picked.map((p) => p.owner.match));
-    const wrote = e.lines > picked.length ? ` · this edit wrote ${n(e.lines)} lines here` : '';
+    const wrote = e.lines > picked.length ? `This edit wrote ${n(e.lines)} lines of this file` : '';
     // The hunks that hold the lines picked (each line names its hunk), first; the picked lines marked where the program
     // places them (hunk.places: the file's line of each added line now, at one place only; a line the edit wrote at
     // several places alike, or past the part of the diff kept, has none).
@@ -753,11 +852,11 @@ function whyEdit(doc, picked, sel) {
     // Where the picked lines are, against the part shown: its numbers are the file's as it was after the edit.
     const markCount = shown.reduce((s, h) => s + marksOf(h).size, 0);
     const unmarked = picked.length - markCount;
-    const where = `The diff’s numbers are the file’s lines after turn ${n(turn)}${e.subagent ? ` (the subagent’s turn ${n(e.subagent.cursor + 1)})` : ''}; the ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.`
-        + (markCount && !unmarked ? ' Marked: where the diff holds them.' : markCount ? ` Marked: ${n(markCount)} of them, where the diff holds them; the other ${n(unmarked)} ${unmarked === 1 ? 'is' : 'are'} not marked (below).` : ' None of them is marked: the diff shown does not say which of its lines they are (below).');
+    const where = `Numbers are as the file was after this edit; your ${picked.length === 1 ? 'line is' : 'lines are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now.`
+        + (markCount && !unmarked ? ` The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} marked.` : markCount ? ` ${n(markCount)} of the lines you picked are marked; the other ${n(unmarked)} ${unmarked === 1 ? 'is' : 'are'} not (below).` : ' None of them is marked: the diff shown does not say which of its lines they are (below).');
     const found = (FOUND[e.found_by] ?? FOUND.path)(doc.commits[sha]?.short ?? '');
 
-    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}${wrote}</p></div>
+    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p>${wrote ? `<p class="small muted bl-wrote">${wrote}</p>` : ''}</div>
         <div class="who-line ${agentClass(e.agent)}">${agentMark(e.agent, 'lg')}<div class="grow"><div class="name">${esc(who)}</div><div class="stitle">“${esc(e.title || 'Untitled session')}” · ${esc(when(e.at))}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
         ${e.basis === 'snapshot' ? snapshotHtml(e) : ''}
         ${askHtml(e)}
@@ -779,16 +878,23 @@ function whyNone(doc, picked, sel) {
     const sha = o.commit;
     const c = doc.commits[sha] ?? {};
     const unc = sha === UNCOMMITTED;
-    const head = o.none === 'session_gone' || o.none === 'not_indexed_yet'
+    const head = o.none === 'not_read_yet'
+        ? `<div class="who-line">${goneMark('lg')}<div class="grow"><div class="name">Not read by the index yet</div><div class="stitle">${unc ? 'Not committed' : `Committed by ${esc(c.author ?? '?')}`}</div></div></div>`
+        : o.none === 'session_gone' || o.none === 'not_indexed_yet'
         ? `<div class="who-line">${goneMark('lg')}<div class="grow"><div class="name">An agent session</div><div class="stitle">${o.none === 'session_gone' ? 'Not on this computer' : 'On this computer, not indexed yet'}</div></div></div>`
         : unc
             ? '<div class="who-line"><span class="am person unc lg" aria-hidden="true">±</span><div class="grow"><div class="name">Not committed</div><div class="stitle">No agent edit wrote it</div></div><span class="badge warn">Not committed yet</span></div>'
-            : `<div class="who-line">${personMark(c.author, 'lg')}<div class="grow"><div class="name">${esc(c.author ?? '?')}</div><div class="stitle">Committed it · ${esc(NONE_WORDS[o.none]?.t ?? '')}</div></div></div>`;
+            : `<div class="who-line">${personMark(c.author, 'lg')}<div class="grow"><div class="name">${esc(c.author ?? '?')}</div><div class="stitle">Committed it · ${esc(noneWord(doc, o))}</div></div></div>`;
     // What an agent wrote at this place, and what the file has now (not_in_edits), or the edit cut short (cut).
     const lasts = picked.filter((p) => p.owner.last?.edit && doc.edits[p.owner.last.edit]);
     const last = lasts[0]?.owner.last ?? null;
     const le = last ? doc.edits[last.edit] : null;
-    const wrote = lasts.filter((p) => typeof p.owner.last.wrote === 'string');
+    // A bare line (a lone bracket, a blank one) is not compared with what an edit wrote at its place: the text tells
+    // nothing of whose it is.
+    const wrote = lasts.filter((p) => typeof p.owner.last.wrote === 'string' && !bareLine(p.line.text));
+    const bare = o.none === 'not_in_edits' && picked.every((p) => bareLine(p.line.text))
+        ? ` ${picked.length === 1 ? 'A line of a lone bracket, or a blank one, says' : 'Lines of lone brackets, or blank ones, say'} too little to tell by the text which edit wrote ${picked.length === 1 ? 'it' : 'them'}.`
+        : '';
     const compare = wrote.length
         ? `<div class="chg"><div class="chg-head"><span class="p">${esc(doc.file)}</span><span class="small faint">the agent wrote → the file has</span></div><pre class="diff">${wrote.slice(0, 12).map((p) => `<span class="d"><i>${p.line.n}</i><em>−</em>${esc(p.owner.last.wrote) || ' '}</span><span class="a here"><i>${p.line.n}</i><em>+</em>${esc(p.line.text) || ' '}</span>`).join('')}</pre>${wrote.length > 12 ? `<div class="chg-foot">And ${n(wrote.length - 12)} more lines.</div>` : ''}</div>`
         : '';
@@ -797,29 +903,51 @@ function whyNone(doc, picked, sel) {
     const open = le ? `<button class="btn open-turn" type="button" data-action="bl-open-session" data-key="${esc(le.key)}">${seen ? 'Open the session at that stretch' : `Open the agent’s edit at turn ${n(le.cursor + 1)}`} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
     const lastWords = le && !seen ? ` The last agent edit here: ${agentName(le.agent)} in “${le.title || 'Untitled session'}”, turn ${n(le.cursor + 1)}.` : '';
     const warn = o.none === 'not_in_edits' || o.none === 'cut';
-    const storage = o.none === 'session_gone' ? '<div class="row"><button class="btn sm" type="button" data-action="go" data-view="storage">How long sessions are kept…</button></div>' : '';
+    const storage = o.none === 'session_gone'
+        ? '<div class="row"><button class="btn sm" type="button" data-action="go" data-view="storage">How long sessions are kept…</button></div>'
+        : o.none === 'not_read_yet' && doc.index?.why === 'cleared' ? '<div class="row"><button class="btn sm" type="button" data-action="ix-run">Read my sessions back</button></div>' : '';
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>${head}
-        <div class="note-box${warn ? ' warn' : ''}"><strong>${esc(capitalFirst(noneTitle(o)))}</strong> ${esc(capitalFirst(noneSentence(doc, o)))}${esc(lastWords)}</div>
+        <div class="note-box${warn ? ' warn' : ''}"><strong>${esc(capitalFirst(noneTitle(o)))}</strong> ${esc(capitalFirst(noneSentence(doc, o)))}${esc(lastWords)}${esc(bare)}</div>
         ${compare}${open}${storage}
         ${commitHtml(doc, sha)}
         <details class="how"><summary>How KeepPlain knows</summary><p>${esc(howNone(doc, o))}</p></details>`;
 }
 
 const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The "?" of a change whose maker is not known for sure (by hand or another session): a word, not a sign. */
+const whoMark = (size = '') => `<span class="am person who${size ? ` ${size}` : ''}" aria-hidden="true">who?</span>`;
+
+/**
+ * Where an edit's request is, as the person knows it: "prompt 10 of 13" (their own prompts), "message 3" (another
+ * session's); the session's turn only where the request has no such number. The turn stays in the title and panel.
+ */
+export function requestPlace(e, turn) {
+    const r = e.request;
+    if (r?.from === 'person' && Number.isInteger(r.prompt)) return `prompt ${n(r.prompt)}${e.prompts ? ` of ${n(e.prompts)}` : ''}`;
+    if (r?.from === 'session' && Number.isInteger(r.message)) return `message ${n(r.message)}`;
+
+    return `turn ${n(turn)}`;
+}
+
+/** A line too bare to tell an edit by its text: blank, or brackets and their punctuation alone ("}", "});"). */
+export const bareLine = (text) => /^[\s{}()[\];,]*$/.test(String(text ?? ''));
 const noneTitle = (o) => ({
     before_index: 'Before KeepPlain.',
-    no_session: 'No agent session.',
+    no_session: 'No session found.',
     not_in_edits: 'No agent edit wrote this as it is.',
     cut: 'Not checked.',
     withheld: 'Content not kept.',
     session_gone: 'The session is not on this computer.',
     not_indexed_yet: 'The session is not indexed yet.',
+    not_read_yet: 'Not read yet.',
     uncommitted: 'No agent edit since the last commit.',
 })[o.none] ?? 'Not looked up.';
 
 function howNone(doc, o) {
     const c = doc.commits[o.commit] ?? {};
+    if (o.none === 'not_read_yet') return `Blame finds the edit behind a line in the sessions this computer’s index has read. ${capitalFirst(indexWhy(doc))}: until it has read them all, a line that no edit read so far holds is put to no one.`;
     if (o.commit === UNCOMMITTED) return 'Git says these lines changed in your working tree. Each agent edit of the file since its last commit, by a session of this working tree, was laid over the file: none holds these lines as they are now.';
     if (o.none === 'before_index') return `The index holds this project’s sessions since ${day(doc.keptSince) || 'it started'}; commit ${c.short} is older.`;
     if (o.none === 'session_gone') return `Commit ${c.short}’s Agent-Session line names a session this computer’s index does not have, and no other session edited the file in its time.`;
@@ -856,11 +984,11 @@ function whyMany(doc, picked, sel, now) {
         }
         if (o.kind === 'hand') {
             const mine = o.none === 'by_hand';
-            return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${mine ? youMark() : '<span class="am person" aria-hidden="true">?</span>'}<div class="grow"><div class="q2">${esc(handName(doc, o))}</div><div class="m">${where} · seen by the git snapshots${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
+            return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${mine ? youMark() : whoMark()}<div class="grow"><div class="q2">${esc(handName(doc, o))}</div><div class="m">${where} · seen by the git snapshots${o.commit === UNCOMMITTED ? ' · <span class="nc">not committed</span>' : ''}</div></div></button>`;
         }
         const c = doc.commits[o.commit] ?? {};
-        const name = o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' ? 'A session not on this computer' : o.none === 'not_indexed_yet' ? 'A session not indexed yet' : (c.author ?? '?');
-        return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${o.none === 'session_gone' ? goneMark() : personMark(c.author)}<div class="grow"><div class="q2">${esc(name)} <span class="muted">· ${esc(NONE_WORDS[o.none]?.t ?? '')}</span></div><div class="m">${where}${o.commit === UNCOMMITTED ? '' : ` · commit ${esc(c.short ?? '')}`}</div></div></button>`;
+        const name = o.none === 'not_read_yet' ? 'Not read by the index yet' : o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' ? 'A session not on this computer' : o.none === 'not_indexed_yet' ? 'A session not indexed yet' : (c.author ?? '?');
+        return `<button type="button" class="edit-card ag-person person${o.commit === UNCOMMITTED ? ' unc' : ''}" data-action="bl-pick" data-from="${u.lines[0]}">${o.none === 'session_gone' || o.none === 'not_read_yet' ? goneMark() : personMark(c.author)}<div class="grow"><div class="q2">${esc(name)} <span class="muted">· ${esc(noneWord(doc, o))}</span></div><div class="m">${where}${o.commit === UNCOMMITTED ? '' : ` · commit ${esc(c.short ?? '')}`}</div></div></button>`;
     });
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)} · ${units.size} ${units.size === 1 ? 'edit' : 'edits'}</p></div>
@@ -897,7 +1025,7 @@ function whyHand(doc, picked, sel) {
     const { note, ask, open, how, span } = handParts(doc, o, picked.length);
 
     return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>
-        <div class="who-line">${mine ? youMark('lg') : '<span class="am person lg" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
+        <div class="who-line">${mine ? youMark('lg') : whoMark('lg')}<div class="grow"><div class="name">${esc(handName(doc, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div>${unc ? '<span class="badge warn">Not committed yet</span>' : ''}</div>
         <div class="note-box warn">${note}</div>
         ${hunks.length ? `<div class="chg"><div class="chg-head"><span class="p" title="${esc(h.path)}">${esc(h.path)}</span>${nums(h.additions, h.deletions)}</div>${hunks.map((x) => hunkHtml(x, hunkMarks(x, numbers))).join('')}<div class="chg-foot">${esc(`What the snapshots saw change then. The ${picked.length === 1 ? 'line' : 'lines'} you picked ${picked.length === 1 ? 'is' : 'are'} ${rangeWords(sel.from, sel.to).toLowerCase()} now${marks ? '; marked where the change holds them.' : '; the change shown does not say which of its lines they are.'}`)}</div></div>` : ''}
         ${ask}
@@ -923,7 +1051,7 @@ function handParts(doc, o, count, attrs = '') {
     const note = mine
         ? `<strong>Changed by hand.</strong> The git snapshots of your working tree saw ${these} change ${esc(span)}: after the agent stopped and before your next prompt, while no session of this computer, in any folder, was at work.`
         : during
-            ? `<strong>Changed while ${title} worked.</strong> The git snapshots saw ${these} change ${esc(span)}, in its turns, and no edit call or command of its writes the file. Other sessions of this computer were at work then: its agent, or ${!others.length ? 'one of them.' : others.length === 1 ? 'this one:' : 'one of these:'}${list}`
+            ? `<strong>Changed while ${title} worked.</strong> The git snapshots saw ${these} change ${esc(span)}, in its turns. No edit call of its wrote ${these}, and ${esc(commandWords(h))}. Other sessions of this computer were at work then: its agent, or ${!others.length ? 'one of them.' : others.length === 1 ? 'this one:' : 'one of these:'}${list}`
             : `<strong>Changed between turns.</strong> The git snapshots saw ${these} change ${esc(span)}, after the agent of ${title} stopped and before the next prompt, while other sessions of this computer were at work: by hand, or by ${!others.length ? 'one of them.' : others.length === 1 ? 'this session:' : 'one of these sessions:'}${list}`;
     // The person's change led to their next prompt; one in the agent's turns has the agent's request before it.
     const ask = h.by === 'agent'
@@ -937,10 +1065,24 @@ function handParts(doc, o, count, attrs = '') {
     const how = mine
         ? 'Between the agent’s stop and the next prompt this line changed, and no session of this computer, in any folder, was at work then. No edit or command of an agent’s wrote it as it is.'
         : during
-            ? 'Between two snapshots of the session’s own turns this line changed. No edit call of its wrote it, and no command of its names the file in a way that writes it; other sessions of this computer were at work in that time, so which of them changed it is not known.'
+            ? `Between two snapshots of the session’s own turns this line changed. No edit call of its wrote it, and ${commandWords(h)}; other sessions of this computer were at work in that time, so which of them changed it is not known.`
             : 'Between the agent’s stop and the next prompt this line changed, while other sessions of this computer were at work. No edit or command of theirs shows writing it, so it was by hand or by one of them.';
 
     return { note, ask, open, how, span };
+}
+
+/**
+ * What the commands of a session's stretch tell of the file, for a change the snapshots saw in its turns (Edit.command:
+ * the shell call there that names the file, writes first; null, none names it): only what the answer says, never that
+ * no command wrote it (a script may write a file it does not name).
+ */
+export function commandWords(h) {
+    const w = h?.command?.writes;
+    if (w === 'writes') return 'a command of its writes the file by its text';
+    if (w === 'unknown') return 'a command of its names the file and may write it (a script or a program): its text does not tell';
+    if (w === 'names') return 'a command of its names the file, but by its text only reads it or mentions it';
+
+    return 'no command of its in that stretch names the file';
 }
 
 /**
@@ -966,13 +1108,13 @@ export const BLOCK_SHOWN = 120;
  * LineEdits and edits, its commit, so that who wrote them is said by the same functions, in the same words, as the
  * "Why" tab says it of the lines now. keptSince: the file's (blame.edits'), for "before KeepPlain".
  */
-export function versionDoc(file, v, keptSince = null) {
+export function versionDoc(file, v, keptSince = null, index = null) {
     const sha = v.commit?.sha ?? UNCOMMITTED;
     const c = v.commit;
     const commits = { [sha]: c ? { short: c.short, subject: c.subject, author: c.author, author_time: c.author_time, committed_at: c.committed_at, agent_sessions: c.agent_sessions ?? [] } : { short: '0000000', author: 'Not Committed Yet' } };
     const doc = fileDoc({ file, lines: (v.lines ?? []).map((l) => ({ n: l.n, commit: sha, text: l.text })), commits });
 
-    return withEdits(doc, { lines: (v.lines ?? []).map(({ text, ...le }) => le), edits: v.edits ?? {}, kept_since: keptSince });
+    return withEdits(doc, { lines: (v.lines ?? []).map(({ text, ...le }) => le), edits: v.edits ?? {}, kept_since: keptSince, index });
 }
 
 /** The versions of an answer (or several pages of it), the steps of one commit together: [{commit, steps: [Version]} | Version]. */
@@ -1065,16 +1207,16 @@ function versionWhoHtml(vd, attrs) {
         if (o.kind === 'edit') return `${many}${editWhoHtml(vd.edits[o.edit], o.match, attrs)}`;
         if (o.kind === 'hand') {
             const { note, ask, open, span } = handParts(vd, o, count, attrs);
-            return `${many}<div class="who-line">${o.none === 'by_hand' ? youMark() : '<span class="am person" aria-hidden="true">?</span>'}<div class="grow"><div class="name">${esc(handName(vd, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div></div>
+            return `${many}<div class="who-line">${o.none === 'by_hand' ? youMark() : whoMark()}<div class="grow"><div class="name">${esc(handName(vd, o))}</div><div class="stitle">${esc(span ? `Seen ${span}` : 'Seen by the git snapshots')}</div></div></div>
                 <div class="note-box warn">${note}</div>${ask}${open}`;
         }
         const c = vd.commits[o.commit] ?? {};
-        const mark = o.none === 'session_gone' || o.none === 'not_indexed_yet' ? goneMark() : o.commit === UNCOMMITTED ? '<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author);
-        const name = o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' || o.none === 'not_indexed_yet' ? 'An agent session' : (c.author ?? '?');
+        const mark = o.none === 'session_gone' || o.none === 'not_indexed_yet' || o.none === 'not_read_yet' ? goneMark() : o.commit === UNCOMMITTED ? '<span class="am person unc" aria-hidden="true">±</span>' : personMark(c.author);
+        const name = o.none === 'not_read_yet' ? 'Not read by the index yet' : o.commit === UNCOMMITTED ? 'Not committed' : o.none === 'session_gone' || o.none === 'not_indexed_yet' ? 'An agent session' : (c.author ?? '?');
         const warn = o.none === 'not_in_edits' || o.none === 'cut';
         const last = o.last?.edit ? vd.edits[o.last.edit] : null;
         const open = last ? `<button class="btn sm open-turn" type="button" data-action="bl-open-session" data-key="${esc(last.key)}"${attrs}>${last.basis === 'snapshot' || last.by === 'person' ? 'Open the session at that stretch' : `Open the agent’s edit at turn ${n(last.cursor + 1)}`} ${arrow}</button>` : '';
-        return `${many}<div class="who-line">${mark}<div class="grow"><div class="name">${esc(name)}</div><div class="stitle">${esc(NONE_WORDS[o.none]?.t ?? '')}</div></div></div>
+        return `${many}<div class="who-line">${mark}<div class="grow"><div class="name">${esc(name)}</div><div class="stitle">${esc(noneWord(vd, o))}</div></div></div>
             <div class="note-box${warn ? ' warn' : ''}"><strong>${esc(capitalFirst(noneTitle(o)))}</strong> ${esc(capitalFirst(noneSentence(vd, o)))}</div>${open}`;
     }).join('');
 }
@@ -1111,8 +1253,8 @@ function versionCommitHtml(vd, v, file) {
 const stepWhen = (step) => (step.n === step.of ? 'the last before' : step.n === 1 ? 'the first, before' : 'before');
 
 /** One version: its change of the block, who wrote it and why; a step says which of its commit's edits it is. */
-function versionItemHtml(v, { file, keptSince, all, focus, lazy }) {
-    const vd = versionDoc(file, v, keptSince);
+function versionItemHtml(v, { file, keptSince, index, all, focus, lazy }) {
+    const vd = versionDoc(file, v, keptSince, index);
     const head = v.kind === 'uncommitted'
         ? '<div class="v-head"><span class="badge warn">Not committed yet</span><span class="small muted">The change in your working tree since the last commit</span></div>'
         : v.kind === 'step'
@@ -1121,14 +1263,14 @@ function versionItemHtml(v, { file, keptSince, all, focus, lazy }) {
     // The change not committed yet says so in its head; a step's commit is its group's line.
     const commit = v.kind === 'step' || v.kind === 'uncommitted' ? '' : versionCommitHtml(vd, v, file);
     // lazy: the body (its change, who wrote it) put in the page as it comes near the view (screens/blame.js).
-    const body = lazy ? `<div class="v-body" data-v="${esc(v.key)}"></div>` : `<div class="v-body">${versionBodyHtml(file, v, { keptSince, all })}</div>`;
+    const body = lazy ? `<div class="v-body" data-v="${esc(v.key)}"></div>` : `<div class="v-body">${versionBodyHtml(file, v, { keptSince, index, all })}</div>`;
 
     return `<li class="v ${v.kind}${focus === v.key ? ' focus' : ''}" data-v="${esc(v.key)}" tabindex="-1">${head}${commit}${body}</li>`;
 }
 
 /** A version's body: its change of the block, what it did, who wrote its lines and why, the way to the session's turn. */
-export function versionBodyHtml(file, v, { keptSince = null, all = new Set() } = {}) {
-    const vd = versionDoc(file, v, keptSince);
+export function versionBodyHtml(file, v, { keptSince = null, index = null, all = new Set() } = {}) {
+    const vd = versionDoc(file, v, keptSince, index);
     const attrs = ` data-v="${esc(v.key)}"`;
     // A change with no added line only removed lines; a commit's edit whose lines a later one wrote over has none left.
     const added = v.diff?.hunks.some((h) => h.lines.some((l) => l[0] === '+'));
@@ -1155,11 +1297,14 @@ export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(
     if (hist.error) return `${range}<div class="note-box warn">${esc(hist.error)}</div>`;
     if (!hist.versions.length && hist.loading) return `${range}<p class="muted"><span class="spinner"></span> Reading the lines’ past from git, and the sessions behind each change…</p>`;
     const notes = [];
-    if (hist.indexing) notes.push('<div class="note-box">Your sessions are being indexed: a version may not name its session yet. Look again once it is done.</div>');
+    const index = hist.index ?? null;
+    // The index has not read the sessions through (IndexState): a version's lines say so, not who wrote them.
+    if (index?.complete === false) notes.push(`<div class="note-box warn">${esc(capitalFirst(INDEX_WHY[index.why] ?? 'the index has not read all your sessions yet'))}: a version may not name its session yet, and its lines say so rather than who wrote them. Look again once it is done.</div>`);
+    else if (hist.indexing) notes.push('<div class="note-box">Your sessions are being indexed: a version may not name its session yet. Look again once it is done.</div>');
     if (hist.head === null) notes.push('<div class="note-box">These lines are all new, not committed yet: git has nothing older for them.</div>');
     const items = versionGroups(hist.versions).map((g) => {
-        if (!g.steps) return versionItemHtml(g, { file, keptSince, all, focus, lazy });
-        const vd = versionDoc(file, { ...g.steps[0], lines: [], edits: {} }, keptSince);
+        if (!g.steps) return versionItemHtml(g, { file, keptSince, index, all, focus, lazy });
+        const vd = versionDoc(file, { ...g.steps[0], lines: [], edits: {} }, keptSince, index);
         // git's own change of the commit here: put in the page only when asked (not by default).
         const id = `cd:${g.commit?.sha}`;
         const open = all.has(id);
@@ -1167,7 +1312,7 @@ export function versionsHtml(file, hist, sel, { keptSince = null, all = new Set(
             ? `<div class="v-commit-diff"><button class="link small" type="button" data-action="bl-commit-diff" data-id="${esc(id)}" aria-expanded="${open}">${open ? 'Hide the commit’s own change here' : 'The commit’s own change here'}</button>${open ? versionDiffHtml(g.steps[0], { all, path: g.commit.path, diff: g.commit.diff, part: 'c' }) : ''}</div>`
             : '';
         return `<li class="v-commit"><div class="v-head"><span class="small muted">${n(g.steps.length)} ${g.steps.length === 1 ? 'change' : 'changes'} of this place before one commit, in the order of the session’s turns</span></div>${versionCommitHtml(vd, g.steps[0], file)}${whole}
-            <ol class="v-steps">${g.steps.map((v) => versionItemHtml(v, { file, keptSince, all, focus, lazy })).join('')}</ol></li>`;
+            <ol class="v-steps">${g.steps.map((v) => versionItemHtml(v, { file, keptSince, index, all, focus, lazy })).join('')}</ol></li>`;
     });
     const end = hist.next
         ? `<div class="v-more"><button class="btn sm" type="button" data-action="bl-hist-more" ${hist.loading ? 'disabled' : ''}>${hist.loading ? '<span class="spinner"></span> Reading older versions…' : 'Older versions'}</button></div>`
@@ -1296,15 +1441,6 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
     };
     const ofRoot = recent.filter((r) => r.file && same(r.file).startsWith(`${same(root ?? '\0')}/`)).map((r) => r.path);
     const found = fit([...files, ...ofRoot], root);
-    // Files agents changed lately that no project's folder here has (not found where their project is): found by their
-    // name all the same, and said so on their row, rather than "no file matches".
-    const missing = recent
-        .filter((r) => !r.file)
-        .map((r) => ({ r, m: fuzzy(query, r.path) }))
-        .filter((x) => x.m)
-        .sort((a, b) => b.m.score - a.m.score)
-        .slice(0, 5)
-        .map(({ r, m }) => ({ path: r.path, file: null, idx: m.idx, recent: r, project: r.project?.name ?? null }));
     // What fits in the other projects of this computer: a group each, the best first, a few files of each.
     const elsewhere = others
         .map((o) => ({ o, found: fit(o.files ?? [], o.root) }))
@@ -1312,11 +1448,23 @@ export function pickSections({ query = '', recent = [], opened = [], files = [],
         .sort((a, b) => b.found[0].score - a.found[0].score)
         .slice(0, 6)
         .map(({ o, found: f }) => ({ title: o.name ?? o.root, hint: `${n(f.length)} ${f.length === 1 ? 'file' : 'files'} · another project`, items: f.slice(0, 5), other: true }));
+    // Files agents changed lately outside this project's folder and not among the other projects' files found (a
+    // worktree's, edited where its repository's main folder is not), found by their name where they were edited; and
+    // those no longer on this computer at all (file null), found all the same and said so on their row, rather than
+    // "no file matches".
+    const listed = new Set([...found, ...elsewhere.flatMap((g) => g.items)].map((x) => same(x.file)));
+    const missing = recent
+        .filter((r) => !r.file || (!inRoot(r.file) && !listed.has(same(r.file))))
+        .map((r) => ({ r, m: fuzzy(query, r.path) }))
+        .filter((x) => x.m)
+        .sort((a, b) => b.m.score - a.m.score || Boolean(b.r.file) - Boolean(a.r.file))
+        .slice(0, 5)
+        .map(({ r, m }) => ({ path: r.path, file: r.file ?? null, idx: m.idx, recent: r, project: r.project?.name ?? null }));
 
     return [
         ...(found.length || (!elsewhere.length && !missing.length) ? [{ title: `${n(found.length)} ${found.length === 1 ? 'file' : 'files'}`, hint: 'files agents changed lately come first', items: found.slice(0, limit) }] : []),
         ...elsewhere,
-        ...(missing.length ? [{ title: 'Changed by agents lately', hint: 'not found in its project’s folder here', items: missing, other: true }] : []),
+        ...(missing.length ? [{ title: 'Changed by agents lately', hint: missing.some((x) => x.file) ? 'in other folders' : 'no longer on this computer', items: missing, other: true }] : []),
     ];
 }
 
@@ -1352,10 +1500,10 @@ export function pickItemHtml(x, i, active, now = Date.now()) {
     const mark = (text, offset) => [...text].map((ch, k) => (marked.has(k + offset) ? `<mark>${esc(ch)}</mark>` : esc(ch))).join('');
     const r = x.recent;
     const agents = r ? [...new Set((r.sessions ?? []).map((s) => s.agent))].slice(0, 4) : [];
-    // A file that cannot be opened (not found where its project is on this computer): said in place of who changed it,
-    // and the row drawn as one that does nothing.
-    const away = x.file ? '' : `<span class="by"><span class="away-why">Not found in ${x.project ? `${esc(x.project)}’s` : 'its project’s'} folder here</span></span>`;
-    const by = r && x.file ? `<span class="by"><span class="marks">${nums(r.additions ?? 0, r.deletions ?? 0)}${agents.map((a) => agentMark(a)).join('')}</span><span>${esc(r.sessions?.[0]?.agent_name ?? agentName(r.sessions?.[0]?.agent))} · ${esc(shortAgo(r.at, now))} ago${r.by_command ? ` · ${n(r.by_command)} by a command` : ''}${r.uncommitted ? ' · <span class="nc">not committed</span>' : ''}</span></span>` : '';
+    // A file that cannot be opened (no longer in any folder where it was edited, nor in its project's: deleted or moved
+    // since): said in place of who changed it, and the row drawn as one that does nothing.
+    const away = x.file ? '' : `<span class="by"><span class="away-why">No longer on this computer${x.project ? ` · ${esc(x.project)}` : ''}</span></span>`;
+    const by = r && x.file ? `<span class="by"><span class="marks">${nums(r.additions ?? 0, r.deletions ?? 0)}${agents.map((a) => agentMark(a)).join('')}</span><span>${esc(r.sessions?.[0]?.agent_name ?? agentName(r.sessions?.[0]?.agent))} · ${esc(shortAgo(r.at, now))} ago${r.by_command ? ` · ${n(r.by_command)} ${Number(r.by_command) === 1 ? 'change' : 'changes'} by its commands` : ''}${r.uncommitted ? ' · <span class="nc">not committed</span>' : ''}</span></span>` : '';
     // Another project's file: its project named before its folder (projects of one name told apart by their folder).
     const proj = x.project && x.file ? `<span class="proj-tag">${esc(x.project)}</span> ` : '';
     const title = x.file ?? x.path;

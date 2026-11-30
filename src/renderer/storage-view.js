@@ -8,8 +8,12 @@ import { plural } from './lib/html.js';
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 const sessions = (value) => `${n(value)} session${Number(value) === 1 ? '' : 's'}`;
 const files = (value) => `${n(value)} file${Number(value) === 1 ? '' : 's'}`;
-/** The worktree part's intervals: a stretch between two snapshots of a session. */
-const stretches = (value) => `${n(value)} stretch${Number(value) === 1 ? '' : 'es'} between turns`;
+/**
+ * The worktree part as counted: the changes seen in N sessions, in M intervals (an interval: between two snapshots of a
+ * session, in the agent's turns or between them).
+ */
+const capitalFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const seenIn = (part) => `changes seen in ${sessions(part.sessions)} (${n(part.intervals)} ${Number(part.intervals) === 1 ? 'interval' : 'intervals'})`;
 
 /* ---------- sizes ---------- */
 
@@ -68,8 +72,8 @@ export const PARTS = [
     },
     {
         part: 'worktree',
-        title: 'What the snapshots saw change',
-        what: 'Which files changed between your sessions’ turns, as the snapshots of the working tree saw it: what Blame tells of lines no edit call wrote (an agent’s command, a change between turns, by hand).',
+        title: 'Changes seen by snapshots',
+        what: 'Which files changed between two snapshots of the working tree, in your agents’ turns and between them: what Blame tells of lines no edit call wrote (an agent’s command, another session at work, by hand).',
         from: 'Kept after the snapshots go. Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session.',
         clear: true,
     },
@@ -109,7 +113,7 @@ export function partCount(name, part) {
     if (name === 'worktree') {
         // cleared: the sessions whose part the person cleared (kept as having had snapshots).
         const cleared = Number(part.cleared ?? 0);
-        if (Number(part.intervals)) return `${stretches(part.intervals)} of ${sessions(part.sessions)}${cleared ? `, cleared for ${sessions(cleared)}` : ''}`;
+        if (Number(part.intervals)) return `${capitalFirst(seenIn(part))}${cleared ? `, cleared for ${sessions(cleared)}` : ''}`;
         return cleared ? `Cleared for ${sessions(cleared)}` : 'Empty';
     }
     if (!Number(part.files)) return 'Empty';
@@ -125,7 +129,7 @@ export function worktreeCleared(part) {
     const cleared = Number(part?.cleared ?? 0);
     if (!cleared) return null;
 
-    return `What the snapshots saw was cleared for ${sessions(cleared)}. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.`;
+    return `The changes seen by snapshots were cleared for ${sessions(cleared)}. For those of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.`;
 }
 
 /** The sessions of the index its agents still keep (those a clear or a rebuild reads back). */
@@ -177,7 +181,7 @@ export function clearConfirm(name, usage, { run = null } = {}) {
             detail: [
                 back,
                 lost,
-                `Nothing is read back by itself: afterwards, “Read my sessions back” reads the ${sessions(keep)} your agents still keep. ${readTimeText(readTime(run, keep))} Until then Sessions, Search and Tasks show only the sessions your agents add as they end.`,
+                `Nothing is read back by itself: afterwards, “Read my sessions back” reads the ${sessions(keep)} your agents still keep. ${readTimeText(readTime(run, keep))} Until then Sessions, Search and Tasks show only the sessions your agents add as they end, and Blame cannot tell which session wrote a line: it says the index has not read it yet.`,
                 `${UNTOUCHED} Your answers on tasks and the agents’ links to tasks stay.`,
             ].join('\n\n'),
             yes: 'Clear the index',
@@ -196,10 +200,10 @@ export function clearConfirm(name, usage, { run = null } = {}) {
     }
     if (name === 'worktree') {
         return {
-            message: 'Clear what the snapshots saw change?',
+            message: 'Clear the changes seen by snapshots?',
             detail: [
-                `Most of its ${size(part.bytes)} goes back to the disk: ${stretches(part.intervals)} of ${sessions(part.sessions)}. A small file stays, with which sessions had snapshots.`,
-                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line. That does not come back.',
+                `Most of its ${size(part.bytes)} goes back to the disk: the ${seenIn(part)}. A small file stays, with which sessions had snapshots.`,
+                'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame says their snapshots were cleared, and no longer that an agent’s command, another session at work or your own hand made a line. That does not come back.',
                 'For sessions of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.',
                 'A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here.',
                 `${UNTOUCHED} The index stays, without what it learned from the snapshots.`,

@@ -7,7 +7,7 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexingNote, partsOf, placeLabels,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, mapOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
@@ -135,6 +135,8 @@ async function askEdits(seq, t0 = performance.now()) {
         return render();
     }
     const with_ = withEdits(doc, r.result);
+    // When it came: an index run that read every session after it makes it old (indexNote).
+    with_.answeredAt = new Date().toISOString();
     b.doc = with_;
     if (b.times) {
         b.times.edits = Math.round(performance.now() - t0);
@@ -194,6 +196,7 @@ async function loadHistory({ more = false } = {}) {
     h.next = r.result.next;
     h.head = r.result.head;
     h.indexing = r.result.indexing;
+    h.index = r.result.index ?? null;
     paintWhy();
     if (h.firstMs === null) {
         h.firstMs = Math.round(performance.now() - h.t0);
@@ -257,7 +260,7 @@ function watchBodies(why) {
     const b = state.blame;
     const list = why.querySelector('.why-body');
     const fill = (el, v) => {
-        el.innerHTML = versionBodyHtml(b.file, v, { keptSince: b.doc.keptSince, all: b.histAll });
+        el.innerHTML = versionBodyHtml(b.file, v, { keptSince: b.doc.keptSince, index: b.hist?.index ?? null, all: b.histAll });
         el.dataset.filled = '1';
         el.style.minHeight = '';
     };
@@ -950,6 +953,7 @@ const ERRORS = {
     not_git: ['This file is not in a git repository', 'Blame needs git’s history of the file, and its folder is not inside a repository. Nothing was read or sent.'],
     not_in_repository: ['Git does not track this file', 'It is inside a repository, but git has no history of it: it is new and not committed yet, or the repository ignores it.'],
     not_whole: ['That is not a whole path', 'Blame takes a file by its whole path on this computer.'],
+    binary: ['This is a binary file', 'Blame shows text files: git has no lines of this one to put to an agent’s edit.'],
 };
 
 function headHtml() {
@@ -961,8 +965,10 @@ function headHtml() {
     const project = d ? String(d.root).replace(/\\/g, '/').split('/').filter(Boolean).at(-1) : null;
     const unc = d ? d.lines.filter((l) => l.commit === UNCOMMITTED).length : 0;
     const back = b.back ? `<button class="back" type="button" data-action="bl-back">${icon('back', 'sm')}${b.back === 'session' ? 'Session' : 'Search'}</button>` : '';
+    // A file git does not know (new, or one it ignores): said so in place of "blamed at HEAD" and its lines' count.
+    const untracked = untrackedWords(d);
     const sub = d
-        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span><span>blamed at <span class="mono">${esc(d.rev)}</span></span>${unc ? `<span class="badge warn">${plural(unc, 'line')} not committed</span>` : ''}`
+        ? `<span>${plural(d.lines.length, 'line').replace(/^\d+/, (x) => Number(x).toLocaleString('en-US'))}${b.part ? ` (${b.part.from.toLocaleString('en-US')}–${Math.min(b.part.to, b.part.from + d.lines.length - 1).toLocaleString('en-US')} of ${b.lines?.toLocaleString('en-US') ?? 'more'})` : ''}</span><span class="faint">·</span>${untracked ? `<span class="badge warn bl-untracked" title="${esc(untracked.text)}">${esc(untracked.badge)}</span>` : `<span title="git blame at ${esc(d.rev)}">as of the last commit${unc ? ', with your changes' : ''}</span>${unc ? `<span class="badge warn">${plural(unc, 'line')} not committed</span>` : ''}`}`
         : b.phase === 'loading' ? '<span class="spinner"></span><span>Reading the file’s history…</span>' : '';
     const actions = b.file
         ? `<button class="btn ghost icon" type="button" title="Blame again" aria-label="Blame again" data-action="bl-reload" ${b.phase === 'loading' ? 'disabled' : ''}>${icon('refresh', 'sm')}</button>
@@ -1006,11 +1012,13 @@ function notesHtml() {
         const gone = d.lineEdits.filter((l) => l.none === 'session_gone').length;
         const unread = d.lineEdits.filter((l) => l.none === 'not_indexed_yet').length;
         const before = d.lineEdits.filter((l) => l.none === 'before_index').length;
-        // An index run going on (the program's indexing): the sessions it has not read are missing from this answer.
-        const ix = indexingNote(d, indexState(state.local?.status) === 'going');
-        if (ix) out += `<div class="alert ${ix.title.startsWith('Indexing is done') ? 'info' : 'warn'}">${icon('alert', 'sm')}<div class="grow"><strong>${ix.title}</strong> <span class="muted">${esc(ix.text)}</span></div><button class="btn sm" data-action="bl-reload">Blame again</button></div>`;
+        // The index has not read the sessions through (new, cleared, rebuilt, updated), or a run went on during this
+        // answer: what is missing from it, and what to do.
+        const ix = indexNote(d, indexState(state.local?.status) === 'going', state.local?.status?.run ?? null);
+        if (ix) out += `<div class="alert ${ix.kind} bl-index-note">${icon('alert', 'sm')}<div class="grow"><strong>${esc(ix.title)}</strong> <span class="muted">${esc(ix.text)}</span></div>${ix.action ? `<button class="btn sm${ix.action.name === 'ix-run' ? ' primary' : ''}" data-action="${ix.action.name}" ${ix.action.name === 'ix-run' && state.local?.busy ? 'disabled' : ''}>${esc(ix.action.label)}</button>` : ''}</div>`;
         else if (unread) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(unread, 'line')}: ${unread === 1 ? 'its commit names a session' : 'their commits name sessions'} on this computer the index has not read yet.</strong> <span class="muted">The next index run reads ${unread === 1 ? 'it' : 'them'}.</span></div><button class="btn sm" data-action="ix-run">Index now</button></div>`;
-        if (!edits && d.lines.length) {
+        // Not while the index has not read the sessions through: that note says what is missing instead.
+        if (!edits && d.lines.length && d.index?.complete !== false) {
             out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>No agent edit wrote any line of this file</strong> <span class="muted">that this computer’s index holds.${before ? ` ${plural(before, 'line')} ${before === 1 ? 'is' : 'are'} older than the index (it holds this project’s sessions since ${new Date(d.keptSince).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}).` : ''} The gutter shows who committed each line.</span></div></div>`;
         }
         if (gone) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not on this computer.</strong> <span class="muted">They ran elsewhere, or are past the time sessions are kept here. Sessions sent to keepplain.com are still there.</span></div><button class="btn sm" data-action="go" data-view="storage">Keeping time in Storage</button></div>`;
