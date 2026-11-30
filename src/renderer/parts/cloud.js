@@ -4,7 +4,7 @@
 // account), so the question is put once. Words and the comparison: ../setup.js. Its state is state.cloud.
 import { alertHtml, esc, icon } from '../lib/html.js';
 import { call, connectedAgents, friendly, loadStatus, render, state, toast } from '../core.js';
-import { cloudChoice, comparisonHtml, sendingNow } from '../setup.js';
+import { cloudChoice, cloudNow, comparisonHtml, sendingNow } from '../setup.js';
 import { registerActions } from '../shell.js';
 
 state.cloud = {
@@ -73,7 +73,7 @@ export function cloudOptionsHtml() {
 
     return `<div class="choice-cards">
         ${option('off', 'lock', 'Keep them on this computer', 'None of them is sent. You can still send one session you pick, from Sessions.', ' <span class="badge accent">Default</span>')}
-        ${option('on', 'cloud', 'Also send them to keepplain.com', 'Each session goes as you work, to your private drafts or your team’s space. Secrets are hidden first; nothing is published.')}
+        ${option('on', 'cloud', 'Also send them to keepplain.com', 'Each session goes as you work, to your private drafts or your team’s space. Secrets are hidden first; nothing is published.', cloudNow('on', agents) ? ' <span class="badge">What you have now</span>' : '')}
         ${cl.choice === 'keep' || cloudChoice(agents) === 'keep' ? option('keep', null, 'Keep what you chose before', `Right now ${esc(sendingNow(agents))}. Settings shows it per agent.`) : ''}
     </div>`;
 }

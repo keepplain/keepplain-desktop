@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { cloudAnswer } from '../src/main/prefs.mjs';
-import { COMPARISON, LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, isNewer, launchAction, newerIndexWords, statusKey, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
+import { COMPARISON, GOING_REFRESH_MS, LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, cloudChoice, cloudNow, followRun, cloudQuestionNeeded, comparisonHtml, agentOutcomes, countParts, firstScreen, idleIndexLine, indexState, indexStateWords, isNewer, launchAction, newerIndexWords, statusKey, rebuildProgress, rebuilding, runEndText, runProgress, runShort } from '../src/renderer/setup.js';
 
 const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false, started_at: '2026-11-27T10:00:00.000Z', finished_at: null, total: 1994, done: 1994, indexed: 1994, failed: 0, error: null, ...over });
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
@@ -246,6 +246,33 @@ test('step 10: one place says the index not read through, by its cause, the same
     assert.match(part, /\} else if \(s !== 'off' && st\.index\?\.complete === false\) \{\s*\/\/[^\n]*\n\s*const w = indexStateWords\(st\.index/);
     assert.match(readFileSync(new URL('../src/renderer/screens/storage.js', import.meta.url), 'utf8'), /const w = ix\?\.newer \? indexStateWords\(null, \{ newer: ix\.newer \}\) : ix\?\.enabled && !going\(\) \? indexStateWords\(ix\.index/);
     assert.match(readFileSync(new URL('../src/renderer/blame.js', import.meta.url), 'utf8'), /const w = indexStateWords\(doc\.index, \{ error: run\?\.error \?\? null \}\);/);
+});
+
+test('Sessions fills in as a run reads: read again on its progress at most every GOING_REFRESH_MS, one read at a time, the person’s place kept; no "refresh" asked of them', () => {
+    const t = 1_000_000;
+    assert.equal(followRun({ list: [], loading: false, going: false, at: t - GOING_REFRESH_MS }, t), true);
+    assert.equal(followRun({ list: [], loading: false, going: false, at: t - GOING_REFRESH_MS + 1 }, t), false, 'not more often');
+    assert.equal(followRun({ list: [], loading: false, going: true, at: 0 }, t), false, 'not over a read on its way');
+    assert.equal(followRun({ list: null, loading: false, going: false, at: 0 }, t), false, 'no list yet: its first read is its own');
+    assert.equal(followRun({ list: [], loading: true, going: false, at: 0 }, t), false);
+    assert.ok(GOING_REFRESH_MS <= 15_000);
+    const screen = readFileSync(new URL('../src/renderer/screens/sessions.js', import.meta.url), 'utf8');
+    assert.match(screen, /method === 'index\.progress' && state\.view === 'sessions' && followRun\(\{ list: ix\.list, loading: ix\.loading, going: quietGoing, at: quietAt \}\)\) \{[\s\S]{0,300}holdPlace\(\);\s*loadIndexed\(\{ quiet: true \}\)\.finally\(\(\) => \(quietGoing = false\)\);/);
+    assert.doesNotMatch(screen, /refresh to see/);
+});
+
+test('the cloud card says that the answer picked is what the person has now — their own setting, the default still on "keep them here"', () => {
+    const on = [{ id: 'claude-code', auto: 'on' }];
+    const off = [{ id: 'claude-code', auto: 'off' }];
+    assert.equal(cloudChoice(on), 'on');
+    assert.equal(cloudNow('on', on), true);
+    // A new person (auto off): nothing said; never of no, never of yes when it is not theirs.
+    assert.equal(cloudNow('off', off), false);
+    assert.equal(cloudNow('on', off), false);
+    assert.equal(cloudNow('on', [{ id: 'a', auto: 'on' }, { id: 'b', auto: 'team' }]), false, 'a mix is "keep what you chose", said by its own card');
+    const card = readFileSync(new URL('../src/renderer/parts/cloud.js', import.meta.url), 'utf8');
+    assert.match(card, /option\('off', 'lock', 'Keep them on this computer', [^\n]*<span class="badge accent">Default<\/span>'\)/);
+    assert.match(card, /option\('on', 'cloud', 'Also send them to keepplain\.com', [^\n]*cloudNow\('on', agents\) \? ' <span class="badge">What you have now<\/span>' : ''\)/);
 });
 
 test('step 12: an index written by a newer version of KeepPlain — one state, the same words everywhere, the update the only way; no reading, clearing or bringing back, no empty lists', () => {

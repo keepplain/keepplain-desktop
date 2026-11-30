@@ -45,6 +45,16 @@ const fullRun = (st) => (st?.run && st.run.scope !== 'sessions' ? st.run : null)
 /** A run going on whose progress has not come for this long is asked after (index.status). */
 export const PROGRESS_QUIET_MS = 10_000;
 
+/** How often Sessions reads its list again while an index run goes and it is shown (as Statistics and Storage do). */
+export const GOING_REFRESH_MS = 10_000;
+/**
+ * Whether the list is read again on an index run's progress: one is shown, none is being read, and the last such read
+ * was GOING_REFRESH_MS ago or more.
+ */
+export function followRun({ list, loading, going, at }, now = Date.now()) {
+    return list !== null && !loading && !going && now - at >= GOING_REFRESH_MS;
+}
+
 /** How often index.status is asked while the window is in view, whoever runs the index (an agent's hook, the terminal). */
 export const LOCAL_CHECK_MS = 30_000;
 
@@ -154,6 +164,13 @@ export function cloudChoice(agents = []) {
 
     return modes.length === 1 && SENDS[modes[0]] ? SENDS[modes[0]] : 'keep';
 }
+
+/**
+ * Whether an answer of the cloud question is what the person has now, said on it ("What you have now"): the yes picked
+ * because every connected agent already sends every session — their own earlier setting, not the app's push. Not said
+ * of no (the default, and what a new person has: nothing changes for them).
+ */
+export const cloudNow = (value, agents = []) => value === 'on' && cloudChoice(agents) === 'on';
 
 /** What auto mode does now, in words, for the "keep" answer. */
 export function sendingNow(agents = []) {

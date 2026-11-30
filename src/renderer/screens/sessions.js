@@ -15,7 +15,7 @@ import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { sentHtml } from '../sent-view.js';
 import { distinctNames } from '../projects.js';
 import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, startedWords, treeAt, visibleRows } from '../session-tree.js';
-import { indexState } from '../setup.js';
+import { followRun, indexState } from '../setup.js';
 import { registerScreen } from '../shell.js';
 import { openConfirm } from './confirm.js';
 import { openSession } from './session.js';
@@ -42,6 +42,9 @@ state.indexed = {
 };
 const ix = state.indexed;
 let reading = 0;
+/** When the list was last read again quietly, and whether such a read is on its way (one at a time: a long list's pages). */
+let quietAt = 0;
+let quietGoing = false;
 
 async function loadIndexed({ quiet = false } = {}) {
     const run = ++reading;
@@ -312,7 +315,7 @@ function viewSessions() {
 
     return `<div class="page">
         <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer. Open one to read it; Send… shows what would go, and who could see it, before anything leaves.</p></div></header>
-        ${indexNote('The list fills in as indexing reads your sessions: refresh to see the newest.')}
+        ${indexNote('The list fills in as indexing reads your sessions.')}
         ${ix.problem ? '' : `<div class="toolbar">
             <div class="search">${icon('search', 'sm')}<input id="search" class="text" type="search" placeholder="Search by name or project" value="${esc(ix.query)}" data-action="search" autocomplete="off" aria-label="Search sessions by name"></div>
             ${projects.length > 1 ? `<label class="ix-project"><span class="sr">Project</span><select class="select" data-action="ix-project" aria-label="Project">${['<option value="">All projects</option>', ...projects.map((p) => `<option value="${esc(p.key)}" ${p.key === ix.project ? 'selected' : ''}>${esc(labels.get(p.key))} (${p.sessions})</option>`)].join('')}</select></label>` : ''}
@@ -443,6 +446,13 @@ window.ct.onServe?.(({ method, params } = {}) => {
             holdPlace();
             loadIndexed({ quiet: true });
         } else ix.stale = true;
+    } else if (method === 'index.progress' && state.view === 'sessions' && followRun({ list: ix.list, loading: ix.loading, going: quietGoing, at: quietAt })) {
+        // A run going: the list fills in as it reads, the row the person reads held in place; what they typed, the
+        // agent and the project chosen stay (loadIndexed keeps them).
+        quietAt = Date.now();
+        quietGoing = true;
+        holdPlace();
+        loadIndexed({ quiet: true }).finally(() => (quietGoing = false));
     }
 });
 
