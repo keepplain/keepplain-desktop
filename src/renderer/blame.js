@@ -519,10 +519,11 @@ export function hunkMarks(h, numbers) {
 }
 
 /** One hunk of an edit, before → after: numbers where the edit gave them (as they were then), the lines marked (here). */
-export function hunkHtml(h, marks = new Set()) {
+export function hunkHtml(h, marks = new Set(), { from = 0, to = Infinity } = {}) {
     if (!h.lines) return `<pre class="diff"><span class="h">${esc(h.header ?? '@@ @@')}</span><span class="x"><i></i><em></em><span class="faint">None of its lines is in the file now.</span></span></pre>`;
-    let o = h.old_start;
-    let nw = h.new_start;
+    // Numbers where the hunk has them (null: none drawn); from..to: the part of its lines drawn, numbered as in the whole.
+    let o = Number.isInteger(h.old_start) ? h.old_start : null;
+    let nw = Number.isInteger(h.new_start) ? h.new_start : null;
     const out = [`<span class="h">${esc(h.header ?? '@@ @@')}</span>`];
     h.lines.forEach((raw, i) => {
         const k = raw[0];
@@ -533,6 +534,7 @@ export function hunkHtml(h, marks = new Set()) {
             num = nw === null ? '' : nw++;
             if (k === ' ' && o !== null) o++;
         }
+        if (i < from || i > to) return;
         const cls = k === '+' ? 'a' : k === '-' ? 'd' : 'x';
         out.push(`<span class="${cls}${marks.has(i) ? ' here' : ''}"><i>${num}</i><em>${k === '+' ? '+' : k === '-' ? '−' : ''}</em>${esc(text) || ' '}</span>`);
     });
@@ -915,6 +917,8 @@ function handName(doc, o) {
 
 /** Lines of a hunk drawn before "Show all": a hunk of a whole file written over would put thousands in the page. */
 export const HUNK_SHOWN = 24;
+/** git's hunk and the change not committed are the block itself, all of it the place: cut only when far longer. */
+export const BLOCK_SHOWN = 120;
 
 /**
  * A version of the block (blame.history's Version) as a doc of its own: its lines (as the file was then) with their
@@ -947,33 +951,51 @@ export function versionGroups(versions) {
 }
 
 /**
- * A version's hunk as hunkHtml draws it: git's with its header written as git writes it (the program gives the numbers),
- * an edit's with its own header, its numbers read from that header when the program gives none (null where it says
- * none: no number drawn).
+ * A version's hunk as hunkHtml draws it: its numbers as the program gives them (every hunk alike; null only for an edit
+ * that gave none: no number drawn), git's header written as git writes it.
  */
 export function versionHunk(h) {
-    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(h.header ?? '');
-    const num = (v, fallback) => (Number.isInteger(v) ? v : fallback);
+    return { ...h, header: h.header ?? `@@ -${h.old_start ?? 0},${h.old_count ?? 0} +${h.new_start ?? 0},${h.new_count ?? 0} @@` };
+}
 
-    return {
-        ...h,
-        header: h.header ?? `@@ -${h.old_start ?? 0},${h.old_count ?? 0} +${h.new_start ?? 0},${h.new_count ?? 0} @@`,
-        old_start: num(h.old_start, m ? Number(m[1]) : null),
-        new_start: num(h.new_start, m ? Number(m[2]) : null),
-    };
+/** Lines shown around the place asked about in a hunk larger than it. */
+export const PLACE_AROUND = 3;
+
+/**
+ * A step's hunk larger than the place asked about (focus: indices into its lines): that place in view and marked (as
+ * the "Why" tab marks the lines picked), a few lines around it, the rest folded above and below, each a click away
+ * (all: `${id}:above`, `${id}:below`).
+ */
+function placeHunkHtml(h, focus, id, all) {
+    const last = h.lines.length - 1;
+    const from = all.has(`${id}:above`) ? 0 : Math.max(0, focus.from - PLACE_AROUND);
+    const to = all.has(`${id}:below`) ? last : Math.min(last, focus.to + PLACE_AROUND);
+    const marks = new Set();
+    for (let i = focus.from; i <= focus.to; i++) marks.add(i);
+    const above = from > 0 ? `<button class="link small v-fold" type="button" data-action="bl-hunk-all" data-id="${esc(`${id}:above`)}">Show the ${n(from)} ${from === 1 ? 'line' : 'lines'} above</button>` : '';
+    const below = to < last ? `<button class="link small v-fold" type="button" data-action="bl-hunk-all" data-id="${esc(`${id}:below`)}">Show the ${n(last - to)} ${last - to === 1 ? 'line' : 'lines'} below</button>` : '';
+
+    return `${above}${hunkHtml(h, marks, { from, to })}${below}`;
 }
 
 /**
- * A version's change of the block: its hunks, each cut at HUNK_SHOWN lines unless shown whole (all: keys of hunks
- * shown whole, `${version}:${k}`), with what its diff cannot say (the same words as the "Why" tab).
+ * A version's change of the block: its hunks. A step's edit's hunk is shown at the place asked about (focus), the rest
+ * folded; git's hunk and the change not committed are the block itself (no mark), cut at HUNK_SHOWN lines unless shown
+ * whole (all: `${part}:${version}:${k}`); a place past the part kept (focus null) said so. What its diff cannot say,
+ * in the same words as the "Why" tab.
  */
 function versionDiffHtml(v, { all = new Set(), path = '', diff = v.diff, part = 'v' } = {}) {
     if (!diff) return `<div class="note-box">${esc(v.why === 'withheld' ? 'The file may hold secrets: KeepPlain keeps no content of its edits.' : 'Its change is not kept.')}</div>`;
     const hunks = diff.hunks.map((raw, k) => {
         const h = versionHunk(raw);
         const id = `${part}:${v.key}:${k}`;
-        if (all.has(id) || h.lines.length <= HUNK_SHOWN) return hunkHtml(h);
-        return `${hunkHtml({ ...h, lines: h.lines.slice(0, HUNK_SHOWN) })}<button class="link small v-all" type="button" data-action="bl-hunk-all" data-id="${esc(id)}">Show the other ${n(h.lines.length - HUNK_SHOWN)} lines</button>`;
+        const f = raw.focus;
+        const whole = f && f.from <= 0 && f.to >= h.lines.length - 1;
+        if (v.kind === 'step' && part === 'v' && f && !whole) return placeHunkHtml(h, f, id, all);
+        const past = f === null && v.kind === 'step' && part === 'v' ? '<p class="small muted v-past">The lines asked about are past the part of this change that was kept: it is shown from its start.</p>' : '';
+        const limit = v.kind === 'step' && part === 'v' ? HUNK_SHOWN : BLOCK_SHOWN;
+        if (all.has(id) || h.lines.length <= limit) return `${past}${hunkHtml(h)}`;
+        return `${past}${hunkHtml(h, new Set(), { to: limit - 1 })}<button class="link small v-all" type="button" data-action="bl-hunk-all" data-id="${esc(id)}">Show the other ${n(h.lines.length - limit)} lines</button>`;
     });
     const adds = diff.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '+').length, 0);
     const dels = diff.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '-').length, 0);

@@ -201,6 +201,7 @@ export function clearConfirm(name, usage, { run = null } = {}) {
                 `Most of its ${size(part.bytes)} goes back to the disk: ${stretches(part.intervals)} of ${sessions(part.sessions)}. A small file stays, with which sessions had snapshots.`,
                 'The snapshots themselves are kept 14 days. For sessions older than that this is the only copy: after clearing, Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line. That does not come back.',
                 'For sessions of the last 14 days it comes back from their snapshots when the index reads them again: as their agent writes to them, or when you read every session again.',
+                'A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here.',
                 `${UNTOUCHED} The index stays, without what it learned from the snapshots.`,
             ].join('\n\n'),
             yes: 'Clear it',

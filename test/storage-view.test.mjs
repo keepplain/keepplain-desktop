@@ -200,6 +200,8 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     assert.match(c.detail, /The snapshots themselves are kept 14 days\. For sessions older than that this is the only copy/);
     assert.match(c.detail, /Blame says their snapshots were cleared, and no longer that an agent’s command, a change between turns or your own hand made a line\. That does not come back\./);
     assert.match(c.detail, /For sessions of the last 14 days it comes back from their snapshots when the index reads them again/);
+    // A send to the site takes a session's working tree's changes from this store: after clearing, without them.
+    assert.match(c.detail, /A session sent to the site after clearing goes without the changes of its working tree: sending takes them from here\./);
     assert.match(c.detail, /memory are not touched/);
     // It goes as storage.clear of that part alone, once the person said yes (the screen asks before it clears).
     const sent = [];

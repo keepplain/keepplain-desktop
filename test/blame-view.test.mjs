@@ -3,7 +3,7 @@
 // panel, opening at an edit, the bar, and the file picker's match.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
+import { BLOCK_SHOWN, HUNK_SHOWN, UNCOMMITTED, commandOf, fileDoc, fuzzy, groupOfEdit, groupsOf, highlight, labelOf, pickSections, summaryOf, PLACE_AROUND, versionBodyHtml, versionGroups, versionHunk, versionsHtml, whyHtml, withEdits } from '../src/renderer/blame.js';
 import { readFileSync } from 'node:fs';
 
 const A = 'a'.repeat(40);
@@ -468,11 +468,18 @@ test('Earlier versions say who and why in the words of the Why tab, and what is 
 test('Earlier versions: a long change is cut in the page with a way to the rest; new lines, an index being built, the end, all said', () => {
     const h = history();
     const html = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 });
-    // The 200 lines of a file written whole: HUNK_SHOWN of them in the page, the rest a click away.
-    const shown = (s) => (s.match(/<pre class="diff">[\s\S]*?<\/pre>/g) ?? []).find((p) => p.includes('l0'))?.match(/<span class="a"/g)?.length;
-    assert.equal(shown(html), HUNK_SHOWN);
+    // git's hunk of 200 lines is the block itself, all of it the place: BLOCK_SHOWN of them, the rest a click away.
+    const shown = (s, mark = 'l0') => (s.match(/<pre class="diff">[\s\S]*?<\/pre>/g) ?? []).find((p) => p.includes(mark))?.match(/<span class="a"/g)?.length;
+    assert.equal(shown(html), BLOCK_SHOWN);
+    assert.ok(html.includes(`data-action="bl-hunk-all" data-id="v:f:0">Show the other ${200 - BLOCK_SHOWN} lines`));
+    // A block's own hunk of fewer lines than that: whole, none of the place hidden.
+    const block = (n) => ({ ...h, versions: [{ ...h.versions[5], key: 'f', diff: { hunks: [{ header: null, old_start: 0, old_count: 0, new_start: 1, new_count: n, lines: Array.from({ length: n }, (_, i) => `+l${i}`), focus: { from: 0, to: n - 1 } }] } }] });
+    assert.equal(shown(versionsHtml('F:/shop/src/pay.ts', block(28), { from: 5, to: 6 })), 28);
+    assert.doesNotMatch(versionsHtml('F:/shop/src/pay.ts', block(28), { from: 5, to: 6 }), /Show the other/);
+    // A step's hunk with no place in it (past the part kept): HUNK_SHOWN, a page stays a few hundred nodes.
     assert.ok(HUNK_SHOWN <= 30, 'a page of versions stays a few hundred nodes');
-    assert.ok(html.includes(`data-action="bl-hunk-all" data-id="v:f:0">Show the other ${200 - HUNK_SHOWN} lines`));
+    const step = { ...h, versions: [{ ...h.versions[1], key: 'w', diff: { hunks: [{ header: '@@ -0,0 +1,674 @@', old_start: 0, old_count: 0, new_start: 1, new_count: 674, lines: Array.from({ length: 200 }, (_, i) => `+w${i}`), focus: null }], truncated: true } }] };
+    assert.equal(shown(versionsHtml('F:/shop/src/pay.ts', step, { from: 5, to: 6 }), 'w0'), HUNK_SHOWN);
     // Lazy: each version's body left out of the list for the screen to put in near the view, and it is the same body.
     const lazy = versionsHtml('F:/shop/src/pay.ts', h, { from: 5, to: 6 }, { lazy: true });
     assert.equal((lazy.match(/<div class="v-body" data-v="[^"]+"><\/div>/g) ?? []).length, h.versions.length);
@@ -486,13 +493,63 @@ test('Earlier versions: a long change is cut in the page with a way to the rest;
     assert.match(text(versionsHtml('F:/shop/src/pay.ts', { versions: [], loading: true, next: null }, { from: 5, to: 6 })), /Reading the lines’ past from git/);
 });
 
-test('a version’s change is numbered as the file was then: from the program’s numbers, else from the hunk’s header, else none', () => {
-    assert.deepEqual([versionHunk({ header: '@@ -175,13 +175,52 @@', lines: [] })].map((h) => [h.old_start, h.new_start]), [[175, 175]]);
+/** A version of the program's hunks with their numbers and place (focus: indices into the hunk's lines). */
+function placed(kind, hunk, over = {}) {
+    return { versions: [{ key: 'x', kind, step: kind === 'step' ? { n: 1, of: 2 } : undefined, edit: null, commit: kind === 'uncommitted' ? null : { sha: 'a'.repeat(40), short: 'aaaaaaa', path: 'src/pay.ts' }, diff: { hunks: [hunk] }, lines: [], edits: {}, ...over }], next: null, head: { from: 1, to: 1 } };
+}
+const marked = (html) => [...html.matchAll(/<span class="[adx] here"><i>(\d*)<\/i>/g)].map((m) => m[1]);
+const drawn = (html) => [...html.matchAll(/<span class="[adx][^"]*"><i>(\d*)<\/i>/g)].map((m) => m[1]);
+
+test('a version’s change is numbered as the program numbers it, not by reading its header; none where it gives none', () => {
+    // The program's numbers, every hunk alike; git's header written from them.
     assert.deepEqual([versionHunk({ header: null, old_start: 7, old_count: 1, new_start: 6, new_count: 0, lines: [] })].map((h) => [h.header, h.old_start, h.new_start]), [['@@ -7,1 +6,0 @@', 7, 6]]);
-    assert.deepEqual([versionHunk({ header: 'Write (whole file)', lines: [] })].map((h) => [h.old_start, h.new_start]), [[null, null]]);
-    const html = versionsHtml('F:/shop/src/pay.ts', { versions: [{ key: 'x', kind: 'step', step: { n: 1, of: 1 }, edit: null, commit: { sha: 'a'.repeat(40), short: 'aaaaaaa', path: 'src/pay.ts' }, diff: { hunks: [{ header: '@@ -175,1 +175,2 @@', lines: [' a', '+b'] }] }, lines: [], edits: {} }], next: null, head: { from: 1, to: 1 } }, { from: 1, to: 1 });
+    // An edit with no line numbers (a subagent's, Cursor's): null, nothing read from its header, no number drawn.
+    assert.deepEqual([versionHunk({ header: '@@ -175,13 +175,52 @@', old_start: null, new_start: null, lines: [] })].map((h) => [h.old_start, h.new_start]), [[null, null]]);
+    // Nor when they are not there at all (an older program's step): no number, never NaN.
+    const bare = versionsHtml('F:/shop/src/pay.ts', placed('step', { header: '@@ -175,1 +175,2 @@', lines: [' a', '+b', '-c'], focus: { from: 0, to: 2 } }), { from: 1, to: 1 });
+    assert.doesNotMatch(bare, /NaN/);
+    assert.deepEqual(drawn(bare), ['', '', '']);
+    const html = versionsHtml('F:/shop/src/pay.ts', placed('step', { header: '@@ -175,1 +175,2 @@', old_start: null, old_count: null, new_start: null, new_count: null, lines: [' a', '+b'], focus: { from: 0, to: 1 } }), { from: 1, to: 1 });
     assert.doesNotMatch(html, /NaN/);
-    assert.match(html, /<span class="x"><i>175<\/i><em><\/em>a<\/span><span class="a"><i>176<\/i>/);
+    assert.deepEqual(drawn(html), ['', '']);
+    assert.deepEqual(drawn(versionsHtml('F:/shop/src/pay.ts', placed('step', { header: '@@ -175,1 +175,2 @@', old_start: 175, old_count: 1, new_start: 175, new_count: 2, lines: [' a', '+b'], focus: { from: 0, to: 1 } }), { from: 1, to: 1 })), ['175', '176']);
+});
+
+test('a step’s hunk larger than the place asked about shows that place, marked, a few lines around it, the rest folded', () => {
+    // SessionSlimmer.php 297–306, the first of 0fb54ec's two edits: a hunk of 53 lines, the place its lines 31–37.
+    const lines = Array.from({ length: 53 }, (_, i) => (i % 9 === 4 ? `-old ${i}` : `+new ${i}`));
+    const hunk = { header: '@@ -175,13 +175,52 @@', old_start: 175, old_count: 13, new_start: 175, new_count: 52, lines, focus: { from: 31, to: 37 } };
+    const html = versionsHtml('F:/shop/src/pay.ts', placed('step', hunk), { from: 1, to: 1 });
+    // The place, and PLACE_AROUND lines either side, drawn; numbered as in the whole hunk; the place marked as Why marks.
+    assert.equal(drawn(html).length, 37 - 31 + 1 + 2 * PLACE_AROUND);
+    const numbering = drawn(versionsHtml('F:/shop/src/pay.ts', placed('step', hunk), { from: 1, to: 1 }, { all: new Set(['v:x:0:above', 'v:x:0:below']) }));
+    assert.equal(numbering.length, 53);
+    assert.deepEqual(drawn(html), numbering.slice(31 - PLACE_AROUND, 38 + PLACE_AROUND));
+    assert.deepEqual(marked(html), numbering.slice(31, 38));
+    // The rest folded, a click away each.
+    assert.ok(html.includes(`data-action="bl-hunk-all" data-id="v:x:0:above">Show the ${31 - PLACE_AROUND} lines above`));
+    assert.ok(html.includes(`data-action="bl-hunk-all" data-id="v:x:0:below">Show the ${52 - 37 - PLACE_AROUND} lines below`));
+    assert.doesNotMatch(versionsHtml('F:/shop/src/pay.ts', placed('step', hunk), { from: 1, to: 1 }, { all: new Set(['v:x:0:above', 'v:x:0:below']) }), /Show the \d+ lines? (above|below)/);
+    // At the hunk's edge: nothing to fold on that side.
+    const top = versionsHtml('F:/shop/src/pay.ts', placed('step', { ...hunk, focus: { from: 0, to: 2 } }), { from: 1, to: 1 });
+    assert.doesNotMatch(top, /lines? above/);
+    assert.deepEqual(marked(top), drawn(top).slice(0, 3));
+});
+
+test('git’s hunk and the change not committed are the block itself: shown from the start, nothing marked; a place past the part kept is said so', () => {
+    const lines = Array.from({ length: 10 }, (_, i) => `+l${i}`);
+    for (const kind of ['commit', 'uncommitted']) {
+        const html = versionsHtml('F:/shop/src/pay.ts', placed(kind, { header: null, old_start: 0, old_count: 0, new_start: 1, new_count: 10, lines, focus: { from: 0, to: 9 } }), { from: 1, to: 1 });
+        assert.deepEqual(marked(html), [], kind);
+        assert.equal(drawn(html).length, 10, kind);
+    }
+    // A step whose place is past the part of its diff kept (focus null): said, shown from its start, nothing marked.
+    const past = versionsHtml('F:/shop/src/pay.ts', placed('step', { header: '@@ -0,0 +1,674 @@', old_start: 0, old_count: 0, new_start: 1, new_count: 674, lines: Array.from({ length: 299 }, (_, i) => `+w${i}`), focus: null }, { diff: { hunks: [{ header: '@@ -0,0 +1,674 @@', old_start: 0, old_count: 0, new_start: 1, new_count: 674, lines: Array.from({ length: 299 }, (_, i) => `+w${i}`), focus: null }], truncated: true } }), { from: 1, to: 1 });
+    assert.match(text(past), /The lines asked about are past the part of this change that was kept: it is shown from its start\./);
+    assert.deepEqual(drawn(past).slice(0, 2), ['1', '2']);
+    assert.deepEqual(marked(past), []);
+    // An older program's answer (no focus at all): shown as before, nothing said of a place.
+    assert.doesNotMatch(text(versionsHtml('F:/shop/src/pay.ts', placed('step', { header: '@@ -1,1 +1,1 @@', old_start: 1, new_start: 1, lines: ['-a', '+b'] }), { from: 1, to: 1 })), /past the part/);
 });
 
 test('the screen: the ticket kept for Earlier versions, a ticket too old made again unseen, a page at a time, H and [ ] on the keys', () => {
