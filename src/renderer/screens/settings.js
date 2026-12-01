@@ -1,23 +1,22 @@
-// Settings (Дополнение 19): sections with the page's own list of them. Sending sessions (the one dictionary of
-// send-words.js), what new sessions get (rules from the site, the sharing suggestion), everything that leaves this
-// computer in one list (settings-view.js outgoingRows: each row's switch is the one of its own screen), words to hide,
-// prices, storage, the app and its updates, and disconnecting with what it does and does not. Each setting says when it
-// applies, as the program reads it. Its state is state.settings.
+// Settings (Дополнение 22): one column under quiet group headings, each setting once, with its own switch and, in its own
+// words, what goes over the network while it is on (settings-view.js goesWith). Sending sessions (the one dictionary of
+// send-words.js), what new sessions get (rules from the site, the sharing suggestion), words to hide, the usage reports,
+// prices, storage, what else goes with no setting (networkLines: no state, no switch; the plan limits' numbers are
+// switched on Plan limits only), the app and its updates, and disconnecting. Each setting says when it applies, as the
+// program reads it. Its state is state.settings.
 import { ago, alertHtml, esc, plural } from '../lib/html.js';
 import { call, connectedAgents, freshWizard, friendly, loadStatus, render, serve, siteHost, state, toast, updateLine } from '../core.js';
 import { serves } from '../parts/local-index.js';
-import { shareSwitchHtml } from '../limits.js';
-import { loadPrices, pricesNow, pricesSettingsHtml } from '../parts/prices.js';
+import { loadPrices, pricesSettingsHtml } from '../parts/prices.js';
 import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { SEND_MODES, modeOf } from '../send-words.js';
-import { APPLIES, SECTIONS, disconnectWords, outgoingRows, rulesLine, splitWords, trialLines } from '../settings-view.js';
+import { APPLIES, SECTIONS, disconnectWords, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
-import { ensureLimitsStatus } from './limits.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
 
-state.settings = { busy: null, input: '', at: null, on: 'sending', rules: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
+state.settings = { busy: null, input: '', at: null, rules: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
 const set = state.settings;
 
 /** The choices the program takes from here (`keepplain auto` off, on, team); "When you push" is set in a terminal. */
@@ -52,6 +51,7 @@ function sendingHtml(agents) {
             <span class="grow"><strong>${esc(SEND_MODES[c.mode].title)}</strong> ${c.tag ? `<span class="badge accent">${c.tag}</span>` : ''}<div class="small muted">${esc(c.text)}</div></span></label>`).join('')}
         ${mode === 'push' ? `<p class="small muted mt-s">Right now: ${esc(SEND_MODES.push.title)} (set from the terminal): a session goes when you push its commits, from repositories where KeepPlain put its git hooks.</p>` : ''}
         ${mode === 'mixed' ? '<p class="small muted mt-s">Right now it differs per agent. Picking one applies it to all.</p>' : ''}
+        <p class="small muted mt-s m0">${esc(goesWith.sessions(siteHost()))} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes</button></p>
         ${applies('auto')}
     </div>`;
 }
@@ -62,7 +62,7 @@ function inSessionsHtml(st) {
     return `<div class="card" id="set-in-sessions">
         <h2>In your sessions</h2>
         <div class="setting mt-s"><div class="grow"><strong>Get my rules from ${esc(siteHost())}</strong>
-            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none are fetched; the ones you accepted stay in Memory. No code is sent to pick them.</div>
+            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none are fetched; the ones you accepted stay in Memory. ${esc(goesWith.rules(siteHost()))}</div>
             ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
@@ -74,38 +74,18 @@ function inSessionsHtml(st) {
     </div>`;
 }
 
-/** Everything that leaves this computer, a row each, and the usage report's own card under it. */
-function outgoingHtml(st, agents) {
-    const ls = state.limits?.status ?? null;
-    const rows = outgoingRows({
-        agents, site: siteHost(), signedIn: Boolean(st.signed_in), user: st.account?.username ?? null,
-        usage: state.usage?.status ? Boolean(state.usage.status.on) : null,
-        limitsShare: ls ? Boolean(ls.share?.on) : null,
-        pricesOnline: state.prices?.answer ? Boolean(state.prices.answer.online) : pricesNow()?.online ?? null,
-        updates: ['off', 'store'].includes(state.update?.state) ? 'off' : 'on',
-        rules: Boolean(st.rules),
-    });
-    const control = (r) => {
-        const c = r.control;
-        if (c.kind === 'switch') return shareSwitchHtml(ls, { signedIn: Boolean(st.signed_in), busy: Boolean(state.limits?.busy), label: c.label });
-        if (c.kind === 'section') return `<button class="link small" data-action="set-go" data-id="${c.section}">${esc(c.label)}</button>`;
-        return c.label ? `<span class="small faint">${esc(c.label)}</span>` : '';
-    };
-    const show = (r) => (!r.show ? '' : r.show.kind === 'usage'
-        ? `<button class="link small" data-action="usage-show" aria-expanded="${Boolean(state.usage?.open)}">${esc(r.show.label)}</button>`
-        : `<button class="link small" data-action="go" data-view="${r.show.view}">${esc(r.show.label)}</button>`);
-    const tone = (s) => (['Off', 'Signed out'].includes(s) ? 'off' : ['On', 'Signed in', 'Every session', 'Only your teams’', 'On push', 'Differs per agent'].includes(s) ? 'on' : '');
+/**
+ * "Also over the network": what goes and has no setting above, a line each, without state or switch (settings-view.js
+ * networkLines); the plan limits' numbers are switched on Plan limits only.
+ */
+function networkHtml(st) {
+    const lines = networkLines({ site: siteHost(), signedIn: Boolean(st.signed_in) });
 
-    return `<div class="card" id="set-outgoing">
-        <h2>What leaves this computer</h2>
-        <p class="small muted">Everything KeepPlain sends over the network, and what it asks for. Nothing else goes. <button class="link" data-action="open" data-url="${esc(st.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">Read more on ${esc(siteHost())}</button></p>
-        <div class="out-list" role="list">${rows.map((r) => `<div class="out-row" role="listitem" data-out="${r.id}">
-            <div class="out-main"><strong>${esc(r.what)}</strong><span class="out-state ${tone(r.state)}">${esc(r.state)}</span></div>
-            <div class="small muted">${r.incoming ? 'Comes from' : 'Goes to'} ${esc(r.to)}. ${esc(r.carries)}</div>
-            <div class="out-ways">${control(r)}${show(r)}</div>
-        </div>`).join('')}</div>
-    </div>
-    ${usageSettingsHtml()}`;
+    return `<div class="card set-network" id="set-network">
+        <h2>Also over the network</h2>
+        <ul class="small muted set-network-list">${lines.map((l) => `<li><strong>${esc(l.what)}.</strong> ${esc(l.text)}${l.link ? ` <button class="link" data-action="go" data-view="${l.link.view}">${esc(l.link.label)}</button>` : ''}</li>`).join('')}</ul>
+        <p class="small m0"><button class="link" data-action="open" data-url="${esc(st.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">Read more on ${esc(siteHost())}</button></p>
+    </div>`;
 }
 
 function wordsHtml(st) {
@@ -172,7 +152,7 @@ function aboutHtml(st) {
             ${state.update.state === 'ready'
                 ? '<button class="btn primary" data-action="install-update">Restart to update</button>'
                 : `<button class="btn" data-action="check-updates" ${['off', 'store', 'checking', 'downloading'].includes(state.update.state) ? 'disabled' : ''}>${state.update.state === 'checking' ? '<span class="spinner"></span> Checking…' : 'Check for updates'}</button>`}</div>
-        <p class="small faint mt-s m0">Command line ${esc(st.version)} · ${esc(siteHost())} · <button class="link" data-action="set-go" data-id="outgoing">What leaves this computer</button> · <button class="link" data-action="open" data-url="${esc(st.what_leaves ?? '')}">Read more on ${esc(siteHost())}</button></p>
+        <p class="small faint mt-s m0">Command line ${esc(st.version)} · ${esc(siteHost())}</p>
     </div>`;
 }
 
@@ -180,33 +160,29 @@ function viewSettings() {
     const st = state.status;
     if (!st) return `<div class="page">${alertHtml('bad', state.statusError) || '<p class="muted"><span class="spinner"></span> Loading…</p>'}</div>`;
     const agents = connectedAgents();
-    const nav = `<nav class="set-nav" aria-label="Sections of Settings"><ul>${SECTIONS.map((s) => `<li><button class="${set.on === s.id ? 'on' : ''}" data-action="set-go" data-id="${s.id}" ${set.on === s.id ? 'aria-current="true"' : ''}>${esc(s.title)}</button></li>`).join('')}</ul></nav>`;
 
     return `<div class="page set-page">
         <header class="page-head"><div class="grow"><h1>Settings</h1><p class="sub">These apply on this computer.</p></div></header>
-        <div class="set-layout">${nav}
         <div class="set-main">
-        <div class="set-list">${sendingHtml(agents)}${inSessionsHtml(st)}</div>
-        <div class="set-list">${outgoingHtml(st, agents)}</div>
-        <div class="set-list">${wordsHtml(st)}</div>
-        <div class="set-list" id="set-prices">${pricesSettingsHtml()}</div>
-        <div class="set-list" id="set-storage">${storageCard()}</div>
-        <div class="set-list">${aboutHtml(st)}
+        <p class="eyebrow set-group">Your sessions</p>
+        <div class="set-list">${sendingHtml(agents)}${inSessionsHtml(st)}${wordsHtml(st)}</div>
+        <p class="eyebrow set-group">Reports and prices</p>
+        <div class="set-list"><div id="set-usage">${usageSettingsHtml()}</div><div id="set-prices">${pricesSettingsHtml()}</div></div>
+        <p class="eyebrow set-group">This computer</p>
+        <div class="set-list"><div id="set-storage">${storageCard()}</div>${networkHtml(st)}${aboutHtml(st)}
             <div class="card" id="set-disconnect">
                 <div class="setting"><div class="grow"><h2>Disconnect this computer</h2>
                     <div class="small muted">Takes KeepPlain out of your agents and signs out here. What stays on this computer and on the site is said before anything happens.</div></div>
                     <button class="btn danger" data-action="disconnect" ${set.busy ? 'disabled' : ''}>${set.busy === 'disconnect' ? '<span class="spinner"></span> Disconnecting…' : 'Disconnect…'}</button></div>
             </div>
         </div>
-        </div></div>
+        </div>
     </div>`;
 }
 
-/** The page at a section: scrolled to it, the list's item marked. */
+/** The page at one of its places (SECTIONS): scrolled to it. */
 function goTo(id) {
-    set.on = id;
-    render();
-    document.getElementById(`set-${id}`)?.scrollIntoView({ block: 'start' });
+    document.getElementById(`set-${SECTIONS.some((x) => x.id === id) ? id : 'sending'}`)?.scrollIntoView({ block: 'start' });
 }
 
 async function setting(name, work, done) {
@@ -257,7 +233,6 @@ registerScreen({
         loadStorage({ quiet: true });
         loadUsage().then(() => (state.usage.open ? loadPreview() : null));
         loadPrices();
-        ensureLimitsStatus();
         loadRules();
         if (set.at) {
             const at = set.at;
@@ -317,24 +292,6 @@ registerScreen({
         },
     },
 });
-
-// The page's list follows the scroll: the section at the top is marked.
-document.addEventListener('scroll', (event) => {
-    if (state.view !== 'settings' || !event.target.classList?.contains('main')) return;
-    const top = event.target.getBoundingClientRect().top + 80;
-    let on = SECTIONS[0].id;
-    for (const s of SECTIONS) {
-        const el = document.getElementById(`set-${s.id}`);
-        if (el && el.getBoundingClientRect().top <= top) on = s.id;
-    }
-    if (on === set.on) return;
-    set.on = on;
-    for (const b of document.querySelectorAll('.set-nav button')) {
-        b.classList.toggle('on', b.dataset.id === on);
-        if (b.dataset.id === on) b.setAttribute('aria-current', 'true');
-        else b.removeAttribute('aria-current');
-    }
-}, true);
 
 registerActions({
     click: {

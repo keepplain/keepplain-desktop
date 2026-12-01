@@ -1,11 +1,11 @@
-// Settings (Дополнение 19), from its requirements: one dictionary of where sessions go on every screen; everything that
-// leaves the computer in one list, a row for each kind; the plan limits' sharing switch drawn from one state in both
-// places; words to hide added several at once; disconnecting says what happens and what stays, as the program does it.
+// Settings (Дополнения 19, 22), from its requirements: one dictionary of where sessions go on every screen; each setting
+// once, with what goes while it is on in its own words; what goes with no setting in one short list; the plan limits'
+// sharing switched on Plan limits only; words to hide added several at once; disconnecting says what happens and what stays, as the program does it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { SEND_MODES, modeOf, sendWords } from '../src/renderer/send-words.js';
-import { APPLIES, OUTGOING_IDS, SECTIONS, disconnectWords, outgoingRows, splitWords } from '../src/renderer/settings-view.js';
+import { APPLIES, SECTIONS, disconnectWords, goesWith, networkLines, splitWords } from '../src/renderer/settings-view.js';
 import { shareSwitchHtml } from '../src/renderer/limits.js';
 
 const read = (f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
@@ -27,40 +27,48 @@ test('one dictionary of where sessions go: Settings’ choices, Home’s line, t
     for (const f of ['screens/settings.js', 'parts/cloud.js', 'screens/home.js', 'screens/welcome.js']) assert.doesNotMatch(read(f), /Ask me each time/, f);
 });
 
-test('what leaves this computer: a row for every kind, its state in words, where it goes, what it carries, where it changes', () => {
-    const facts = { agents: [{ auto: 'team' }], site: 'keepplain.com', signedIn: true, user: 'ann', usage: false, limitsShare: true, pricesOnline: true, updates: 'on', rules: true };
-    const rows = outgoingRows(facts);
-    assert.deepEqual(rows.map((r) => r.id), OUTGOING_IDS);
-    assert.deepEqual(OUTGOING_IDS, ['sessions', 'usage', 'limits', 'prices', 'updates', 'account', 'rules', 'library', 'terminal']);
-    for (const r of rows) for (const k of ['what', 'state', 'to', 'carries', 'control']) assert.ok(r[k] !== undefined && r[k] !== '', `${r.id}.${k}`);
-    const by = Object.fromEntries(rows.map((r) => [r.id, r]));
-    assert.equal(by.sessions.state, 'Only your teams’');
-    assert.equal(outgoingRows({ ...facts, agents: [{ auto: 'on' }, { auto: 'off' }] })[0].state, 'Differs per agent');
-    assert.equal(outgoingRows({ ...facts, agents: [{ auto: 'push' }] })[0].state, 'On push');
-    assert.equal(outgoingRows({ ...facts, agents: [] })[0].state, 'Off', 'no agent connected: nothing goes by itself');
-    assert.deepEqual([by.usage.state, by.limits.state, by.prices.state, by.updates.state, by.account.state, by.rules.state], ['Off', 'On', 'On', 'On', 'Signed in', 'On']);
-    assert.equal(outgoingRows({ ...facts, limitsShare: null })[2].state, 'Not known', 'not read yet: not said to be off');
-    assert.equal(by.rules.incoming, true, 'rules come in: what goes out to get them is said');
-    assert.match(by.prices.carries, /also when signed out/);
-    assert.equal(by.sessions.control.section, 'sending', 'the same choices as Sending sessions, not a second switch');
-    assert.deepEqual(by.limits.control, { kind: 'switch', action: 'limits-share', label: 'Send my numbers once a day' });
-    assert.equal(by.usage.show.kind, 'usage', 'the program can show what goes');
-    assert.deepEqual(SECTIONS.map((s) => s.id), ['sending', 'in-sessions', 'outgoing', 'words', 'prices', 'storage', 'about', 'disconnect']);
-    // Home's line and foot lead here.
-    assert.match(read('screens/home.js'), /data-action="set-go" data-id="outgoing">Change<\/button>/);
-    assert.match(read('screens/home.js'), /data-action="set-go" data-id="outgoing">What leaves this computer<\/button>/);
+test('each setting once, its own switch, and in its own words what goes while it is on; no menu, no second list', () => {
+    const settings = read('screens/settings.js');
+    // One switch per setting on the page: each data-action of a setting drawn once.
+    for (const action of ['data-action="auto"', 'data-action="rules"', 'data-action="nudge"']) assert.equal(settings.split(action).length - 1, 1, action);
+    assert.equal(read('parts/usage.js').split('data-action="usage-switch"').length - 1, 1, 'the usage report: one switch');
+    assert.doesNotMatch(settings, /usage-show/, 'its "Show what is sent" is its own card’s, not a second row');
+    assert.equal(settings.split('usageSettingsHtml()').length - 1, 1, 'the usage card drawn once on the page');
+    assert.match(settings, /import \{ loadPreview, loadUsage, usageSettingsHtml \} from '\.\.\/parts\/usage\.js';/);
+    assert.doesNotMatch(settings, /set-nav|set-layout|outgoingRows|out-row/, 'no menu of sections, no list of the settings again');
+    // What goes, in the setting's own description.
+    assert.match(goesWith.sessions('keepplain.com'), /^Goes to your private drafts on keepplain\.com, or your team’s space/);
+    assert.match(settings, /\$\{esc\(goesWith\.sessions\(siteHost\(\)\)\)\} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes<\/button>/);
+    assert.match(goesWith.rules('keepplain.com'), /the kinds of project \(stacks\) and the repository’s GitHub owner\. No code\./);
+    assert.match(settings, /\$\{esc\(goesWith\.rules\(siteHost\(\)\)\)\}/);
+    assert.match(read('parts/usage.js'), /<div class="small muted">\$\{esc\(goesWith\.usage\(siteHost\(\)\)\)\}<\/div>/);
+    // The places a link elsewhere scrolls to.
+    assert.deepEqual(SECTIONS.map((s) => s.id), ['sending', 'in-sessions', 'words', 'usage', 'prices', 'storage', 'network', 'about', 'disconnect']);
+    assert.match(read('screens/home.js'), /data-action="set-go" data-id="sending">Change<\/button>/);
+    assert.match(read('screens/home.js'), /data-action="set-go" data-id="network">What leaves this computer<\/button>/);
 });
 
-test('the plan limits’ sharing switch: one state, one action, drawn by one function on Plan limits and in Settings', () => {
+test('also over the network: only what has no setting, a line each, with no state and no switch', () => {
+    const lines = networkLines({ site: 'keepplain.com', signedIn: true });
+    assert.deepEqual(lines.map((l) => l.id), ['account', 'updates', 'limits', 'library', 'terminal']);
+    for (const l of lines) assert.deepEqual(Object.keys(l).filter((k) => !['id', 'what', 'text', 'link'].includes(k)), [], `${l.id}: no state, no control`);
+    assert.match(lines.find((l) => l.id === 'updates').text, /^GitHub/);
+    assert.deepEqual(lines.find((l) => l.id === 'limits').link, { view: 'limits', label: 'Plan limits' });
+    assert.match(networkLines({ signedIn: false })[0].text, /signed out: nothing that needs your account goes/);
+    const settings = read('screens/settings.js');
+    assert.match(settings, /<h2>Also over the network<\/h2>/);
+    assert.ok(settings.indexOf('${networkHtml(st)}') < settings.indexOf('${aboutHtml(st)}'), 'before About');
+    assert.equal(settings.split('Read more on ${esc(siteHost())}').length - 1, 1, '"Read more" once on the page');
+    assert.doesNotMatch(settings, /data-id="network">What leaves this computer/, 'no link from the page to itself');
+});
+
+test('the plan limits’ sharing: switched on Plan limits only; Settings has no switch of it', () => {
     const on = shareSwitchHtml({ share: { on: true } }, { signedIn: true, busy: false });
     assert.match(on, /data-action="limits-share" checked/);
     assert.match(shareSwitchHtml(null, { signedIn: true, busy: false }), /disabled/, 'not read yet: not a switch to press');
     assert.match(shareSwitchHtml({ share: { on: false } }, { signedIn: false, busy: false }), /disabled/);
     assert.match(read('limits.js'), /export function shareHtml\([\s\S]*?\$\{shareSwitchHtml\(status, \{ signedIn, busy \}\)\}/);
-    const settings = read('screens/settings.js');
-    assert.match(settings, /const ls = state\.limits\?\.status \?\? null;/);
-    assert.match(settings, /shareSwitchHtml\(ls, \{/);
-    assert.doesNotMatch(settings, /limitsShare\s*[:=]\s*(true|false)|'limits-share':/, 'no state or handler of its own');
+    assert.doesNotMatch(read('screens/settings.js'), /shareSwitchHtml|limits-share|ensureLimitsStatus/);
 });
 
 test('words to hide: several at once, by commas or lines, each once, none already there', () => {

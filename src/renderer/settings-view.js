@@ -1,18 +1,21 @@
 // Settings' words (Дополнение 19), checked against the program's code (the plugin's scripts: auto.mjs, enable.mjs,
 // rules.mjs, usage-metrics.mjs, pricing.mjs, build-state.mjs, mcp.mjs, update.mjs) and the app's (main.mjs,
-// src/main/updater.mjs): the page's sections, everything that goes over the network from this computer, when each
+// src/main/updater.mjs): the page's places, what goes over the network with each setting and without one, when each
 // setting applies, the words to hide typed several at once, and what disconnecting does and does not do. No DOM:
 // test/settings-view.test.mjs.
-import { modeOf, sendWords } from './send-words.js';
 
-/** The page's sections, in order: each an anchor in the page's own list. */
+/**
+ * The places of the page (Дополнение 22: no menu of them; a link elsewhere in the app scrolls to one: openSettingsAt):
+ * each an element id set-<id>. Its quiet group headings are the page's only division.
+ */
 export const SECTIONS = [
     { id: 'sending', title: 'Sending sessions' },
     { id: 'in-sessions', title: 'In your sessions' },
-    { id: 'outgoing', title: 'What leaves this computer' },
     { id: 'words', title: 'Hidden words' },
+    { id: 'usage', title: 'Usage reports' },
     { id: 'prices', title: 'Prices of tokens' },
     { id: 'storage', title: 'Storage' },
+    { id: 'network', title: 'Also over the network' },
     { id: 'about', title: 'About and updates' },
     { id: 'disconnect', title: 'Disconnect' },
 ];
@@ -29,67 +32,26 @@ export const APPLIES = {
 };
 
 /**
- * Everything that leaves this computer, a row each: what it is, whether it goes now (in words), where to, what it
- * carries, and where it is changed: a section of this page (section), its own switch shown here and on its screen
- * (switch: the same state, one source), or nothing to change but the agents being connected (none). show: where the
- * program can show what goes. Some come in rather than go out (incoming): what goes out to get them is said.
- * facts: {agents (connected, with auto), site, signedIn, user, usage (true|false|null), limitsShare (true|false|null),
- * pricesOnline (true|false|null), updates ('on'|'off'), rules (true|false)}.
+ * What goes over the network with a setting on, said once, in that setting's own description (Дополнение 22: no second
+ * list of the same settings). site: the site's host.
  */
-export const OUTGOING_IDS = ['sessions', 'usage', 'limits', 'prices', 'updates', 'account', 'rules', 'library', 'terminal'];
-export function outgoingRows(f = {}) {
-    const site = f.site ?? 'keepplain.com';
-    const mode = modeOf(f.agents ?? []);
-    const onOff = (v) => (v === null || v === undefined ? 'Not known' : v ? 'On' : 'Off');
-    const signedOut = !f.signedIn;
+export const goesWith = {
+    sessions: (site) => `Goes to your private drafts on ${site}, or your team’s space for a team’s repository: the session with secrets and your hidden words replaced first, its git changes and token counts.`,
+    rules: (site) => `To get them, the program sends ${site} the kinds of project (stacks) and the repository’s GitHub owner. No code.`,
+    usage: (site) => `Goes to ${site} once a day: which screens you opened and how often, the versions you run, your system, and when something broke. Never your sessions, code, file names or what you search for.`,
+};
 
+/**
+ * "Also over the network": what goes and has no setting above it, a line each, no state and no switch. The plan limits'
+ * numbers have their switch on Plan limits only. facts: {site, signedIn}.
+ */
+export function networkLines({ site = 'keepplain.com', signedIn = true } = {}) {
     return [
-        {
-            id: 'sessions', what: 'Your agents’ sessions', state: f.agents?.length ? sendWords(mode).short : 'Off',
-            to: `your private drafts on ${site}, or your team’s space for a team’s repository`,
-            carries: 'The session with secrets and your hidden words replaced first, its git changes and token counts. A session you send yourself goes only after you saw what goes.',
-            control: { kind: 'section', section: 'sending', label: 'Change' }, show: { kind: 'go', view: 'sessions', label: 'Sessions: Send… shows what goes' },
-        },
-        {
-            id: 'usage', what: 'Daily usage report', state: onOff(f.usage),
-            to: site, carries: 'Counts of screens and actions, versions, your system. Never your sessions, code, file names or what you search for.',
-            control: { kind: 'below', label: 'Its switch is below' }, show: { kind: 'usage', label: 'Show what is sent' },
-        },
-        {
-            id: 'limits', what: 'Your plan limits’ numbers, for everyone’s medians', state: onOff(f.limitsShare),
-            to: site, carries: 'Only the fitted numbers: your plan, dollars per percent and the weights, with their dates. Never a session.',
-            control: { kind: 'switch', action: 'limits-share', label: 'Send my numbers once a day' }, show: { kind: 'go', view: 'limits', label: 'Plan limits shows them' },
-        },
-        {
-            id: 'prices', what: 'Asking for the price table', state: onOff(f.pricesOnline),
-            to: site, carries: 'A plain request with no sign-in and nothing about you: the site sees only your computer’s address. Every three hours while the app runs, also when signed out.',
-            control: { kind: 'section', section: 'prices', label: 'Change' }, show: null,
-        },
-        {
-            id: 'updates', what: 'Checking for updates', state: f.updates === 'off' ? 'Off' : 'On',
-            to: 'GitHub (the app’s and the program’s releases)', carries: 'Only the app’s version. The app checks every six hours; the program checks itself only when you run it in a terminal.',
-            control: { kind: 'section', section: 'about', label: 'Check now' }, show: null,
-        },
-        {
-            id: 'account', what: signedOut ? 'Your account' : `Your account${f.user ? ` (@${f.user})` : ''}`, state: signedOut ? 'Signed out' : 'Signed in',
-            to: site, carries: signedOut ? 'Nothing: signed out, nothing that needs your account goes.' : 'Your sign-in with each request that needs it; and, while the app runs, the ids of the sessions you sent, to show what became of them (every six hours).',
-            control: { kind: 'section', section: 'disconnect', label: signedOut ? 'Sign in on Home' : 'Sign out: Disconnect' }, show: null,
-        },
-        {
-            id: 'rules', what: 'Your rules from the site (they come in)', state: f.rules ? 'On' : 'Off', incoming: true,
-            to: site, carries: 'To get them: the kinds of project (stacks) and the repository’s GitHub owner. No code.',
-            control: { kind: 'section', section: 'in-sessions', label: 'Change' }, show: { kind: 'go', view: 'memory', label: 'Memory shows them' },
-        },
-        {
-            id: 'library', what: 'The library tools your agent calls', state: 'When your agent asks',
-            to: site, carries: 'A short description of the task and the stack, when your agent searches sessions other developers published.',
-            control: { kind: 'none', label: 'Ends when the agent is disconnected' }, show: null,
-        },
-        {
-            id: 'terminal', what: 'Commands you run yourself', state: 'Only when you run them',
-            to: site, carries: 'keepplain share, use and blame (blame only with the index off) send what each says, when you run it.',
-            control: { kind: 'none', label: '' }, show: null,
-        },
+        { id: 'account', what: 'Your account', text: signedIn ? `Your sign-in goes to ${site} with each request that needs it; while the app runs, also the ids of the sessions you sent, to show what became of them (every six hours).` : `You are signed out: nothing that needs your account goes to ${site}.` },
+        { id: 'updates', what: 'Checking for updates', text: 'GitHub is asked for the app’s and the program’s releases, with only the app’s version: every six hours while the app runs; the program checks itself only when you run it in a terminal.' },
+        { id: 'limits', what: 'Your plan limits’ numbers', text: `Once a day to ${site}, only if you turn it on in Plan limits: your plan, dollars per percent and the weights, with their dates. Never a session.`, link: { view: 'limits', label: 'Plan limits' } },
+        { id: 'library', what: 'The library tools', text: `When your agent searches sessions other developers published: a short description of the task and the stack go to ${site}.` },
+        { id: 'terminal', what: 'Commands you run yourself', text: 'keepplain share, use and blame (blame only with the index off) send what each says, when you run them.' },
     ];
 }
 

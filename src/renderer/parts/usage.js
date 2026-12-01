@@ -12,6 +12,7 @@ import { call, onServeOutdated, render, serve, siteHost, state, toast } from '..
 import { onViewShown, registerActions } from '../shell.js';
 import { countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
 import './usage.css';
+import { goesWith } from '../settings-view.js';
 
 state.usage = {
     /** usage.status as last read: UsageStatus; null: this program has no reports (an older one); undefined: not read yet. */
@@ -243,7 +244,7 @@ export function usageSettingsHtml() {
 
     return `<div class="card usage-card">
         <div class="setting"><div class="grow"><strong>Send daily usage reports</strong>
-            <div class="small muted">Which screens you opened and how often, the versions you run, your system, and when something broke. Never your sessions, code, file names or what you search for.</div>
+            <div class="small muted">${esc(goesWith.usage(siteHost()))}</div>
             <div class="small ${st.blocked ? 'warn-text' : 'faint'}">${esc(statusLine(st))}</div></div>
             <label class="switch"><input type="checkbox" aria-label="Send daily usage reports" data-action="usage-switch" ${st.on ? 'checked' : ''} ${u.busy ? 'disabled' : ''}><span></span></label></div>
         <div class="row mt-s usage-tools"><button class="btn ghost" data-action="usage-show" aria-expanded="${u.open}">${icon(u.open ? 'chevron' : 'file', 'sm')}${u.open ? 'Hide what is sent' : 'Show what is sent'}</button>${u.confirming ? '' : forget}</div>

@@ -747,14 +747,15 @@ svg.i.sm {
     border-radius: var(--r-lg);
     margin-bottom: var(--block-gap);
 }
-.set-list > .card {
+.set-list > .card,
+.set-list > [id^='set-']:not(.card) > .card {
     background: none;
     border: 0;
     border-radius: 0;
     margin: 0;
     padding: var(--card-pad);
 }
-.set-list > .card + .card {
+.set-list > * + * {
     border-top: 1px solid var(--line);
 }
 .set-list .option {
@@ -1782,7 +1783,6 @@ input.text:disabled {
    and what Statistics says under its figures. */
 .set-main p,
 .set-main .setting .grow > div,
-.out-row > .small,
 .st-page p,
 .home .card p,
 .home .section-head > .small,
@@ -2642,111 +2642,28 @@ input.text:disabled {
 
 /* ================================================================ Settings (Дополнение 19) */
 
-/* The page's own list of its sections, beside them; on a narrow window, above them in a row. */
-.set-layout {
-    display: grid;
-    grid-template-columns: 190px minmax(0, 1fr);
-    gap: var(--s6);
-    align-items: start;
+/* One column (Дополнение 22): quiet headings of its groups; what goes over the network with no setting, as a short list. */
+.set-main {
+    max-width: 880px;
 }
-.set-nav {
-    position: sticky;
-    top: var(--s4);
+.set-group {
+    margin: var(--s7) 0 var(--s3);
 }
-.set-nav ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+.set-main > .set-group:first-child {
+    margin-top: 0;
 }
-.set-nav button {
-    all: unset;
-    box-sizing: border-box;
-    display: block;
-    width: 100%;
-    padding: 6px var(--s3);
-    border-radius: var(--r);
-    font-size: var(--fs-sm);
-    color: var(--muted);
-    cursor: pointer;
+.set-network-list {
+    margin: var(--s2) 0 var(--s3);
+    padding-left: var(--s5);
 }
-.set-nav button:hover {
-    color: var(--fg);
-    background: var(--sunken);
-}
-.set-nav button.on {
-    color: var(--fg);
-    background: var(--surface);
-    box-shadow: inset 2px 0 0 var(--accent);
-}
-.set-nav button:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
+.set-network-list li + li {
+    margin-top: var(--s2);
 }
 .set-main [id^='set-'] {
     scroll-margin-top: var(--s4);
 }
-@media (max-width: 900px) {
-    .set-layout {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .set-nav {
-        position: static;
-    }
-    .set-nav ul {
-        flex-direction: row;
-        flex-wrap: wrap;
-    }
-    .set-nav button {
-        width: auto;
-    }
-}
 .set-applies {
     margin-top: var(--s1);
-}
-/* What leaves this computer: a row each, its state in a word, where it is changed and shown. */
-.out-list {
-    display: flex;
-    flex-direction: column;
-    margin-top: var(--s3);
-    border-top: 1px solid var(--line);
-}
-.out-row {
-    padding: var(--s3) 0;
-    border-bottom: 1px solid var(--line);
-}
-.out-main {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--s3);
-}
-.out-state {
-    flex: none;
-    font-size: var(--fs-sm);
-    padding: 1px var(--s2);
-    border-radius: var(--r-pill);
-    border: 1px solid var(--line);
-    color: var(--muted);
-}
-.out-state.on {
-    color: var(--accent-text);
-    border-color: var(--accent-line);
-}
-.out-state.off {
-    color: var(--faint);
-}
-.out-ways {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s4);
-    margin-top: var(--s1);
-}
-.out-ways .switch {
-    margin-right: var(--s2);
 }
 /* Words to hide: several at once. */
 .words-add {

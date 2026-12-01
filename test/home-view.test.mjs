@@ -19,7 +19,7 @@ test('the line under Home’s title says where sessions go, by the connected age
     // One line, Settings a click away; the usage report is not on it.
     const home = read('screens/home.js');
     // To Settings' list of what leaves this computer (Дополнение 19).
-    assert.match(home, /<p class="home-status">.*data-action="set-go" data-id="outgoing">Change<\/button><\/p>/);
+    assert.match(home, /<p class="home-status">.*data-action="set-go" data-id="sending">Change<\/button><\/p>/);
     assert.doesNotMatch(home, /usageLeaves/);
 });
 

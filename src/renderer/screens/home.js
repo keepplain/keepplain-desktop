@@ -131,7 +131,7 @@ function viewHome() {
 function statusLine(agents) {
     const line = sendingLine(agents, siteHost());
 
-    return `<p class="home-status">${icon(line.mode === 'off' ? 'lock' : 'cloud', 'sm')}<span>${esc(line.text)}</span><button class="link" data-action="set-go" data-id="outgoing">Change</button></p>`;
+    return `<p class="home-status">${icon(line.mode === 'off' ? 'lock' : 'cloud', 'sm')}<span>${esc(line.text)}</span><button class="link" data-action="set-go" data-id="sending">Change</button></p>`;
 }
 
 /** The field that searches the sessions: kept across draws, so what is typed in it stays. */
@@ -320,7 +320,7 @@ function footHtml() {
     const st = state.local?.status;
     const space = st?.built && !state.local.problem ? `The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button> · ` : '';
 
-    return `<p class="foot">${icon('shield', 'sm')}<span>${space}<button class="link" data-action="set-go" data-id="outgoing">What leaves this computer</button> · <button class="link" data-action="open" data-url="${esc(state.status?.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">Read more on ${esc(siteHost())}</button></span></p>`;
+    return `<p class="foot">${icon('shield', 'sm')}<span>${space}<button class="link" data-action="set-go" data-id="network">What leaves this computer</button> · <button class="link" data-action="open" data-url="${esc(state.status?.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">Read more on ${esc(siteHost())}</button></span></p>`;
 }
 
 /* ---------- actions ---------- */
