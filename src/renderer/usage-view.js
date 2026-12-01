@@ -2,7 +2,8 @@
 // `keepplain serve`'s usage.* methods answer (the plugin's scripts/local/serve.mjs, "The daily usage report"). The
 // report goes only with the person's yes, and the program sends it, not the app; what goes is shown exactly as it goes:
 // the JSON of each report (JSON.stringify(report, null, 2)) with the program's note beside each of its keys.
-import { alertHtml, esc, plural, LOCALE } from './lib/html.js';
+import { alertHtml, esc, plural } from './lib/html.js';
+import { dayLongText, dayText, momentText } from './lib/dates.js';
 
 /** The question, as the site's session proposed it: both answers of equal weight, none picked before. */
 export const QUESTION = {
@@ -51,20 +52,22 @@ export function countable(value, { on, allowed = null, refused = new Set() } = {
     return !allowed || allowed.includes(value);
 }
 
-const when = (iso, opts = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) => (iso ? new Date(iso).toLocaleString(LOCALE, opts) : '');
-const dayWords = (day) => (day ? new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
+// The one form of a date of the window (lib/dates.js).
+const when = (iso) => momentText(iso, { short: 'auto' });
+const since = (iso) => dayText(iso);
+const dayWords = (day) => (day ? dayLongText(`${day}T12:00:00Z`) : '');
 
 /** Where the reports stand, in a line: off, on and when the next goes, or why nothing goes now. */
 export function statusLine(st) {
     if (!st) return '';
     if (!st.on) return 'Off: nothing is counted and nothing is sent.';
-    const since = st.since ? ` since ${when(st.since, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+    const from = st.since ? ` since ${since(st.since)}` : '';
     const who = st.account ? ` for @${st.account}` : '';
-    if (st.blocked) return `On${since}${who}, but the site refused the sign-in, so nothing goes until you sign in again.`;
-    if (!st.signed_in) return `On${since}${who}. You are signed out here: the reports wait until you sign in.`;
-    if (st.retry_at && Date.parse(st.retry_at) > Date.now()) return `On${since}${who}. The site asked to wait: the next try is after ${when(st.retry_at)}.`;
+    if (st.blocked) return `On${from}${who}, but the site refused the sign-in, so nothing goes until you sign in again.`;
+    if (!st.signed_in) return `On${from}${who}. You are signed out here: the reports wait until you sign in.`;
+    if (st.retry_at && Date.parse(st.retry_at) > Date.now()) return `On${from}${who}. The site asked to wait: the next try is after ${when(st.retry_at)}.`;
 
-    return `On${since}${who}. A report goes once a day, for the day before.`;
+    return `On${from}${who}. A report goes once a day, for the day before.`;
 }
 
 /**

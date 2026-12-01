@@ -227,8 +227,8 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     assert.deepEqual(sent, [['storage.clear', { parts: ['worktree'] }]]);
     assert.match(done.text, /Recorded file changes: cleared: 11 MB back \(1 file\)\./);
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
-    // The window first; the clear after its yes, with the recorded changes only with their own yes.
-    assert.match(screen, /onYes: \(\) => clearParts\(freeUp\(u, pick\.ticked, \{ apart: pick\.apart \}\)\.parts\)/);
+    // The window first; the clear after its yes, with the recorded changes only with their own yes: run in
+    // test/screens/storage-free.test.mjs.
     assert.match(screen, /const r = await clearing\.clearMany\(parts\);/);
     // An index run holds what it is cleared under: "later", said of it, not of the index.
     const later = clearOutcome('worktree', { ok: false, code: -32004, error: 'An index run is going on', details: { why: 'indexing' } });

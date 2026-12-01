@@ -474,7 +474,7 @@ export function kindOf(name, part = {}) {
 /** What stops working, or gets poorer, once a part is cleared: one line. */
 export const AFTER_CLEAR = {
     index: 'Sessions, Search, Tasks, Statistics and Blame are empty until you read your sessions back.',
-    snapshots: '/keepplain:build no longer shows what changed at each turn of these sessions.',
+    snapshots: '/keepplain:build no longer shows what changed at each turn of these sessions, and recorded changes cleared can no longer be brought back from them.',
     worktree: 'Blame no longer tells which lines a command, another session or your own hand changed, and sent sessions go without these changes.',
     readers: 'Nothing is lost while the agents keep their sessions: each copy is written again when its session is next listed.',
     memory: 'Never cleared here: archive records one by one in Memory.',
@@ -486,12 +486,41 @@ export const FREE_PARTS = ['index', 'snapshots', 'readers'];
 export const FREE_APART = ['worktree'];
 
 /**
- * What the window frees: the parts ticked (and the recorded changes only with their own yes), never the memory or the
- * program; {parts, bytes}. A part with nothing in it is not sent.
+ * Where each part comes back from once cleared, one rule for the whole window (the program's storage.*: serve.mjs,
+ * Storage; serve-storage.mjs, restoreTheTree): the index from the agents' own files (not the sessions their agents
+ * removed since: index.gone); the copies of readers from the agents' own stores; the snapshots from nothing; the
+ * recorded changes from the snapshots of the last 14 days (storage.restore reads them), and only while tree.db is kept,
+ * which a clear of them with the index takes whole.
+ */
+export const COMES_BACK = { index: 'agents', readers: 'agents', snapshots: null, worktree: 'snapshots' };
+
+/**
+ * What clearing $parts together loses of the recorded changes for good, worked out from the whole set (any of them):
+ * the lines the window's own yes says, [] when it loses nothing of them. The recorded changes cleared come back from the
+ * snapshots unless those go too, or the index goes with them; the snapshots cleared alone take away the way back of
+ * changes cleared before (usage.parts.worktree.restorable).
+ */
+export function freeLoss(usage, parts = []) {
+    const picked = new Set(parts);
+    if (picked.has('worktree')) {
+        const whole = picked.has('index') ? 'with the index they go whole' : picked.has('snapshots') ? 'the snapshots they would come back from are cleared too' : null;
+        return [whole ? `none of the recorded changes come back: ${whole}` : 'the recorded changes of sessions older than 14 days do not come back'];
+    }
+    const restorable = Number(usage?.parts?.worktree?.restorable ?? 0);
+    if (picked.has('snapshots') && restorable > 0) return [`the recorded changes cleared before for ${sessions(restorable)} can no longer be brought back: their snapshots go now`];
+
+    return [];
+}
+
+/**
+ * What the window frees: the parts ticked with something in them, never the memory or the program. {parts, bytes, loss,
+ * ready}: loss, what the set loses for good (freeLoss); ready, whether it may go: a loss only with the person's own yes
+ * ($apart). Nothing ticked is dropped by itself: what is ticked is what goes, once it may.
  */
 export function freeUp(usage, ticked = [], { apart = false } = {}) {
     const has = (name) => (name === 'worktree' ? Number(usage?.parts?.worktree?.intervals ?? 0) > 0 : Number(usage?.parts?.[name]?.bytes ?? 0) > 0);
-    const parts = [...FREE_PARTS.filter((x) => ticked.includes(x)), ...(apart ? FREE_APART.filter((x) => ticked.includes(x)) : [])].filter(has);
+    const parts = [...FREE_PARTS, ...FREE_APART].filter((x) => ticked.includes(x) && has(x));
+    const loss = freeLoss(usage, parts);
 
-    return { parts, bytes: parts.reduce((sum, x) => sum + Number(usage?.parts?.[x]?.bytes ?? 0), 0) };
+    return { parts, bytes: parts.reduce((sum, x) => sum + Number(usage?.parts?.[x]?.bytes ?? 0), 0), loss, ready: parts.length > 0 && (!loss.length || apart) };
 }

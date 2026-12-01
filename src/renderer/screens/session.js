@@ -13,6 +13,7 @@
 // around them, and what the person opened and where they are stays. Opened from Sessions, from a Memory record (its
 // source turn), with openSession(id, {cursor, back}). Its state is state.session.
 import '../lib/site/transcript.css';
+import { momentText } from '../lib/dates.js';
 import './session.css';
 import { renderTurns, renderUnplacedSubagents } from '../lib/site/transcript-html.js';
 import { LOCALE, agentName, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
@@ -27,8 +28,8 @@ import { sentHtml } from '../sent-view.js';
 import { blameTrailHtml, blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
-import { go, keepElement, registerScreen } from '../shell.js';
-import { SESSION_MODES, addPart, callSummary, changeNotes, findCounter, findStep, modesFor, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { back as stepBack, before, go, keepElement, registerScreen } from '../shell.js';
+import { SESSION_MODES, addPart, callSummary, callsLine, changeNotes, findCounter, findStep, modesFor, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
 import { bestTitle, titleHint } from '../sessions-view.js';
 import { TOC_W, room, tocWidth } from '../room.js';
 import { markTerms } from '../search-view.js';
@@ -56,17 +57,33 @@ const KEEPS = ['confirm', 'task', 'blame'];
 
 /**
  * Opens a session: at its start, or at turn $cursor (a prompt, a search hit, a Memory record's source). back: the
- * screen the back button returns to. trail: the sessions left for this one through the head's links (followSession),
- * the last one first back: [{id, title, cursor, delta, back, trail}]; returning: back to one of them, at its place
- * (cursor and delta, as anchorAt keeps a place), unmarked. blame: opened from Blame's lines ({file, from, to}): the
- * trail at the top says so, "Blame › file › lines › session", each part a way back (screens/blame.js, bl-trail).
+ * screen it was opened from: the sidebar lights it (navAs), and the back button goes there when the window's history
+ * has nothing before it (a start from an editor's address). Every way back is a step of the one history (shell.js
+ * back): to a session left for this one at the turn it was at, to Blame's lines as they were left.
  */
-export function openSession(id, { cursor = null, back = 'sessions', find = null, trail = [], returning = false, delta = null, blame = null } = {}) {
-    dropSession();
-    // find: what was found at that turn (Search: {text, query, path}): shown once the turn is there (reveal).
-    state.session = { id, back, blame: back === 'blame' ? blame : null, cursor, trail, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
-    if (!returning) countAction('session_open');
+export function openSession(id, { cursor = null, back = 'sessions', find = null } = {}) {
+    sessionAt(id, { cursor, back, find });
+    countAction('session_open');
     go('session');
+}
+
+/**
+ * The state of session $id, the one before let go: at turn $cursor; returning (a step back to it), at the place it was
+ * left (cursor and delta, as anchorAt keeps one), unmarked. find: what was found at that turn (Search: {text, query,
+ * path}), shown once the turn is there (reveal).
+ */
+function sessionAt(id, { cursor = null, back = 'sessions', find = null, returning = false, delta = null } = {}) {
+    dropSession();
+    state.session = { id, back, cursor, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+}
+
+/** Where the person is in the session shown, as keys (the history's step): its id, the turn in view, its title for "Back to". */
+function placeOfSession() {
+    const sv = state.session;
+    if (!sv) return null;
+    const at = sv.phase === 'ready' && sv.store?.total ? anchorNow(sv) : null;
+    const title = sv.info?.session?.title || sv.prompts?.[0]?.text || null;
+    return { key: sv.id, id: sv.id, back: sv.back, title, cursor: at ? (at.end ? sv.store.total - 1 : at.cursor) : sv.cursor, delta: at && !at.end ? at.delta : null };
 }
 
 // What the site says of this session changed: its state in the head, read again (the turns stay as they are).
@@ -86,10 +103,8 @@ onBuildsChanged(async (ids) => {
 function followSession(id, cursor = null) {
     const sv = state.session;
     if (!sv || id === sv.id) return;
-    const at = sv.phase === 'ready' && sv.store.total ? anchorNow(sv) : null;
-    const title = sv.info?.session?.title || sv.prompts?.[0]?.text || 'the session';
-    const here = { id: sv.id, title, cursor: at?.end ? sv.store.total - 1 : (at?.cursor ?? null), delta: at && !at.end ? at.delta : null, back: sv.back, blame: sv.blame, trail: sv.trail };
-    openSession(id, { cursor, back: sv.back, blame: sv.blame, trail: [...sv.trail, here] });
+    // This one is kept at its turn in the history's step it leaves (placeOfSession): back returns there.
+    openSession(id, { cursor, back: sv.back });
 }
 
 /**
@@ -1433,16 +1448,22 @@ export function duration(ms) {
     return `${Math.floor(h / 24)} days ${h % 24} h`;
 }
 
-const when = (iso) => new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (iso) => momentText(iso);
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 
-/** Opened from Blame's lines: the trail of where it came from (blame.js), else the back button. */
+/**
+ * The way back, from the step before this one in the window's history: Blame's lines, the trail of where it came from
+ * (blame.js); another session, "Back to “its title”"; else the screen's name. Nothing before it: the screen it was
+ * opened from (its parent).
+ */
 function backButton(sv) {
-    const prev = sv?.trail?.at(-1);
-    if (!prev && sv?.back === 'blame' && sv.blame?.file) return blameTrailHtml(sv.blame, sv.info?.session?.title || (sv.phase === 'ready' ? 'Untitled session' : 'Session'));
-    const words = prev ? `Back to “${prev.title.length > 60 ? `${prev.title.slice(0, 59)}…` : prev.title}”` : (BACKS[sv?.back] ?? 'Back');
+    const prev = before(1);
+    const title = sv.info?.session?.title || (sv.phase === 'ready' ? 'Untitled session' : 'Session');
+    if (prev?.view === 'blame' && prev.place?.file) return blameTrailHtml(prev.place, title);
+    const other = prev?.view === 'session' ? prev.place?.title || 'the session' : null;
+    const words = other ? `Back to “${other.length > 60 ? `${other.slice(0, 59)}…` : other}”` : (BACKS[prev?.view ?? sv?.back] ?? 'Back');
 
-    return `<button class="back" data-action="sv-back"${prev ? ` title="${esc(prev.title)}"` : ''}>${icon('back', 'sm')}${esc(words)}</button>`;
+    return `<button class="back" data-action="sv-back"${other ? ` title="${esc(other)}"` : ''}>${icon('back', 'sm')}${esc(words)}</button>`;
 }
 
 /**
@@ -1506,7 +1527,7 @@ function headHtml(sv) {
     const sep = '<span class="sep"></span>';
     // The figures: a figure and its word each, in one even row; "files changed" opens the list of them, each with Blame.
     const figure = (f) => {
-        const inner = `<strong>${esc(f.value)}</strong><span>${esc(f.word)}</span>`;
+        const inner = `<strong>${esc(f.value)}</strong><span>${esc(f.word)}</span>${f.note ? `<span class="sv-fig-note">(${esc(f.note)})</span>` : ''}`;
         if (f.id !== 'files') return `<span class="sv-fig"${f.title ? ` title="${esc(f.title)}"` : ''}>${inner}</span>`;
         return `<span class="sv-files-at"><button class="sv-fig sv-files-btn" type="button" data-action="sv-files" aria-expanded="${Boolean(sv.filesOpen)}" title="${esc(f.title ?? 'The files it changed, each with Blame')}">${inner}${icon('chevron', 'sm')}</button>${filesHtml(sv)}</span>`;
     };
@@ -1658,7 +1679,7 @@ async function loadCalls(sv, { more = false } = {}) {
 
 function callsModeHtml(sv) {
     const cl = sv.cl;
-    const head = cl?.items ? `<div class="sv-mode-head"><p class="small muted">${plural(cl.calls, 'tool call')}, ${n(cl.failedCount)} failed. Open one to read it with its result in the conversation.</p>
+    const head = cl?.items ? `<div class="sv-mode-head"><p class="small muted">${esc(callsLine({ calls: cl.calls, failed: cl.failedCount }, sv.info?.stats))} Open one to read it with its result in the conversation.</p>
         <span class="sv-only-failed small"><span id="sv-only-failed">Only failed</span><label class="switch"><input type="checkbox" aria-labelledby="sv-only-failed" data-action="sv-calls-failed" ${cl.failed ? 'checked' : ''} ${cl.failedCount ? '' : 'disabled'}><span></span></label></span></div>` : '';
     let body;
     if (cl?.error) body = alertHtml('bad', cl.error);
@@ -1868,12 +1889,9 @@ function viewSession() {
 
 /* ---------- the screen ---------- */
 
+/** A step back along the window's history; with nothing before it, the screen it was opened from. */
 function back() {
-    const sv = state.session;
-    // Left for a linked session: back to that one, where its view was.
-    const prev = sv?.trail?.at(-1);
-    if (prev) return openSession(prev.id, { cursor: prev.cursor, delta: prev.delta, back: prev.back, blame: prev.blame, trail: prev.trail, returning: true });
-    go(sv?.back ?? 'sessions');
+    stepBack(state.session?.back ?? 'sessions');
 }
 
 function sendFromHere() {
@@ -1918,11 +1936,7 @@ function nextPrompt(sv, step) {
 /** The keys of the screen: j and k to the next and the previous prompt, g to "go to turn", Escape back. */
 function keydown(event) {
     const sv = state.session;
-    // Alt+←: back, as a browser's (to where it was opened from: Blame's lines, the search, a session left for this one).
-    if (sv && event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowLeft') {
-        event.preventDefault();
-        return back();
-    }
+    // Alt+← is the window's step back (parts/shortcuts.js), the same as this screen's back button.
     if (sv?.phase === 'ready' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && serves('sessions.find') && sv.store.total) {
         event.preventDefault();
         const input = document.getElementById('sv-find');
@@ -1982,6 +1996,13 @@ registerScreen({
         return back === 'search' ? 'search' : back === 'task' || back === 'tasks' ? 'tasks' : 'sessions';
     },
     view: viewSession,
+    place: placeOfSession,
+    // A step of the history back (or forward) to a session: opened again at the place it was left.
+    restore(p) {
+        if (!p?.id) return;
+        if (state.session?.id === p.id && state.session.phase === 'ready') return;
+        sessionAt(p.id, { back: p.back ?? 'sessions', cursor: p.cursor, delta: p.delta, returning: true });
+    },
     enter() {
         const sv = state.session;
         if (!sv) return go('sessions');
@@ -2065,7 +2086,7 @@ registerScreen({
             'sv-goto-turn': (el) => state.session && jumpTo(state.session, Number(el.dataset.turn)),
             'sv-reload': () => {
                 const sv = state.session;
-                if (sv) openSession(sv.id, { back: sv.back, cursor: sv.cursor, trail: sv.trail });
+                if (sv) openSession(sv.id, { back: sv.back, cursor: sv.cursor });
             },
             'sv-retry': () => retryPart(),
             'sv-index': () => turnOn(),
@@ -2094,8 +2115,9 @@ registerScreen({
                 const task = sv?.info?.session?.task;
                 if (!task?.id) return;
                 // Opened from this task's page: back there, as it was. Else its page, whose Back comes back here.
-                if (sv.back === 'task' && state.task?.id === task.id) return back();
-                openTask(task.id, { view: 'session', session: sv.id, back: sv.back });
+                const prev = before(1);
+                if (prev?.view === 'task' && prev.place?.id === task.id) return back();
+                openTask(task.id, { view: 'session' });
             },
             // The next part of a subagent's conversation (or the first again, after it could not be read).
             'sv-sub-more': (el) => {
@@ -2134,7 +2156,10 @@ registerScreen({
             // What is typed in "Turn #" is kept: the bar is drawn again with every render of the window (an index run's
             // progress twice a second, a part being read), and the field would come back empty.
             'sv-goto': (el) => {
-                if (state.session) state.session.gotoText = el.value;
+                // A turn's number only (finding 14: "jkg?" stayed in it): what is not a digit is not taken.
+                const digits = el.value.replace(/\D/g, '');
+                if (digits !== el.value) el.value = digits;
+                if (state.session) state.session.gotoText = digits;
             },
         },
         keydown: {

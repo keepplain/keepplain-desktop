@@ -32,18 +32,7 @@ test('the program’s filters go to sessions.list; with a program of 1.12.2026 i
     for (const on of [{ query: 'x' }, { project: 'p1' }, { agent: 'pi' }, { period: '7d' }, { period: 'range', from: '2026-11-01' }]) assert.equal(filtersOn({ ...NO_FILTERS, ...on }), true, JSON.stringify(on));
     assert.equal(filtersOn({ ...NO_FILTERS, query: '   ' }), false);
     assert.equal(filtersOn({ ...NO_FILTERS, period: 'range' }), false, '"Dates…" with none chosen filters nothing');
-    const screen = read('screens/sessions.js');
-    assert.match(screen, /const params = listParams\(ix, new Date\(\), \{ fresh: ix\.fresh \}\);/);
-    assert.doesNotMatch(screen, /x\.agent !== ix\.agent/, 'no agent filter of its own over the list held');
-});
-
-test('the filters stay when a session is opened and closed; one button clears them all', () => {
-    const screen = read('screens/sessions.js');
-    // They live in state.indexed, which entering and leaving the screen do not reset (only the scroll and the row).
-    const hooks = screen.slice(screen.indexOf("    enter() {\n        // Back from a session"), screen.indexOf('    keydown,\n    actions'));
-    assert.ok(hooks.length > 100);
-    assert.doesNotMatch(hooks, /NO_FILTERS|query: ''|agent: 'all'|period: 'any'|ix\.project = /);
-    assert.match(screen, /'clear-search': \(\) => \{\s*const server = ix\.project \|\| ix\.agent !== 'all' \|\| ix\.period !== 'any' \|\| \(ix\.fresh && ix\.query\.trim\(\)\);\s*Object\.assign\(ix, NO_FILTERS\);/);
+    // Each sent to the program by the screen, kept across a session opened, cleared at once: test/screens/sessions.test.mjs.
     assert.deepEqual({ ...NO_FILTERS }, { query: '', project: null, agent: 'all', period: 'any', from: '', to: '' });
 });
 
@@ -59,7 +48,6 @@ test('a name that says nothing is replaced by its task’s name when that says s
     assert.deepEqual(bestTitle({ title: '[image]', title_from: 'prompt', task: { title: 'Untitled' } }), { text: '[image]', from: 'prompt', own: null });
     assert.deepEqual(bestTitle({ title: null, task: null }), { text: 'Untitled session', from: null, own: null });
     assert.deepEqual(bestTitle({ title: '', task: { title: '[image]' } }), { text: 'Untitled session', from: null, own: null }, 'a task’s name that says nothing is not taken either');
-    assert.match(read('screens/sessions.js'), /const name = bestTitle\(x\);/);
 });
 
 test('opening is the row’s own action; Send… is in its menu, the sent mark stays in the row', () => {

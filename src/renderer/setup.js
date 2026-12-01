@@ -386,3 +386,17 @@ export function comparisonHtml() {
             <th scope="col">${icon('cloud', 'sm')}With cloud sync<small>Sent as your agents work</small></th></tr></thead>
         <tbody>${COMPARISON.map(([what, here, cloud]) => `<tr><th scope="row">${esc(what)}</th><td class="here">${esc(here)}</td><td>${esc(cloud)}</td></tr>`).join('')}</tbody></table>`;
 }
+
+/**
+ * Why an index run asked for did not start, in words, or null when it did (Дополнение 23, finding 9: the program said
+ * {started: true, run: null} and the window said nothing, its menu "Indexing stopped" for ever). Any answer that is not
+ * a run going is said: the program's refusal, a run with no process, a run that ended at once with its error.
+ */
+export function runStartError(r) {
+    if (!r?.ok) return `Could not start indexing: ${r?.error || 'KeepPlain did not answer.'}`;
+    const run = r.result?.run ?? null;
+    if (run?.error) return `Indexing did not start: ${run.error}`;
+    if (run?.status === 'failed') return 'Indexing did not start: it stopped at once, and KeepPlain gave no reason.';
+    if (!run) return r.result?.started === false ? 'Indexing did not start: KeepPlain gave no reason.' : 'Indexing did not start: the program gave no process for it.';
+    return null;
+}

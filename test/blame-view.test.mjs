@@ -1054,10 +1054,10 @@ test('the owner’s word: out of a file, back to Blame’s lists — the crumb, 
     // Esc: the selection first, then the legend's light, then the focus, then out — one step each.
     assert.match(screen, /\} else if \(b\.focus >= 0\) \{\s*b\.focus = -1;\s*paintRows\(\);\s*document\.activeElement\?\.blur\?\.\(\);\s*\} else closeFile\(\);/);
     // Out of the file: its state dropped, Opened in Blame untouched, the empty page drawn with its lists.
-    const close = screen.slice(screen.indexOf('function closeFile('), screen.indexOf('}', screen.indexOf('go(\'blame\');', screen.indexOf('function closeFile('))));
-    assert.match(close, /Object\.assign\(b, \{ file: null, doc: null, phase: 'empty'/);
-    assert.doesNotMatch(close, /opened/);
-    assert.match(close, /go\('blame'\);/);
+    const empty = screen.slice(screen.indexOf('function emptyFile('), screen.indexOf('/* ---------- the screen'));
+    assert.match(empty, /Object\.assign\(b, \{ file: null, doc: null, phase: 'empty'/);
+    assert.doesNotMatch(empty, /opened/);
+    assert.match(screen, /function closeFile\(\) \{\s*if \(!state\.blame\.file\) return;\s*emptyFile\(\);\s*go\('blame'\);/);
     const shell = readFileSync(new URL('../src/renderer/shell.js', import.meta.url), 'utf8');
     assert.match(shell, /go: \(el\) => \(el\.dataset\.view === state\.view && current\(\)\?\.again \? current\(\)\.again\(\) : go\(el\.dataset\.view\)\),/);
     assert.match(text(keysHtml()), /EscClose, then back to the files|Esc close, then back to the files/);
@@ -1185,13 +1185,10 @@ test('Blame’s workspace: a session opened from Blame says where it came from, 
     assert.match(html, /data-to="lines" data-file="F:\\shop\\src\\pay\.ts" data-from="5" data-to-line="7"/);
     assert.match(html, /<span class="here" aria-current="page"/, 'the session itself is not a way');
     assert.match(text(blameTrailHtml({ file: '/a/b.js', from: 9, to: 9 }, 'X')), /b\.js›line 9›X/);
-    const screen = readFileSync(new URL('../src/renderer/screens/blame.js', import.meta.url), 'utf8');
-    // Leaving for the session keeps the panel's place; the lines, their tab and the code's place are state.blame's.
-    assert.match(screen, /openSession\(e\.session, \{ cursor, back: 'blame', blame: leaveForSession\(\)/);
-    assert.match(screen, /if \(b\.returning\) \{[^]*?body\.scrollTop = b\.whyAt;/);
+    // Each crumb a step back along the window's history, back to the same lines and tab: run in
+    // test/screens/ways-back.test.mjs.
     const session = readFileSync(new URL('../src/renderer/screens/session.js', import.meta.url), 'utf8');
     assert.doesNotMatch(session, /back === 'blame' \? 'blame'/, 'the menu does not light Blame for a session');
-    assert.match(session, /event\.altKey && !event\.ctrlKey && !event\.metaKey && event\.key === 'ArrowLeft'\) \{\s*event\.preventDefault\(\);\s*return back\(\);/);
 });
 
 test('Blame’s workspace: the request shows its start with “Show full prompt”, no scroll of its own; the answer before what shows it', () => {

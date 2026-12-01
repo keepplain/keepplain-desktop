@@ -20,9 +20,7 @@ test('a name that says nothing: the first prompt’s line, else the task’s, el
     // A program from before gives no first_prompt_title: the session's head passes its first prompt.
     assert.equal(bestTitle({ title: '[image]' }, 'Line one of it\nline two').text, 'Line one of it');
     assert.equal(titleHint(bestTitle({ title: 'Fix the login' })), '');
-    // The same rule on Home and in a session's head.
-    assert.match(read('screens/home.js'), /\$\{esc\(bestTitle\(x\)\.text\)\}/);
-    assert.match(read('screens/session.js'), /const titleOf = \(sv\) => bestTitle\(sv\.info\.session, /);
+    // The same rule in the list, on Home and in a session's head, run: test/screens/{sessions,home,session}.test.mjs.
 });
 
 test('the list’s order and words are the program’s, the order kept; an older program: by activity, the words matched here', () => {
@@ -30,20 +28,12 @@ test('the list’s order and words are the program’s, the order kept; an older
     assert.equal(listFresh([{ id: 'a', files_changed: 0 }]), true);
     assert.equal(listFresh([{ id: 'a' }]), false, 'a program from before');
     const screen = read('screens/sessions.js');
-    // Kept across returns and restarts; the select only for a program that orders.
-    assert.match(screen, /globalThis\.localStorage\?\.setItem\('kp\.sessions\.sort', ix\.sort\);\s*refilter\(\);/);
-    assert.match(screen, /\$\{ix\.fresh \? `<label class="ix-pick"><span class="sr">Order<\/span>/);
-    // The words to the program a moment after typing, the list not read whole for them; its matches as it gives them.
-    assert.match(screen, /if \(!ix\.fresh\) return render\(\);\s*clearTimeout\(typed\);\s*typed = setTimeout\(\(\) => loadIndexed\(\{ quiet: true \}\), TYPED_MS\);/);
+    // The order and the words sent, the order kept across restarts: test/screens/sessions.test.mjs. Not run there yet:
+    // an older program's list matched here, and the matches as the program gives them.
+    assert.match(screen, /if \(!ix\.fresh\) return render\(\);/);
     assert.match(screen, /if \(ix\.fresh\) return pruneTrees\(ix\.list\);/);
     // By prompts the list has no days and is drawn in parts.
     assert.match(screen, /by === 'prompts' && groups\.at\(-1\)\.trees\.length >= CHUNK/);
-});
-
-test('a row says its files and tokens when it has them', () => {
-    const screen = read('screens/sessions.js');
-    assert.match(screen, /\.\.\.\(Number\(x\.files_changed\) \? \[`<span title="Files it changed, its subagents’ with them">\$\{plural\(Number\(x\.files_changed\), 'file'\)\} changed<\/span>`\] : \[\]\)/);
-    assert.match(screen, /\.\.\.\(Number\(x\.tokens\) \? \[/);
 });
 
 test('find in this session: “3 of 47”, Enter and Shift+Enter round the ends, Ctrl+F to the field', () => {
@@ -56,8 +46,8 @@ test('find in this session: “3 of 47”, Enter and Shift+Enter round the ends,
     assert.equal(findStep(4, 1, 5), 0);
     assert.equal(findStep(0, -1, 5), 4);
     assert.equal(findStep(0, 1, 0), -1);
+    // Ctrl+F, the words to the program, Enter to the first: test/screens/session.test.mjs.
     const screen = read('screens/session.js');
-    assert.match(screen, /event\.key\.toLowerCase\(\) === 'f' && serves\('sessions\.find'\)/);
     assert.match(screen, /return findGo\(sv, event\.shiftKey \? -1 : 1\);/);
     // The place shown as a search hit is: its excerpt and the words marked in the turn.
     assert.match(screen, /sv\.find = \{ cursor: item\.cursor, text: String\(item\.excerpt \?\? ''\)\.replace\(\/\^…\|…\$\/g, ''\), query: fd\.query\.trim\(\) \};/);
@@ -68,7 +58,7 @@ test('tool calls: a summary the program hides is said as it is, quietly; failed 
     assert.deepEqual(callSummary('git status'), { text: 'git status', quiet: false });
     const screen = read('screens/session.js');
     assert.match(screen, /\$\{sum\.quiet \? `<span class="faint">\$\{esc\(sum\.text\)\}<\/span>` : `<code class="sv-call-sum">/);
-    assert.match(screen, /\.\.\.\(cl\.failed \? \{ failed: true \} : \{\}\)/);
+    // "Only failed" sent to the program: test/screens/session.test.mjs.
 });
 
 test('changes say in words why a diff is missing or cut and where it came from; “N files changed” is one answer’s two lists', () => {

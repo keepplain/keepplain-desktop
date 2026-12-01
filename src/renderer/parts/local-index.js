@@ -11,7 +11,7 @@
 import { alertHtml, esc, icon } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { go, registerActions, setSideStatus } from '../shell.js';
-import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, newerIndexWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
+import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, newerIndexWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort, runStartError } from '../setup.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
 const FINISHED_SHOWN_MS = 9000;
@@ -150,8 +150,8 @@ export async function runIndex({ rebuild = false } = {}) {
     render();
     const r = await serve('index.run', rebuild ? { rebuild: true } : {});
     loc.busy = null;
-    if (!r.ok) loc.error = `Could not start indexing: ${r.error}`;
-    else if (r.result.run) loc.status = { ...loc.status, run: r.result.run };
+    loc.error = runStartError(r);
+    if (r.ok && r.result?.run && !loc.error) loc.status = { ...loc.status, run: r.result.run };
     render();
 }
 

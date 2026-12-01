@@ -8,6 +8,7 @@
 // last 30 days (state.sessions, core.js loadSessions), which the confirmation and Blame read too: those rows can be
 // sent but not opened. The index's list is state.indexed.
 import { AGENTS, LOCALE, addIcons, agentName, alertHtml, esc, icon, mark, plural, time } from '../lib/html.js';
+import { dayText, momentText } from '../lib/dates.js';
 import { refreshLists, virtualList } from '../lib/vlist.js';
 import { loadSessions, render, serve, state } from '../core.js';
 import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
@@ -197,7 +198,7 @@ function dayHeader(iso) {
     if (days === 1) return 'Yesterday';
     if (days > 1 && days < 7) return at.toLocaleDateString(LOCALE, { weekday: 'long' });
 
-    return at.toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+    return dayText(at, { short: 'auto' });
 }
 
 /**
@@ -236,7 +237,7 @@ function rowHtml(row, size, day = null) {
         ...(started ? [`<span class="ix-started" title="${esc(started)}">${icon('link', 'sm')}${esc(started)}</span>`] : []),
         ...(project ? [`<span>${esc(project)}</span>`] : []),
         // A session last active on another day than its tree (a child, or the parent of a newer one): its day too.
-        `<span class="when"${day && dayHeader(x.at) !== day ? ` title="${esc(new Date(x.at).toLocaleString(LOCALE))}"` : ''}>${day && dayHeader(x.at) !== day ? `${esc(dayHeader(x.at))}, ` : ''}${esc(time(x.at))}</span>`,
+        `<span class="when"${day && dayHeader(x.at) !== day ? ` title="${esc(momentText(x.at))}"` : ''}>${day && dayHeader(x.at) !== day ? `${esc(dayHeader(x.at))}, ` : ''}${esc(time(x.at))}</span>`,
         sizeOf(x),
         ...(Number(x.files_changed) ? [`<span title="Files it changed, its subagents’ with them">${plural(Number(x.files_changed), 'file')} changed</span>`] : []),
         ...(Number(x.tokens) ? [`<span title="${esc(`${Number(x.tokens).toLocaleString('en-US')} tokens, its subagents’ with them`)}">${esc(tokens(x.tokens))} tokens</span>`] : []),
@@ -282,7 +283,7 @@ function fallbackHtml() {
         <button class="ix-open" data-action="ix-open-session" data-id="${esc(x.id)}" title="Open ${esc(what)}">
             ${mark(x.agent, 'sm')}
             <span class="grow"><span class="what">${esc(what)}</span>
-                <span class="meta">${x.project ? `<span>${esc(x.project)}</span><span class="sep"></span>` : ''}<span class="when">${esc(new Date(x.last_active).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span><span class="sep"></span><span>${plural(x.prompts, 'prompt')}</span></span></span>
+                <span class="meta">${x.project ? `<span>${esc(x.project)}</span><span class="sep"></span>` : ''}<span class="when">${esc(momentText(x.last_active, { short: 'auto' }))}</span><span class="sep"></span><span>${plural(x.prompts, 'prompt')}</span></span></span>
         </button>
         <button class="btn sm ghost" data-action="send-session" data-id="${esc(x.id)}" data-agent="${esc(x.agent)}">${x.sent_at ? 'Send again' : 'Send…'}</button>
     </div>`;
@@ -652,6 +653,17 @@ registerScreen({
     keys: [["J K","or ↑ ↓ between sessions"], ["→ ←","unfold, fold the sessions it started"], ["Enter","open the session"], ["/","find by name or project"]],
     nav: { label: 'Sessions', icon: 'list' },
     view: viewSessions,
+    // The filters and the order (the history's step): a step back to the list finds it as it was asked for.
+    place() {
+        const f = { project: ix.project, agent: ix.agent, period: ix.period, from: ix.from, to: ix.to, query: ix.query, sort: ix.sort };
+        return { key: JSON.stringify(f), ...f };
+    },
+    restore(p) {
+        if (!p) return;
+        const { key, ...f } = p;
+        const now = { project: ix.project, agent: ix.agent, period: ix.period, from: ix.from, to: ix.to, query: ix.query, sort: ix.sort };
+        if (JSON.stringify(now) !== key) Object.assign(ix, f, { list: null, menu: null, scroll: 0, back: null });
+    },
     enter() {
         // Back from a session: the list where it was.
         if (ix.scroll) {

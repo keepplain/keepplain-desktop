@@ -1,0 +1,101 @@
+// The confirmation before a send, run as the window runs it (test/dom/app.mjs): opened from a session's "Send…" in the
+// list, it asks the command line for a preview of that session (what goes, where, what was hidden), sends only on the
+// person's Send, and leaving it without sending discards what was prepared.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fail, openApp, withEvents } from '../dom/app.mjs';
+import { result, typicalAnswers } from '../dom/answers.mjs';
+
+/** A preview as `keepplain preview --json` gives it (keepplain.mjs, JSON_OUT), for the session $s. */
+const preview = (s) => ({
+    session_id: s.id,
+    agent: s.agent,
+    site: 'http://127.0.0.1:9',
+    project: 'project-a',
+    folders: [],
+    repositories: [],
+    prompts: 6,
+    tool_calls: 40,
+    duration: '1 h 12 min',
+    size: { session: '2.1 MB', trimmed: '900 KB', compressed: '210 KB' },
+    git: ['main at 1a2b3c4'],
+    code: '3 files changed',
+    tokens: '1.2M tokens',
+    subagents: null,
+    library: null,
+    title: s.title,
+    fork: null,
+    includes: [],
+    continues: null,
+    goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] },
+    draft_url: null,
+    privacy: { findings: [{ n: 1, type: 'EMAIL', label: 'email address', count: 2, kept: false }], paths: 1, words_file: 'privacy.json' },
+    connected: true,
+});
+
+function sendAnswers() {
+    const answers = typicalAnswers();
+    answers.preview = ({ id }) => preview(result('sessions.list:tree').sessions.find((x) => x.id === id) ?? { id, agent: 'claude-code', title: 'A session' });
+    answers.discard = {};
+    answers.send = () => withEvents({}, [{ event: 'created', edit_url: 'http://127.0.0.1:9/builds/1/edit', space: { type: 'personal' } }, { event: 'done' }]);
+    return answers;
+}
+
+async function confirm(answers = sendAnswers()) {
+    const app = await openApp({ answers });
+    await app.go('sessions');
+    const row = app.$$('.ix-row').find((r) => r.querySelector('[data-action="ix-menu"]'));
+    await app.click(row.querySelector('[data-action="ix-menu"]'));
+    await app.click('[data-action="ix-send"]');
+    return { app, id: row.dataset.id };
+}
+
+test('Send… opens the confirmation: the preview of that session, where it goes and what was hidden', async () => {
+    const { app, id } = await confirm();
+    const asked = app.calls('preview').at(-1);
+    assert.equal(asked.id, id);
+    assert.equal(asked.space, null);
+    assert.match(app.text('.main'), /Who can see it Only you can see the draft\./);
+    assert.match(app.text('.main'), /1 value replaced with \[REDACTED\]/);
+    assert.match(app.text('.main'), /Email address · 2 places/);
+    assert.equal(app.calls('send').length, 0, 'nothing sent by opening it');
+    app.close();
+});
+
+test('Send sends that session, once; done, it says so', async () => {
+    const { app, id } = await confirm();
+    await app.click('[data-action="confirm-send"]');
+    assert.deepEqual(app.calls('send'), [{ id }]);
+    assert.equal(app.calls('discard').length, 0);
+    app.close();
+});
+
+test('leaving without sending discards what the preview prepared', async () => {
+    const { app, id } = await confirm();
+    await app.click('[data-action="cancel-confirm"]');
+    assert.equal(app.calls('send').length, 0);
+    assert.equal(app.calls('discard').at(-1).id, id);
+    assert.equal(app.screen(), 'sessions');
+    app.close();
+});
+
+test('not signed in: no Send to press', async () => {
+    const answers = sendAnswers();
+    const base = answers.preview;
+    answers.preview = (p) => ({ ...base(p), connected: false });
+    const { app } = await confirm(answers);
+    assert.equal(app.$('[data-action="confirm-send"]')?.disabled ?? true, true);
+    app.close();
+});
+
+test('the preview fails: its words, and Try again', async () => {
+    const answers = sendAnswers();
+    const base = answers.preview;
+    answers.preview = fail('The transcript could not be read.');
+    const { app } = await confirm(answers);
+    assert.match(app.text('.main'), /The transcript could not be read\./);
+    answers.preview = base;
+    await app.click('[data-action="retry-preview"]');
+    assert.ok(app.has('[data-action="confirm-send"]'));
+    app.close();
+});

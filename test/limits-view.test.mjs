@@ -1,7 +1,7 @@
 // The Plan limits screen (src/renderer/limits.js), from what `keepplain limits status --json` and `limits fit --json` give.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { meterLevel, money, nowHtml, planName, resetsIn, shareHtml, tokens, windowHtml } from '../src/renderer/limits.js';
+import { meterLevel, money, notEnoughWords, nowHtml, planName, resetsIn, shareHtml, tokens, windowHtml } from '../src/renderer/limits.js';
 import { readFileSync } from 'node:fs';
 
 const NOW = Date.parse('2026-11-08T12:00:00Z');
@@ -25,6 +25,12 @@ const fitted = {
     },
     families: { error: 0.06, weights: { opus: { relative: 1, low: 0.9, high: 1.1, share: 0.7, thin: false }, '<fable>': { relative: 1, share: 1, thin: false } } },
 };
+
+test('no estimate yet: three cases said apart — too few steps, all of them elsewhere, no price (finding 8, words ready)', () => {
+    assert.equal(notEnoughWords({ intervals: 9, usable: 9, needed: 24, why: 'few' }, 'Claude Code'), '9 of the 24 steps it needs so far. It takes a few days of ordinary work in Claude Code.');
+    assert.equal(notEnoughWords({ intervals: 314, usable: 0, needed: 24, why: 'elsewhere' }, 'Claude Code'), 'None of its 314 steps can be used yet: in each the plan was used elsewhere (claude.ai, another computer), not by Claude Code on this computer. It needs 24 steps of work here.');
+    assert.match(notEnoughWords({ intervals: 40, usable: 40, why: 'unpriced' }, 'Codex'), /^Its 40 steps have no list price/);
+});
 
 test('numbers: dollars, tokens and when a window resets', () => {
     assert.equal(money(11.84), '$11.84');

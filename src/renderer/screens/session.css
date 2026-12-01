@@ -188,6 +188,10 @@
     font-size: var(--fs-sm);
     color: var(--muted);
 }
+/* What a figure is made of, quietly beside it ("913 of its own, 7 by subagents"). */
+.sv-fig-note {
+    color: var(--faint, var(--muted));
+}
 .sv-fig strong {
     font-size: var(--fs-md, 15px);
     font-weight: 600;

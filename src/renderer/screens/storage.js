@@ -6,11 +6,12 @@
 // Settings card and from Home's card of this computer, Back returns there. Words and truths: ../storage-view.js. Its
 // state is state.storage.
 import { agentName, alertHtml, esc, icon, mark, AGENTS } from '../lib/html.js';
+import { clockText } from '../lib/dates.js';
 import { call, render, serve, state, toast } from '../core.js';
 import { projectLabel } from '../memory.js';
 import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-index.js';
 import { indexState, indexStateWords, runProgress } from '../setup.js';
-import { go, registerActions, registerScreen } from '../shell.js';
+import { back as stepBack, go, registerActions, registerScreen } from '../shell.js';
 import { AFTER_CLEAR, FREE_APART, FREE_PARTS, PARTS, clearOutcome, createClearing, freeUp, keepConfirm, keepFailed, keepLabel, keepOptions, kindOf, partCount, partOf, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
 import { openModal } from '../parts/modal.js';
 import './storage.css';
@@ -145,24 +146,29 @@ function freeUpWindow() {
         id: 'free-up', title: 'Free up space',
         body: () => {
             const f = freeUp(u, pick.ticked, { apart: pick.apart });
-            const both = pick.ticked.includes('index') && pick.ticked.includes('worktree') && pick.apart;
+            // What the parts picked lose for good together (storage-view.js freeLoss: one rule for any of them), said
+            // whole and asked for its own yes.
             return `<p class="m0">Pick what to clear. Your agents’ own files and the memory are never cleared here.</p>
                 <div class="st-picks">${FREE_PARTS.map((x) => row(x)).join('')}</div>
                 <h3 class="field-label">Cannot all come back</h3>
                 <div class="st-picks">${FREE_APART.map((x) => row(x)).join('')}</div>
-                ${pick.ticked.some((x) => FREE_APART.includes(x)) ? `<label class="st-apart"><input type="checkbox" data-action="modal-pick" data-apart="1" ${pick.apart ? 'checked' : ''}> I understand: the recorded changes of sessions older than 14 days do not come back${both ? ', and with the index they go whole (none can be brought back)' : ''}.</label>` : ''}
+                ${f.loss.length ? `<label class="st-apart"><input type="checkbox" data-action="modal-pick" data-apart="1" ${pick.apart ? 'checked' : ''}> I understand: ${esc(f.loss.join('; '))}.</label>` : ''}
                 <p class="st-sum"><strong>${f.parts.length ? `${esc(size(f.bytes))} will be freed` : 'Nothing picked yet'}</strong>${f.parts.length ? ` · ${esc(f.parts.map((x) => partOf(x).title).join(', '))}` : ''}</p>`;
         },
         yes: () => { const f = freeUp(u, pick.ticked, { apart: pick.apart }); return f.parts.length ? `Free ${size(f.bytes)}` : 'Free up space'; },
         danger: true,
-        yesOff: () => !freeUp(u, pick.ticked, { apart: pick.apart }).parts.length,
+        yesOff: () => !freeUp(u, pick.ticked, { apart: pick.apart }).ready,
         onChange: (el) => {
             if (el.dataset.apart) pick.apart = el.checked;
             else if (el.checked) pick.ticked.push(el.dataset.part);
             else pick.ticked = pick.ticked.filter((x) => x !== el.dataset.part);
-            if (!pick.ticked.some((x) => FREE_APART.includes(x))) pick.apart = false;
+            // Another set loses something else: the yes was to what it said then, and is asked again.
+            if (!el.dataset.apart) pick.apart = false;
         },
-        onYes: () => clearParts(freeUp(u, pick.ticked, { apart: pick.apart }).parts),
+        onYes: () => {
+            const f = freeUp(u, pick.ticked, { apart: pick.apart });
+            return f.ready ? clearParts(f.parts) : false;
+        },
     });
 }
 
@@ -218,7 +224,8 @@ async function rebuild() {
     if (!(await call('confirm', rebuildConfirm(st.usage, { run: loc.status?.run ?? null })))) return;
     st.result = null;
     await runIndex({ rebuild: true });
-    if (!loc.error) st.result = { kind: 'going', text: 'Every session is being read again: it goes on in the background, and the sidebar shows how far it is.', part: 'index' };
+    // Started, or why not: said where it was asked for (the sidebar's line says it too).
+    st.result = loc.error ? { kind: 'bad', text: loc.error, part: 'index' } : { kind: 'going', text: 'Every session is being read again: it goes on in the background, and the sidebar shows how far it is.', part: 'index' };
     render();
 }
 
@@ -318,8 +325,10 @@ function partRow(p) {
     } else if (p.part === 'memory') {
         ways = `<button class="btn sm ghost" id="st-memory" data-action="go" data-view="memory">Open Memory${icon('arrow', 'sm')}</button>`;
     } else if (p.part === 'worktree') {
+        // A way back only when something can come back: none left in the snapshots, the words above say so, with no
+        // button that brings back nothing (finding 17).
         const back = restoreState(part);
-        if (back && !newer()) {
+        if (back?.can && !newer()) {
             const off = st.restoring || restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) !== '';
             ways = `<button class="btn sm" id="st-restore" data-action="st-restore" ${off ? 'disabled' : ''}>${st.restoring ? '<span class="spinner"></span> Bringing back…' : `${icon('refresh', 'sm')}Bring back (${back.count.toLocaleString('en-US')} ${back.count === 1 ? 'session' : 'sessions'})`}</button>`;
             const why = st.restoring ? '' : restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() });
@@ -439,7 +448,7 @@ function viewStorage() {
     const clearingNote = clearing.busy()
         ? `<div class="note-line" role="status"><span class="spinner"></span><span class="grow"><strong>Clearing…</strong> A big index takes a few seconds.</span></div>`
         : '';
-    const failedRead = st.problem ? alertHtml('warn', `Could not read the sizes again: ${st.problem.text} They are as they were at ${new Date(st.at).toLocaleTimeString()}.`) : '';
+    const failedRead = st.problem ? alertHtml('warn', `Could not read the sizes again: ${st.problem.text} They are as they were at ${clockText(st.at)}.`) : '';
     const why = whyFreeOff();
     const all = st.result?.part === 'all' ? resultHtml(st.result) : '';
 
@@ -479,7 +488,7 @@ export function storageCard() {
 /* ---------- the screen ---------- */
 
 function back() {
-    go(st.back);
+    stepBack(st.back);
 }
 
 registerScreen({

@@ -218,8 +218,7 @@ async function disconnectNow() {
         state.wizard = freshWizard();
         state.account = null;
         state.cloud.saved = undefined;
-        state.view = 'welcome';
-        render();
+        go('welcome');
     }
 }
 

@@ -128,10 +128,11 @@
     margin-bottom: var(--s3);
 }
 
-/* Two cards side by side where there is room. */
+/* Two cards side by side where there is room: each as wide as its table of four columns needs (a name, the tokens, two
+   shares); narrower, one under the other (finding 11: at 760 the names broke letter by letter, "Only this" spilled). */
 .stx-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
     gap: 0 var(--s4);
 }
 

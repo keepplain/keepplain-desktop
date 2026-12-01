@@ -5,6 +5,7 @@
 // know and where the prices are from, below. Through `keepplain serve`: stats.usage, stats.prices (parts/prices.js).
 // Words and figures: ../stats-view.js (Дополнение 18). Its state is state.stats.
 import { addIcons, agentName, esc, icon, mark, AGENTS, LOCALE } from '../lib/html.js';
+import { dayLongText, dayText } from '../lib/dates.js';
 import { render, serve, state } from '../core.js';
 import { projectLabel } from '../memory.js';
 import { newerHtml } from '../parts/local-index.js';
@@ -128,8 +129,12 @@ function chipsHtml() {
 /** The main figures: the API equivalent (estimated), the tokens, the sessions; one quiet line of what is not in them. */
 function totalsHtml(u) {
     const t = u.total;
-    const s = Number(u.sessions) === 1 ? 'session' : 'sessions';
+    // The sessions counted are those with token counts (Дополнение 23, finding 12: "479 sessions" here, 555 in Sessions
+    // for the same days); the others are said under the figures, by agent.
+    const s = `${Number(u.sessions) === 1 ? 'session' : 'sessions'} with token counts`;
     const days = sx.period === 'all' ? `${s}, on ${n(u.days.length)} day${u.days.length === 1 ? '' : 's'}` : `${s} in ${periodWords()}`;
+    const without = Number(u.without_tokens?.sessions ?? 0);
+    const withoutLine = without ? `${n(without)} more ${without === 1 ? 'session' : 'sessions'} of the period have no token counts (${(u.without_tokens.agents ?? []).map((a) => `${a.agent_name} ${n(a.sessions)}`).join(', ')}): not in these figures.` : '';
     const quiet = quietLine(t, { going: indexState(state.local.status) === 'going' });
     const recount = recountText(u.recount_waiting);
     const going = indexState(state.local.status) === 'going' || state.local.busy === 'run';
@@ -142,6 +147,7 @@ function totalsHtml(u) {
             <div class="stat"><strong>${n(u.sessions)}</strong><span>${esc(days)}</span></div>
         </div>
         ${quiet ? `<p class="small muted stx-quiet">${esc(quiet)}</p>` : ''}
+        ${withoutLine ? `<p class="small muted stx-quiet">${esc(withoutLine)}</p>` : ''}
         ${sub ? `<p class="small muted stx-quiet" title="${esc(tokensFull(sub.tokens))}">Of these, ${esc(tokens(sub.tokens))} tokens${sub.cost ? ` (${esc(sub.cost)})` : ''} were spent by subagents of Claude Code sessions, counted in the session that ran them.</p>` : ''}
         ${recount ? `<p class="small muted stx-quiet" title="${esc(recount)}">${n(u.recount_waiting)} sessions wait to be counted again at the price table’s long-prompt threshold. ${going ? '<button class="link" data-action="ix-toggle">See how far it is</button>' : `<button class="link" id="stx-recount" data-action="ix-run" ${state.local.busy ? 'disabled' : ''}>Count them again</button>`}</p>` : ''}
     </section>`;
@@ -160,7 +166,7 @@ function daysHtml(u) {
     const value = (d) => Number(byCost ? d.usd ?? 0 : d.tokens ?? 0);
     const scale = niceScale(Math.max(...days.map(value), 0));
     const tick = (v) => (byCost ? `$${v >= 1000 ? `${(v / 1000).toLocaleString('en-US')}K` : v.toLocaleString('en-US')}` : tokens(v));
-    const dateWords = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const dateWords = (date) => dayLongText(`${date}T12:00:00`);
     const bars = days.map((d) => {
         const b = barShare(value(d), scale.top);
         const cost = d.usd === null ? 'no price' : money(d.usd ?? 0);
@@ -168,7 +174,7 @@ function daysHtml(u) {
         const tip = dayTip(d, { date: dateWords(d.date), cost, part, tokensText: tokens(d.tokens), raised: b.raised });
         return `<button type="button" class="stx-day${d.empty ? ' stx-none' : ''}${b.raised ? ' raised' : ''}" data-action="stx-day" data-date="${esc(d.date)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${d.empty ? ' disabled' : ''}><span data-grow="${(1 - b.share).toFixed(4)}"></span><span class="stx-fill" data-grow="${b.share.toFixed(4)}"></span></button>`;
     }).join('');
-    const label = (d) => new Date(`${d.date}T12:00:00`).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+    const label = (d) => dayText(`${d.date}T12:00:00`, { short: true });
     const mid = days[Math.floor(days.length / 2)];
 
     return `<section class="card stx-days-card" aria-labelledby="stx-h-days"><div class="card-head"><h2 id="stx-h-days" class="grow">By day</h2>

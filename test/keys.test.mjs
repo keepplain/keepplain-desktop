@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { COMMON_KEYS, createHistory, keysListHtml, shortcutOf, typingIn } from '../src/renderer/keys.js';
+import { COMMON_KEYS, keysListHtml, shortcutOf, typingIn } from '../src/renderer/keys.js';
 
 const read = (f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
 const key = (over) => ({ key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: { tagName: 'BODY' }, ...over });
@@ -54,31 +54,7 @@ test('Escape closes a window or a panel and gives the focus back to what opened 
     assert.match(read('screens/session.js'), /if \(event\.key === 'Escape' && !typing && sv\.phase === 'ready' && \(sv\.filesOpen \|\| sv\.privacyOpen\)\) \{/);
 });
 
-test('Alt+← and Alt+→ go along the screens gone through, as a browser’s history', () => {
-    const h = createHistory();
-    for (const v of ['home', 'sessions', 'session', 'sessions']) h.visit(v);
-    assert.equal(h.back(), 'session');
-    assert.equal(h.back(), 'sessions');
-    assert.equal(h.forward(), 'session');
-    h.visit('stats');
-    assert.equal(h.forward(), null, 'a new screen drops what was ahead');
-    assert.equal(h.back(), 'session');
-    h.visit('session');
-    assert.equal(h.now, 'session', 'the same screen twice in a row is one');
-    assert.equal(h.back(), 'sessions', 'not session again');
-    const small = createHistory(3);
-    for (const v of ['a', 'b', 'c', 'd']) small.visit(v);
-    assert.equal(small.size, 3);
-    assert.equal(createHistory().back(), null);
-    const one = createHistory();
-    one.visit('home');
-    assert.equal(one.back(), null, 'nothing before the first');
-    assert.equal(one.now, 'home');
-    // Moving along it adds nothing; a screen that went back along its own trail (a session) keeps Alt+← for itself.
-    const sc = read('parts/shortcuts.js');
-    assert.match(sc, /onViewShown\(\(view\) => \{\s*if \(!moving\) history\.visit\(view\);/);
-    assert.match(sc, /if \(event\.defaultPrevented \|\| state\.modal \|\| !document\.querySelector\('\.shell'\)\) return;/);
-});
+// Alt+← and Alt+→ along the window's one history: test/history.test.mjs, run on the screens in test/screens/ways-back.test.mjs.
 
 test('no status is a spinner alone; with less motion asked for, a spinner stands still', () => {
     const css = read('style.css');

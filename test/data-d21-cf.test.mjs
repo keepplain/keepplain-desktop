@@ -39,7 +39,7 @@ test('Try it on a text: what was found by kind, never a value; and that nothing 
     assert.deepEqual(trialLines({ found: [], paths: 0 }), ['Nothing found to hide in this text.']);
     const screen = read('screens/settings.js');
     assert.match(screen, /Checked on this computer: nothing is written, kept or sent\./);
-    assert.match(screen, /await serve\('privacy\.check', \{ text: t\.text\.slice\(0, 200_000\) \}\)/);
+    // The program's check of the text typed, and what it found: test/screens/settings.test.mjs.
     assert.match(screen, /if \(!serves\('privacy\.check'\)\) return '';/);
 });
 
@@ -66,7 +66,7 @@ test('the words decided: three phrases for indexing; values replaced, the user n
     assert.equal(sendFoundLine([{ type: 'USER_NAME' }]), 'Your user name replaced with [REDACTED]');
     assert.equal(sendFoundLine([{ type: 'IP' }]), '1 value replaced with [REDACTED]');
     assert.equal(sendFoundLine([]), 'No keys, tokens or addresses found');
-    assert.match(read('screens/confirm.js'), /<h2>\$\{esc\(sendFoundLine\(findings\)\)\}<\/h2>/);
+    // On the confirmation: test/screens/confirm.test.mjs.
     assert.equal(taskName({ title: '' }), 'Untitled task');
     assert.equal(taskName({ title: 'Auth' }), 'Auth');
     assert.match(read('screens/tasks.js'), /<span class="what">\$\{esc\(taskName\(task\)\)\}<\/span>/);

@@ -3,8 +3,9 @@
 // ask for, tokens and dollars written one way, the kinds of tokens, a model's price in words, where the price table is
 // from, the notes a figure carries, and the days of a period with the empty ones in their places. The figures are list
 // prices, never what the person paid: every text here keeps to that. No DOM: test/stats-view.test.mjs checks it.
+import { dayText, momentText } from './lib/dates.js';
 
-const n = (value) => Number(value ?? 0).toLocaleString('en-US');
+const n =(value) => Number(value ?? 0).toLocaleString('en-US');
 
 /* ---------- periods ---------- */
 
@@ -223,15 +224,9 @@ export const longModels = (models) => (models ?? []).filter((m) => Number(m.long
 
 /* ---------- where the prices are from ---------- */
 
-const when = (value, locale) => {
-    if (value === null || value === undefined) return null;
-    const d = new Date(typeof value === 'number' ? value : Date.parse(value));
-    return Number.isFinite(d.getTime()) ? d.toLocaleString(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
-};
-const dateOf = (value, locale) => {
-    const d = new Date(typeof value === 'number' ? value : Date.parse(value));
-    return Number.isFinite(d.getTime()) ? d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : String(value ?? '');
-};
+// The one form of a date of the window (lib/dates.js); not a time: null, or the value as it came for a table's version.
+const when = (value) => momentText(value) || null;
+const dateOf = (value) => dayText(value) || String(value ?? '');
 /** Words ended as a sentence: a full stop unless they end in one already (the program's error may end in "?"). */
 const sentence = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
 const hostOf = (url) => {

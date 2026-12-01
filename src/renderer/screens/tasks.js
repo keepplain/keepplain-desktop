@@ -14,6 +14,7 @@
 // draw the page around them, so a scroll goes on and the keys stay where they are. Its words and the arithmetic of
 // pages and answers are ../tasks-view.js. Its state is state.tasks; the task open is state.task.
 import { LOCALE, addIcons, agentName, ago, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
+import { momentText } from '../lib/dates.js';
 import { mountLists, redrawList, refreshLists, virtualList } from '../lib/vlist.js';
 import { render, serve, state, toast } from '../core.js';
 import { newerHtml } from '../parts/local-index.js';
@@ -21,7 +22,7 @@ import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
 import { indexState } from '../setup.js';
-import { go, keepElement, registerScreen } from '../shell.js';
+import { back as stepBack, before, go, keepElement, registerScreen } from '../shell.js';
 import { LINKS, THRESHOLDS, UNDO_METHOD, createDoubts, createPages, decideOutcome, lastActive, likeness, scoreText, sureness, withdrawOutcome, taskName } from '../tasks-view.js';
 import { setTaskOpener } from '../task-link.js';
 import { closeSession, openSession } from './session.js';
@@ -83,7 +84,7 @@ const projectName = (p) => p?.name ?? (p?.root ? p.root.split(/[\\/]/).filter(Bo
 const projectOf = (key) => tk.projects?.find((p) => p.key === key) ?? null;
 const titleOf = (x) => x?.title || 'Untitled session';
 const when = (iso) => (iso ? ago(iso) : '');
-const dateTime = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', ...(new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : '');
+const dateTime = (iso) => momentText(iso, { short: 'auto' });
 const marks = (agents = []) => `<span class="tk-marks">${agents.slice(0, 3).map((a) => mark(a, 'xs')).join('')}</span>`;
 const sep = '<span class="sep"></span>';
 
@@ -819,6 +820,12 @@ registerScreen({
     keys: [["↑ ↓","between tasks"], ["Home End","the first, the last"], ["Enter","open"], ["Ctrl Z","undo the last answer"]],
     nav: { label: 'Tasks', icon: 'tasks', badge: () => tk.doubtCount ?? state.local.status?.doubts ?? 0 },
     view: viewTasks,
+    // The tab shown (the history's step); a step back to the list finds it as it was left.
+    place: () => ({ key: 'tasks', tab: tk.tab }),
+    restore(p) {
+        if (p?.tab) tk.tab = p.tab;
+        tk.returning = true;
+    },
     enter() {
         const first = !dom;
         if (first) {
@@ -945,15 +952,24 @@ async function loadTask({ quiet = false } = {}) {
 
 const BACKS = { tasks: () => (tk.tab === 'doubts' ? 'Waiting for you' : 'Tasks'), search: () => 'Search', session: () => 'Session' };
 
+/** A step back along the window's history (the list, a search, a session as it was left); nothing before it, Tasks. */
 function taskBack() {
-    const b = state.task?.back ?? { view: 'tasks' };
-    if (b.view === 'session') {
-        // The session it was opened from is kept as it was (screens/session.js); another one opened since: from the start.
-        if (state.session?.id === b.session && state.session.phase === 'ready') return go('session');
-        return openSession(b.session, { back: b.back ?? 'sessions' });
-    }
-    if (b.view === 'tasks') tk.returning = true;
-    go(b.view);
+    stepBack(state.task?.back?.view === 'search' ? 'search' : 'tasks');
+}
+
+/** Where the person is on a task's page, as keys (the history's step): the task, its session row, the scroll. */
+function placeOfTask() {
+    const open = state.task;
+    if (!open) return null;
+    const el = document.activeElement?.closest?.('.tk-sopen');
+    return { key: open.id, id: open.id, from: open.back?.view ?? 'tasks', sel: el ? Number(el.dataset.i) : open.sel, scroll: document.querySelector('.main')?.scrollTop ?? open.scroll ?? 0 };
+}
+
+/** A step of the history back (or forward) to a task's page: as it was left, or that task opened again. */
+function restoreTask(p) {
+    if (!p?.id) return;
+    if (state.task?.id === p.id && state.task.data) return Object.assign(state.task, { returning: true, sel: p.sel ?? 0, scroll: p.scroll ?? 0 });
+    state.task = { id: p.id, back: { view: p.from ?? 'tasks' }, data: null, error: null, code: null, sel: p.sel ?? 0, scroll: p.scroll ?? 0, returning: false };
 }
 
 function sessionRow(s, i, task) {
@@ -1015,7 +1031,8 @@ function paintTask() {
 const error = (open) => (open.error && open.data ? alertHtml('bad', `Could not read it again: ${open.error}`) : '');
 
 function viewTask() {
-    const label = BACKS[state.task?.back?.view]?.() ?? 'Back';
+    // The words of the way back: the step before in the window's history (the list, a search, a session).
+    const label = BACKS[before(1)?.view ?? state.task?.back?.view]?.() ?? 'Back';
 
     return `<div class="page tk-page"><button class="back" data-action="tk-back">${icon('back', 'sm')}${esc(label)}</button>
         <div data-keep="task-body"></div></div>`;
@@ -1062,6 +1079,8 @@ registerScreen({
         return state.task?.back?.view === 'search' ? 'search' : 'tasks';
     },
     view: viewTask,
+    place: placeOfTask,
+    restore: restoreTask,
     enter() {
         const open = state.task;
         if (!open) return go('tasks');

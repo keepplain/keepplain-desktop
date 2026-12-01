@@ -16,13 +16,14 @@
         "watch": "node scripts/build-renderer.mjs --watch",
         "stage-cli": "node scripts/stage-cli.mjs",
         "dist": "node scripts/build-renderer.mjs && node scripts/stage-cli.mjs && electron-builder --publish never",
-        "test": "node --test \"test/*.test.mjs\"",
+        "test": "node --test \"test/*.test.mjs\" \"test/screens/*.test.mjs\"",
         "dist:store": "node scripts/dist-store.mjs"
     },
     "devDependencies": {
         "electron": "44.5.1",
         "electron-builder": "26.15.3",
-        "esbuild": "0.28.2"
+        "esbuild": "0.28.2",
+        "jsdom": "28.1.0"
     },
     "build": {
         "appId": "com.keepplain.desktop",

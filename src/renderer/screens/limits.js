@@ -1,6 +1,7 @@
 // Plan limits: what a percent of the Claude or ChatGPT plan is worth, measured on this computer (`keepplain limits`).
 // The numbers and bars are drawn by ../limits.js. Its state is state.limits.
 import { alertHtml, esc, icon, plural, LOCALE } from '../lib/html.js';
+import { dayText } from '../lib/dates.js';
 import { AGENT_NAMES, nowHtml, planName, shareHtml, windowHtml } from '../limits.js';
 import { call, friendly, render, state, toast } from '../core.js';
 import { registerScreen } from '../shell.js';
@@ -96,7 +97,7 @@ function viewLimits() {
             <p class="small muted">It records in the Claude app through the KeepPlain plugin, and in the terminal through Claude Code's status line (yours keeps showing what it showed). None of it leaves this computer unless you turn on sending.</p>
             <div class="card-foot"><button class="btn primary" data-action="limits-install" ${l.busy ? 'disabled' : ''}>${icon('gauge', 'sm')}Start recording</button></div></div>`);
     }
-    const since = st.first ? new Date(st.first).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' }) : null;
+    const since = st.first ? dayText(st.first, { short: 'auto' }) : null;
     const none = codex ? 'No Codex session of the last four weeks on this computer has its limits yet: work in Codex for a while.' : 'No samples yet: use Claude Code for a while.';
     let body = `${l.error ? alertHtml('bad', l.error) : ''}<div class="card"><div class="row"><div class="grow"><h2 class="m0">${esc(planName(l.agent, st.plan))}</h2>
         <p class="small muted m0">${st.samples ? `${plural(st.samples, 'sample')} since ${esc(since)}${codex ? ', from your Codex sessions' : ''}` : none}</p></div></div>${nowHtml(st, Date.now(), l.fit)}</div>`;

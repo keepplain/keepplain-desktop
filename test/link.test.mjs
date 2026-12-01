@@ -140,7 +140,7 @@ test('one app: a second start hands over its command line and quits; the window 
     assert.match(app, /startLocal\(\);\s*takeLinks\(call\);\s*return;/);
     // On the welcome: what waits is said; it opens at the welcome's end (both ways out of it).
     assert.match(main, /if \(method === 'linkPeek'\) return links\.peek\(\);/);
-    assert.match(app, /render\(\);\s*sayLinkWaits\(\);/);
+    assert.match(app, /go\('welcome'\);[^]*?\n\s*sayLinkWaits\(\);/);
     const welcome = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'welcome.js'), 'utf8');
     assert.equal((welcome.match(/go\('home'\);\s*(?:\/\/[^\n]*\n\s*)?takeLinks\(call\);/g) ?? []).length, 2);
 });

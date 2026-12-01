@@ -9,7 +9,11 @@
 //                another screen. badge(): a number to show on the button (what waits there), or 0 / null for none
 //   navAs        the sidebar button lit while it shows (the confirmation lights Sessions)
 //   frame        false: drawn without the sidebar (the welcome)
-//   enter()      it was opened (go): load what it shows
+//   enter()      it was opened (go, or a step of the history): load what it shows
+//   place()      where the person is on it, as keys only (a session's id and turn, a file and its lines, the filters):
+//                kept in the history's step when they go elsewhere
+//   restore(p)   a step back (or forward) to it: its state set to place p, before its enter reads it as on any way in
+//   passing      true: not a step of the history of its own (the confirmation): shown over the screen it came from
 //   leave(next)  another screen is asked for while it shows: return true when it took care of going there
 //   focus()      the window came back after a while: read again what may have changed
 //   keydown(e)   a key while it shows
@@ -26,10 +30,13 @@ import { brand, esc, icon } from './lib/html.js';
 import { mountLists, refreshLists } from './lib/vlist.js';
 import { openBlame } from './blame-link.js';
 import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
+import { createHistory } from './history.js';
 import { menuOf } from './menu.js';
 import { room } from './room.js';
 
 const REFRESH_ON_FOCUS_MS = 30_000;
+/** The steps the history keeps: past them the oldest go (a person never steps back fifty screens). */
+const HISTORY_STEPS = 50;
 
 const screens = new Map();
 const actions = { click: new Map(), change: new Map(), input: new Map(), keydown: new Map() };
@@ -263,13 +270,69 @@ function controlOf(el) {
 
 /* ---------- going between screens ---------- */
 
-export function go(view) {
-    if (current()?.leave?.(view)) return;
+/**
+ * The window's one history (history.js; Дополнение 23, finding 6): a step is a screen and its place there (a screen's
+ * place(): only the keys of where the person is, never what it shows). Every way into a screen is go(), and every way
+ * back is back(): its button, Escape, Alt+← and the mouse's back button, a crumb of a trail.
+ */
+const history = createHistory(HISTORY_STEPS);
+const placeOf = (view) => screens.get(view)?.place?.() ?? null;
+
+/** Shows $view: drawn, at its top, then its enter reads what it shows (the one path in, also for a step back). */
+function show(view) {
     state.view = view;
     render();
     document.querySelector('.main')?.scrollTo(0, 0);
     screens.get(view)?.enter?.();
 }
+
+/**
+ * A screen that is not a step of its own (passing: the confirmation before a send, whose preview is let go as it is
+ * left): shown over the step it was opened from, which back returns to; never gone back or forward to.
+ */
+const passing = (view) => Boolean(screens.get(view)?.passing);
+
+/** To $view, a new step of the history; where the person is on the screen left is kept in its step. */
+export function go(view) {
+    // Where the person is, read before the screen lets go of it (a session leaving drops its turns).
+    const here = placeOf(state.view);
+    if (current()?.leave?.(view)) return;
+    if (screens.has(state.view) && !passing(state.view)) history.keep(here);
+    show(view);
+    if (!passing(view)) history.visit(view, placeOf(view));
+}
+
+/**
+ * Along the history: $n steps back (a crumb further back is more than one), or one forward (n -1). The step's screen
+ * is given its place again (its restore) and entered the one way (show); $adjust changes the place on the way (a crumb
+ * that goes to the file rather than its lines). False when there is no such step: the caller goes to the screen's
+ * parent instead. From a passing screen, one back is the step it was shown over.
+ */
+export function step(n = 1, adjust = null) {
+    const over = passing(state.view);
+    const k = n > 0 && over ? n - 1 : n;
+    const target = k >= 0 ? history.peek(k) : history.peek(-1);
+    if (!target) return false;
+    const here = placeOf(state.view);
+    if (current()?.leave?.(target.view)) return true;
+    if (screens.has(state.view) && !over) history.keep(here);
+    if (k > 0) history.back(k);
+    else if (k < 0) history.forward();
+    const place = adjust ? adjust(target.place) : target.place;
+    if (adjust) history.keep(place);
+    screens.get(target.view)?.restore?.(place);
+    show(target.view);
+    return true;
+}
+
+/** Back one step, else to $parent (a screen opened with nothing before it: a start from an editor's address). */
+export function back(parent = null) {
+    if (step(1)) return;
+    if (parent) go(parent);
+}
+
+/** The step $n back, as it is (a back button's words, a trail's crumbs): {view, place} or null. */
+export const before = (n = 1) => history.peek(n);
 
 /** The sidebar folded to its icons, or opened again: kept across restarts (room.js). */
 export function toggleSide() {

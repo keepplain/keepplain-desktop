@@ -1,4 +1,5 @@
 // What every screen draws with: escaping, icons, the logo, agent marks, alerts, and words for times and counts. Pure
+import { clockText, dayText } from './dates.js';
 // functions of their arguments; text from sessions is the person's own, so all of it goes through esc.
 
 // The site's agent glyphs (resources/js/lib/format.ts, agentGlyph).
@@ -93,10 +94,10 @@ export function ago(iso) {
     const d = Math.round(h / 24);
     if (d < 30) return `${plural(d, 'day')} ago`;
 
-    return new Date(iso).toLocaleDateString(LOCALE);
+    return dayText(iso);
 }
 
-export const time = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+export const time = (iso) => clockText(iso);
 
 /** "Today", "Yesterday", "Monday", or the date: the headers of the sessions list. */
 export function dayOf(iso) {
@@ -107,7 +108,7 @@ export function dayOf(iso) {
     if (days === 1) return 'Yesterday';
     if (days < 7) return at.toLocaleDateString(LOCALE, { weekday: 'long' });
 
-    return at.toLocaleDateString(LOCALE, { month: 'long', day: 'numeric' });
+    return dayText(at, { short: 'auto' });
 }
 
 export function alertHtml(kind, text, details = null) {

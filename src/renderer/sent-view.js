@@ -4,6 +4,7 @@
 // share, published_at, updated_at, checked_at}). The contract is the header of the plugin's scripts/local/serve.mjs,
 // "What became of the sessions sent".
 import { addIcons, esc, icon, LOCALE } from './lib/html.js';
+import { momentText } from './lib/dates.js';
 
 // A link (Copy link here; the Session screen's links to other sessions use it too).
 addIcons({ link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>' });
@@ -70,7 +71,7 @@ export function sentActions(sent) {
     return { copy, open: b.url ?? null, edit, why };
 }
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const when = (iso) => momentText(iso, { short: 'auto' });
 
 /**
  * When the site was last asked, said when it matters: it could not be asked since ($builds.failed: "shown as it was

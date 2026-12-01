@@ -595,6 +595,13 @@ registerScreen({
     keys: [["↓","from the field to the results"], ["↑ ↓","between results"], ["Enter","open the first result, or the one the keys are on"], ["Esc","clear the field"]],
     nav: { label: 'Search', icon: 'search' },
     view: viewSearch,
+    // The words and the project (the history's step): a step back to Search finds its results as they were.
+    place: () => ({ key: `${sr.project ?? ''}|${sr.query ?? ''}`, query: sr.query ?? '', project: sr.project ?? null }),
+    restore(p) {
+        if (!p || (p.query === sr.query && p.project === sr.project)) return;
+        Object.assign(sr, { query: p.query, project: p.project, opened: null, stale: true });
+        if (dom) dom.input.value = p.query;
+    },
     enter() {
         const first = !dom;
         if (first) {
@@ -614,7 +621,12 @@ registerScreen({
         } else focusField({ select: !first });
         if (first) paint();
         if (!sr.projects || sr.problem) loadProjects().then((ok) => ok && ask());
-        else paintProjects();
+        else {
+            paintProjects();
+            // A step of the history to other words: asked as typed.
+            if (sr.stale) ask();
+        }
+        sr.stale = false;
     },
     leave(next) {
         if (next !== 'session' && next !== 'task') sr.opened = null;

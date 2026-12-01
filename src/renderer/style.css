@@ -332,6 +332,13 @@ details:not(.kt-doc *) pre {
 
 /* ================================================================ text */
 
+/* A person's or an agent's text as they wrote it (a record, its reason, a quote): its line breaks kept, runs of
+   spaces folded, a long word broken where it must. Every place that shows such text has it. */
+.written {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 .muted {
     color: var(--muted);
 }

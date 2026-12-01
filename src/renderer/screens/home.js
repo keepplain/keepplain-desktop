@@ -4,6 +4,7 @@
 // decision; the recent sessions, to go on with one; the agents, a line each with their switches; the import of past
 // sessions while it goes; and the last session sent, as one line. Words and rules: ../home-view.js.
 import { agentName, ago, alertHtml, esc, icon, mark, plural, LOCALE } from '../lib/html.js';
+import { momentText } from '../lib/dates.js';
 import { call, checkAccount, connectedAgents, friendly, loadStatus, onStatus, render, serve, siteHost, state, toast } from '../core.js';
 import { RECENT, agentLine, homeTiles, sendingLine, waitingRows } from '../home-view.js';
 import { waitingTotal } from '../memory.js';
@@ -256,7 +257,7 @@ function pastCard(p) {
     const why = p.status === 'login'
         ? p.why === 'login' ? 'Your sign-in was not accepted: sign in again and it goes on.' : 'It starts once you sign in.'
         : p.next_at
-          ? `${p.why === 'daily_limit' ? 'Today’s share is in' : 'KeepPlain could not be reached'}; the rest go on ${esc(new Date(p.next_at).toLocaleString(LOCALE))} or later, when an agent session starts.`
+          ? `${p.why === 'daily_limit' ? 'Today’s share is in' : 'KeepPlain could not be reached'}; the rest go on ${esc(momentText(p.next_at))} or later, when an agent session starts.`
           : p.active
             ? 'Oldest first, one every 15 seconds, while your agents work as usual.'
             : 'It goes on when an agent session starts.';

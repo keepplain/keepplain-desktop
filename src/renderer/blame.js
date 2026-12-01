@@ -5,6 +5,7 @@
 // sessions, so everything is escaped. The screen (screens/blame.js) keeps the state and the DOM.
 
 import { AGENTS, LOCALE, agentClass } from './lib/html.js';
+import { clockText, dayText, momentText } from './lib/dates.js';
 import { indexStateWords } from './setup.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -53,9 +54,9 @@ export function highlight(line) {
     return out + esc(String(line).slice(last));
 }
 
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
-const clock = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
-export const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const day = (iso) => dayText(iso);
+const clock = (iso) => clockText(iso);
+export const when = (iso) => momentText(iso);
 const n = (v) => Number(v ?? 0).toLocaleString('en-US');
 
 /** How long ago, as short as the gutter has room for: "40 min", "5 h", "9 d", "7 wk", "2 mo", "1 y". */

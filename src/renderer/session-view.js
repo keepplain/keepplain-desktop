@@ -314,7 +314,7 @@ export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText
     const figures = [
         { id: 'prompts', value: num(stats.prompts), word: word(stats.prompts ?? 0, 'prompt') },
         ...(stats.messages ? [{ id: 'messages', value: num(stats.messages), word: word(stats.messages, 'message from sessions', 'messages from sessions') }] : []),
-        { id: 'calls', value: num(stats.calls), word: word(stats.calls ?? 0, 'tool call'), title: sub(stats.subagent_calls, stats.calls, 'tool calls') },
+        { id: 'calls', value: num(stats.calls), word: word(stats.calls ?? 0, 'tool call'), title: sub(stats.subagent_calls, stats.calls, 'tool calls'), note: callsNote(stats) },
         ...(changed ? filesFigure(changed) : stats.files ? [{ id: 'files', value: num(stats.files), word: word(stats.files, 'file changed', 'files changed'), title: sub(stats.subagent_files, stats.files, 'files changed') }] : []),
         { id: 'turns', value: num(total), word: word(total, 'turn') },
         ...(t ? [{ id: 'tokens', value: tokensText(t), word: 'tokens', title: `${num(t)} tokens${st ? `, ${num(st)} of them its subagents spent (${st / t < 0.01 ? '<1' : Math.round((st / t) * 100)}%): counted with this session` : ''}` }] : []),
@@ -322,6 +322,26 @@ export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText
     ];
 
     return figures.map((f) => ({ title: null, ...f }));
+}
+
+/**
+ * The calls of a session that ran subagents, said apart beside the head's figure (Дополнение 23, finding 7: the head
+ * said 920 and the Tool calls tab 913, both right): "913 of its own, 7 by subagents"; null without subagents' calls.
+ */
+export function callsNote(stats = {}) {
+    const by = Number(stats.subagent_calls ?? 0);
+    if (!by) return null;
+    return `${num(Number(stats.calls ?? 0) - by)} of its own, ${num(by)} by subagents`;
+}
+
+/**
+ * The Tool calls tab's line: its own calls (sessions.calls lists those) and how many failed, and, when its subagents
+ * made some, how many more they made and where to read them, in the same words as the head (callsNote).
+ */
+export function callsLine({ calls = 0, failed = 0 } = {}, stats = {}) {
+    const by = Number(stats.subagent_calls ?? 0);
+    const own = `${num(calls)} ${word(calls, 'tool call')}${by ? ' of its own' : ''}, ${num(failed)} failed.`;
+    return by ? `${own} ${num(by)} more by its subagents, in their blocks in the conversation.` : own;
 }
 
 /**

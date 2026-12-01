@@ -3,7 +3,7 @@
 import { agentName, alertHtml, capital, esc, icon, mark, plural } from '../lib/html.js';
 import { call, friendly, loadSessions, loadStatus, render, state } from '../core.js';
 import { countAction } from '../parts/usage.js';
-import { go, registerScreen } from '../shell.js';
+import { back as stepBack, go, registerScreen } from '../shell.js';
 import { sendFoundLine } from '../session-view.js';
 
 state.confirm = null;
@@ -16,8 +16,8 @@ export async function openConfirm(id, agent, { session: given = null, back = 'se
     const session = given ?? state.sessions.list?.find((s) => s.id === id && s.agent === agent);
     if (!session) return;
     state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
-    state.view = 'confirm';
-    render();
+    // Entered as every screen is (shell.js go): the screen it leaves keeps its place (Sessions its row and scroll).
+    go('confirm');
     await runPreview(null);
 }
 
@@ -167,6 +167,8 @@ function viewConfirm() {
 registerScreen({
     id: 'confirm',
     navAs: 'sessions',
+    // Not a step of the history: shown over the screen it was opened from, its preview let go as it is left.
+    passing: true,
     view: viewConfirm,
     // go() goes on to the next screen and its enter() (Plan limits loads what it shows there).
     leave(next) {
@@ -174,12 +176,12 @@ registerScreen({
         return false;
     },
     keydown(event) {
-        if (event.key === 'Escape' && !state.confirm?.sending) go(state.confirm?.back ?? 'sessions');
+        if (event.key === 'Escape' && !state.confirm?.sending) stepBack(state.confirm?.back ?? 'sessions');
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendConfirmed();
     },
     actions: {
         click: {
-            'cancel-confirm': () => go(state.confirm?.back ?? 'sessions'),
+            'cancel-confirm': () => stepBack(state.confirm?.back ?? 'sessions'),
             'retry-preview': () => runPreview(null),
             space: (el) => runPreview(el.dataset.space),
             'confirm-send': () => sendConfirmed(),

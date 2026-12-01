@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { AFTER_CLEAR, FREE_APART, FREE_PARTS, KIND_WORDS, PART_KIND, PARTS, freeUp, keepLabel, kindOf } from '../src/renderer/storage-view.js';
+import { AFTER_CLEAR, COMES_BACK, FREE_APART, FREE_PARTS, KIND_WORDS, PART_KIND, PARTS, freeLoss, freeUp, keepLabel, kindOf } from '../src/renderer/storage-view.js';
 
 const read = (f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
 const usage = {
@@ -31,15 +31,28 @@ test('each part says what kind of data it is: rebuilt from the agents’ files, 
 test('the window adds up what it frees and never takes the memory; what cannot all come back only with its own yes', () => {
     assert.deepEqual(FREE_PARTS, ['index', 'snapshots', 'readers']);
     assert.deepEqual(FREE_APART, ['worktree']);
-    assert.deepEqual(freeUp(usage, ['index', 'snapshots']), { parts: ['index', 'snapshots'], bytes: 490 });
-    assert.deepEqual(freeUp(usage, ['snapshots', 'memory', 'other']), { parts: ['snapshots'], bytes: 90 }, 'the memory and the program are never in it');
-    assert.deepEqual(freeUp(usage, ['snapshots', 'worktree']), { parts: ['snapshots'], bytes: 90 }, 'ticked, but not yet said yes to');
-    assert.deepEqual(freeUp(usage, ['snapshots', 'worktree'], { apart: true }), { parts: ['snapshots', 'worktree'], bytes: 150 });
-    assert.deepEqual(freeUp(usage, ['readers']), { parts: [], bytes: 0 }, 'an empty part is not sent');
-    assert.deepEqual(freeUp(usage, []), { parts: [], bytes: 0 });
-    const screen = read('screens/storage.js');
-    assert.match(screen, /yesOff: \(\) => !freeUp\(u, pick\.ticked, \{ apart: pick\.apart \}\)\.parts\.length/);
-    assert.doesNotMatch(screen, /class="btn sm danger"/, 'no red button on each part');
+    assert.deepEqual(freeUp(usage, ['index', 'snapshots']), { parts: ['index', 'snapshots'], bytes: 490, loss: [], ready: true });
+    assert.deepEqual(freeUp(usage, ['snapshots', 'memory', 'other']).parts, ['snapshots'], 'the memory and the program are never in it');
+    // What is ticked is what goes, once it may: a loss only with its own yes, nothing dropped by itself.
+    const both = freeUp(usage, ['snapshots', 'worktree']);
+    assert.deepEqual([both.parts, both.ready], [['snapshots', 'worktree'], false], 'ticked, not yet said yes to');
+    assert.deepEqual(freeUp(usage, ['snapshots', 'worktree'], { apart: true }), { parts: ['snapshots', 'worktree'], bytes: 150, loss: ['none of the recorded changes come back: the snapshots they would come back from are cleared too'], ready: true });
+    assert.equal(freeUp(usage, ['readers']).ready, false, 'an empty part is not sent');
+    assert.deepEqual(freeUp(usage, []).parts, []);
+    // How the window says it and asks: test/screens/storage-free.test.mjs.
+});
+
+test('one rule of what comes back, for any set of parts: what the recorded changes lose for good', () => {
+    assert.deepEqual(COMES_BACK, { index: 'agents', readers: 'agents', snapshots: null, worktree: 'snapshots' });
+    const loss = (parts, worktree = {}) => freeLoss({ parts: { worktree: { intervals: 5, ...worktree } } }, parts);
+    assert.deepEqual(loss(['worktree']), ['the recorded changes of sessions older than 14 days do not come back']);
+    assert.deepEqual(loss(['worktree', 'readers']), ['the recorded changes of sessions older than 14 days do not come back']);
+    assert.deepEqual(loss(['snapshots', 'worktree']), ['none of the recorded changes come back: the snapshots they would come back from are cleared too']);
+    assert.deepEqual(loss(['index', 'worktree']), ['none of the recorded changes come back: with the index they go whole']);
+    assert.deepEqual(loss(['index', 'snapshots', 'worktree']), ['none of the recorded changes come back: with the index they go whole']);
+    assert.deepEqual(loss(['snapshots'], { restorable: 1 }), ['the recorded changes cleared before for 1 session can no longer be brought back: their snapshots go now']);
+    assert.deepEqual(loss(['snapshots']), [], 'nothing waits to come back from them');
+    assert.deepEqual(loss(['index', 'readers'], { restorable: 4 }), [], 'they come back from the agents');
 });
 
 test('"Free up space…" is closed while indexing, with why; the ways back stay where they are', () => {

@@ -1478,6 +1478,11 @@ code.inl {
     border: 1px dashed var(--line-strong);
     border-radius: var(--r-md);
 }
+/* The project the files are listed from, above the list it chooses (Дополнение 23, finding 18). */
+.pick-where {
+    margin-top: var(--s3);
+    font-size: 13px;
+}
 .pick-project {
     display: inline-flex;
     align-items: center;

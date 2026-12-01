@@ -8,7 +8,7 @@ export const COMMON_KEYS = [
     ['/', 'the field of this screen (Search where there is none)'],
     ['Ctrl B', 'fold or unfold the menu'],
     ['Ctrl ,', 'Settings'],
-    ['Alt ←', 'back to the screen before'],
+    ['Alt ←', 'back a step: where you were before, as every back button (the mouse’s back button too)'],
     ['Alt →', 'forward again'],
     ['?', 'these keys'],
     ['Esc', 'close a window or a panel'],
@@ -39,40 +39,6 @@ export function shortcutOf(e) {
     if (e.key === '/') return 'find';
 
     return null;
-}
-
-/**
- * The screens the person went through, for Alt+← and Alt+→: a screen gone to is added after the one shown (what was
- * ahead of it is dropped, as a browser's history); going back or forward moves along it without adding. The same
- * screen twice in a row is one. At most MAX kept.
- */
-export function createHistory(max = 50) {
-    let list = [];
-    let at = -1;
-
-    return {
-        visit(view) {
-            if (list[at] === view) return;
-            list = [...list.slice(0, at + 1), view].slice(-max);
-            at = list.length - 1;
-        },
-        back() {
-            if (at <= 0) return null;
-            at -= 1;
-            return list[at];
-        },
-        forward() {
-            if (at >= list.length - 1) return null;
-            at += 1;
-            return list[at];
-        },
-        get now() {
-            return list[at] ?? null;
-        },
-        get size() {
-            return list.length;
-        },
-    };
 }
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

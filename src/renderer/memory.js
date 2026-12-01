@@ -2,6 +2,7 @@
 // plugin's scripts/local/serve.mjs describes them). Pure functions of their arguments, so the tests run them under Node.
 // Every text of a record was written by an agent, the site or the person: all of it goes through esc, none is HTML.
 import { addIcons, agentName, ago, esc, icon, mark, plural, LOCALE } from './lib/html.js';
+import { momentText } from './lib/dates.js';
 
 addIcons({
     memory: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/>',
@@ -242,7 +243,7 @@ export function editOutcome(r) {
 /** That the person rewrote the record's text, and when (Record.edited_at), or ''. */
 export function editedHtml(record, { long = false } = {}) {
     if (!record?.edited_at) return '';
-    const when = new Date(record.edited_at).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const when = momentText(record.edited_at, { short: 'auto' });
     if (!long) return `<span class="badge mm-edited" title="You rewrote its text ${esc(when)}">${icon('pencil', 'sm')}Edited by you</span>`;
 
     return `<p class="mm-edited-line small muted">${icon('pencil', 'sm')}<span>Text edited by you, ${esc(when)}. What it said before is in its history.</span></p>`;
@@ -306,10 +307,10 @@ export function quoteHtml(record, { edited = false } = {}) {
     const state = QUOTE_STATES[record.quote_state] ?? null;
     const note = edited ? '<span class="small faint">Where the record came from: the words it was made of. Its text is yours.</span>' : '';
 
-    return `<figure class="mm-quote"><blockquote>“${esc(record.quote)}”</blockquote>${state || note ? `<figcaption>${state ? `<span class="badge ${state.cls}">${esc(state.label)}</span>` : ''}${note}</figcaption>` : ''}</figure>`;
+    return `<figure class="mm-quote"><blockquote class="written">“${esc(record.quote)}”</blockquote>${state || note ? `<figcaption>${state ? `<span class="badge ${state.cls}">${esc(state.label)}</span>` : ''}${note}</figcaption>` : ''}</figure>`;
 }
 
-const reasonHtml = (record) => (record.reason ? `<p class="mm-why"><span class="mm-label">Why</span>${esc(record.reason)}</p>` : '');
+const reasonHtml = (record) => (record.reason ? `<p class="mm-why written"><span class="mm-label">Why</span>${esc(record.reason)}</p>` : '');
 
 /** The buttons of an inbox item, by its type; while a decision is out, all of them wait. */
 function actionsHtml(item, { busy }) {
@@ -368,10 +369,10 @@ export function itemHtml(item, { allowed = true, busy = null, edit = null } = {}
     if (item.type === 'replacement') {
         const old = r.replaces_record;
         body += `<div class="mm-replaced"><div class="mm-label">Now in force · <button class="link" data-action="mm-open" data-id="${old.id}">#${old.id}</button> ${confirmedBadge(old)}</div>
-            <p class="mm-old">${esc(old.text)}</p><p class="small faint m0">Switches off if you accept the change.</p></div>
+            <p class="mm-old written">${esc(old.text)}</p><p class="small faint m0">Switches off if you accept the change.</p></div>
             <div class="mm-label mm-new">Proposed instead</div>`;
     }
-    body += editing ? `${editHtml(edit, { accept: item.type === 'candidate' || item.type === 'replacement', busy })}${reasonHtml(r)}` : `<p class="mm-text">${esc(r.text)}</p>${reasonHtml(r)}`;
+    body += editing ? `${editHtml(edit, { accept: item.type === 'candidate' || item.type === 'replacement', busy })}${reasonHtml(r)}` : `<p class="mm-text written">${esc(r.text)}</p>${reasonHtml(r)}`;
     if (item.type === 'flagged') body += `<p class="mm-note">${icon('alert', 'sm')}<span>Not given to your agents until you decide: ${esc(r.check?.reason ?? 'something it depends on changed')}.</span></p>`;
     if (item.type === 'request') {
         const q = r.request ?? {};
@@ -410,8 +411,8 @@ export function siteHtml(site, { left = new Set(), changed = new Set(), allowed 
         : `<span class="mm-noact">${icon('lock', 'sm')}<span>Decisions are off in this window.</span></span>`;
     const rows = records.map((r) => `<li class="mm-rule${left.has(r.id) ? ' left' : ''}">
         <label class="mm-pick"><input type="checkbox" data-action="mm-site-pick" data-id="${r.id}" ${left.has(r.id) ? '' : 'checked'} ${allowed && !busy ? '' : 'disabled'} aria-label="Accept #${r.id}"></label>
-        <div class="grow"><p class="mm-text">${esc(r.text)}</p>
-            ${r.replaces_record ? `<p class="small muted m0">Replaces the version in force: <s>${esc(r.replaces_record.text)}</s></p>` : ''}
+        <div class="grow"><p class="mm-text written">${esc(r.text)}</p>
+            ${r.replaces_record ? `<p class="small muted m0">Replaces the version in force: <s class="written">${esc(r.replaces_record.text)}</s></p>` : ''}
             <div class="mm-meta"><span>${esc(siteArea(r))}</span>${r.triggers?.keywords?.length ? `<span class="sep"></span><span>when a prompt mentions ${esc(r.triggers.keywords.join(', '))}</span>` : ''}
             ${changed.has(r.id) ? `<span class="badge warn">${icon('alert', 'sm')}Changed on the site: read it again</span>` : ''}</div></div>
         <button class="link mm-id" data-action="mm-open" data-id="${r.id}" title="Open #${r.id}">#${r.id}</button>
@@ -484,7 +485,7 @@ export function historyHtml(record, missing = new Set()) {
         const elsewhere = s.by === 'person' && ELSEWHERE.includes(s.way) && ['confirmed', 'added'].includes(s.event);
         const text = s.text && s.text !== shownText ? `<p class="mm-step-text">${esc(s.text)}</p>` : '';
         if (s.text) shownText = s.text;
-        const when = s.at ? new Date(s.at).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        const when = momentText(s.at, { short: 'auto' });
 
         return `<li class="${elsewhere ? 'elsewhere' : ''}">
             <span class="mm-dot"></span>

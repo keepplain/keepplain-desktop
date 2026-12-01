@@ -3,6 +3,7 @@
 // data-grow (the window's CSP forbids inline styles; render() sets them).
 
 import { LOCALE } from './lib/html.js';
+import { momentText } from './lib/dates.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -130,6 +131,22 @@ function partHtml(title, part, names) {
 }
 
 /**
+ * Why a window has no estimate yet, in words (Дополнение 23, finding 8: "314 of the steps it needs so far" when none of
+ * them could be used). Waits for the program's fit to say it: of a window not enough, its usable steps, how many it
+ * needs, and why the others are not usable (why: few, elsewhere, unpriced). Not wired yet: windowHtml says what it said
+ * until the program gives these.
+ */
+export function notEnoughWords(w, name) {
+    const all = Number(w?.intervals ?? 0);
+    const usable = Number(w?.usable ?? 0);
+    const needed = Number(w?.needed ?? QUALITY.steps);
+    if (w?.why === 'elsewhere') return `None of its ${all.toLocaleString('en-US')} steps can be used yet: in each the plan was used elsewhere (claude.ai, another computer), not by ${name} on this computer. It needs ${needed} steps of work here.`;
+    if (w?.why === 'unpriced') return `Its ${usable.toLocaleString('en-US')} steps have no list price: the models used in them are not in the price table, so a percent cannot be priced. Statistics shows which.`;
+
+    return `${usable.toLocaleString('en-US')} of the ${needed} steps it needs so far. It takes a few days of ordinary work in ${name}.`;
+}
+
+/**
  * One window's fit (fit.mjs analyze): the whole window and 1% at API list prices, estimated; how good the estimate is;
  * the weights; how it is calculated, a click away (open). Not a bill and not a saving: no word says so.
  */
@@ -177,7 +194,7 @@ export function shareSwitchHtml(status, { signedIn, busy, label = 'Send my numbe
 /** The sharing card: the switch, when it last went, and the two pages on the site. */
 export function shareHtml(status, { site, signedIn, busy }) {
     const s = status.share ?? {};
-    const when = s.sentAt ? `Last sent ${new Date(s.sentAt).toLocaleString(LOCALE)}.` : 'Nothing sent yet.';
+    const when = s.sentAt ? `Last sent ${momentText(s.sentAt)}.` : 'Nothing sent yet.';
     const mine = s.url ?? `${site}/limits/mine`;
 
     return `<div class="card">

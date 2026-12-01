@@ -7,13 +7,12 @@
 // Built into dist/renderer by scripts/build-renderer.mjs (esbuild): this file, the screens it imports (screens/index.js),
 // and the styles (style.css and any a screen imports).
 import './style.css';
-import { call, checkAccount, connectedAgents, loadStatus, render, state, toast, updateLine } from './core.js';
-import './shell.js';
+import { call, connectedAgents, loadStatus, render, state, toast, updateLine } from './core.js';
+import { go } from './shell.js';
 import './screens/index.js';
-import { loadCloudAnswer } from './parts/cloud.js';
 import { loadLocal, startLocal } from './parts/local-index.js';
 import { loadBuilds } from './parts/sent.js';
-import { countAction, loadUsage, loadUsageAnswer } from './parts/usage.js';
+import { countAction, loadUsage } from './parts/usage.js';
 import { takeLinks } from './blame-link.js';
 import { firstScreen } from './setup.js';
 import { setSizeBase } from './storage-view.js';
@@ -41,14 +40,15 @@ async function boot() {
     setSizeBase(state.init.platform);
     state.update = await call('updateState');
     document.documentElement.classList.toggle('mac', state.init.platform === 'darwin');
-    state.view = 'welcome';
-    if (state.init.cliError) return render();
+    // While the program starts, the welcome says so. Every screen is entered one way (shell.js go): its enter reads
+    // what it shows, here as from any other screen.
+    go('welcome');
+    if (state.init.cliError) return;
     await loadStatus();
-    // Whether the usage reports are on (counted from here only if so; the start first), and the answer kept here; what
-    // the site says of the sessions sent. Nothing waits on them.
+    // Whether the usage reports are on (counted from here only if so; the start first); what the site says of the
+    // sessions sent. Nothing waits on them.
     countAction('app_start');
     loadUsage();
-    loadUsageAnswer();
     loadBuilds();
     const signedIn = Boolean(state.status?.signed_in);
     const connected = connectedAgents().length > 0;
@@ -56,15 +56,12 @@ async function boot() {
     // all the same), and opens on Home. Asked only then: everyone else is decided without serve.
     const indexOn = signedIn && !connected ? Boolean((await loadLocal())?.enabled) : false;
     if (firstScreen({ signedIn, connected, indexOn }) === 'home') {
-        state.view = 'home';
-        render();
-        checkAccount();
-        loadCloudAnswer();
+        // Home's enter reads the account, the cloud and usage answers, its projects, recent sessions and what waits.
+        go('home');
         startLocal();
         takeLinks(call);
         return;
     }
-    render();
     sayLinkWaits();
     // One that comes while the welcome is open (a second start from the editor): said as it comes.
     window.ct.onLinkWaits?.((link) => sayLinkWaits(link));

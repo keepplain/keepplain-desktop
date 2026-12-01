@@ -5,6 +5,7 @@
 // DOM of the code (kept across renders: a long file draws only the lines in view), the keys and the file picker.
 import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
+import { dayText } from '../lib/dates.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
     UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen, gutterTitle,
@@ -13,7 +14,7 @@ import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
 import { turnOn } from '../parts/local-index.js';
 import { indexState, indexStateWords } from '../setup.js';
-import { go, keepElement, registerScreen } from '../shell.js';
+import { back as stepBackTo, before, go, keepElement, registerScreen, step as stepBack } from '../shell.js';
 import { showKeys } from '../parts/shortcuts.js';
 import { openSession } from './session.js';
 import { WHY_W, room, whyWidth } from '../room.js';
@@ -60,7 +61,9 @@ const join = (root, path) => `${String(root).replace(/[\\/]+$/, '')}/${path}`;
  * from; part: {from, to} of a long file; goto: {from, to}, lines to pick and show with the panel open (an address from an
  * editor, keepplain://blame: app.js).
  */
-export async function openBlame(file, { at = null, back = null, part = null, goto = null, editor = null, again = false } = {}) {
+export async function openBlame(file, { at = null, back = null, part = null, goto = null, editor = null, again = false, shown = true } = {}) {
+    // shown false: a step of the history sets the file, and the history shows Blame (shell.js step).
+    const show = () => (state.view !== 'blame' ? shown && go('blame') : render());
     const b = state.blame;
     // editor: opened from an editor's address ({line, to}), said above the code; one the app could not read ({refused}):
     // Blame shows what it showed, and says nothing was opened.
@@ -68,19 +71,14 @@ export async function openBlame(file, { at = null, back = null, part = null, got
     // again: the file changed on the disk while it was shown, and it is shown again (blameAgain); the lines that were
     // picked ({from, to, texts}) are looked for by their text once it is read (followLines).
     b.again = again;
-    if (!file) {
-        if (state.view !== 'blame') go('blame');
-        else render();
-        return;
-    }
+    if (!file) return show();
     const seq = ++b.seq;
     // A part of a long file keeps the file's length (said by the first answer that refused it whole).
     Object.assign(b, { file, doc: null, phase: 'loading', error: null, why: null, lines: part ? b.lines : null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at, atFound: null, back, part, goto, times: null, scrollTop: 0, hist: null, histAll: new Set(), histFocus: null });
     view.groups = [];
     keepElement('bl-body', null);
     view.el = null;
-    if (state.view !== 'blame') go('blame');
-    else render();
+    show();
     const t0 = performance.now();
     const r = await serve('blame.file', { file, ...(part ? { from: part.from, to: part.to } : {}) });
     if (b.seq !== seq) return;
@@ -520,15 +518,33 @@ function wireGrip(el) {
 /** The keys, under their "?" button (and the ? key): shown or hidden; Esc or a click elsewhere hides them. */
 
 /**
- * A session opened from the panel: where Blame is left (the lines, their tab, the code's place are state.blame's and
- * stay; the panel's scroll is kept here), and the lines for the session's trail ({file, from, to}).
+ * Where the person is in Blame, as keys (the history's step): the file, its part of a long one, the lines picked, the
+ * panel's tab and its scroll. A session's trail names its crumbs from it ({file, from, to}).
  */
-function leaveForSession() {
+function placeOfBlame() {
     const b = state.blame;
-    b.whyAt = view.el?.querySelector('.why-body')?.scrollTop ?? 0;
-    b.returning = true;
+    if (!b.file) return { key: '', file: null };
+    const whyAt = view.el?.querySelector('.why-body')?.scrollTop ?? b.whyAt ?? 0;
+    return { key: b.file, file: b.file, part: b.part ?? null, from: b.sel?.from ?? null, to: b.sel?.to ?? null, tab: b.tab, whyAt };
+}
 
-    return { file: b.file, from: b.sel?.from ?? null, to: b.sel?.to ?? null };
+/**
+ * A step of the history back (or forward) to Blame at place $p: the file shown as it was left (its lines, tab and the
+ * panel's scroll, kept in state.blame while it is the same file), or that file opened again at its lines, or the lists.
+ */
+function restoreBlame(p) {
+    const b = state.blame;
+    if (!p?.file) return emptyFile();
+    if (b.file && same(b.file, p.file) && same(String(b.part?.from ?? ''), String(p.part?.from ?? ''))) {
+        b.tab = p.tab ?? b.tab;
+        b.whyAt = p.whyAt ?? 0;
+        b.returning = true;
+        if (p.from === null) b.sel = null;
+        else if (b.sel?.from !== p.from || b.sel?.to !== p.to) b.goto = { from: p.from, to: p.to };
+        return;
+    }
+    b.tab = p.tab ?? b.tab;
+    openBlame(p.file, { part: p.part, goto: p.from ? { from: p.from, to: p.to } : null, shown: false });
 }
 
 /** The panel closed with its cross: the code gets its room; a line picked or Enter on a run opens it again. */
@@ -1059,8 +1075,8 @@ function pickElement() {
     el.innerHTML = `<p class="eyebrow">Blame</p><h1>Which file?</h1>
         <p class="lead">Type a part of its name. Files agents changed lately come first; each line of the file then shows the request and the session behind it. The code stays on this computer.</p>
         <div class="pick-field">${icon('search')}<input id="bl-pick" type="text" autocomplete="off" spellcheck="false" placeholder="A file’s name…" aria-controls="bl-pick-list" aria-label="File name"><span class="kbd">Ctrl P</span></div>
-        <div class="pick-list pal-list" id="bl-pick-list" role="listbox" aria-label="Files"></div>
-        <div class="pick-other"><span class="drop-zone">${icon('file', 'sm')}or drop a file on this window</span><button class="link" type="button" data-pick="system">Choose with the system dialog…</button><label class="faint pick-project">Project: <select class="pal-project" aria-label="The project its files are listed from"></select></label></div>`;
+        <div class="pick-where"><label class="faint pick-project">Project: <select class="pal-project" aria-label="The project its files are listed from"></select></label></div><div class="pick-list pal-list" id="bl-pick-list" role="listbox" aria-label="Files"></div>
+        <div class="pick-other"><span class="drop-zone">${icon('file', 'sm')}or drop a file on this window</span><button class="link" type="button" data-pick="system">Choose with the system dialog…</button></div>`;
     const input = el.querySelector('input');
     const list = el.querySelector('.pick-list');
     wirePicker(input, list, el.querySelector('select'));
@@ -1097,7 +1113,9 @@ function headHtml() {
     const name = parts.pop() || 'Blame';
     const project = d ? String(d.root).replace(/\\/g, '/').split('/').filter(Boolean).at(-1) : null;
     const unc = d ? d.lines.filter((l) => l.commit === UNCOMMITTED).length : 0;
-    const back = b.back ? `<button class="back" type="button" data-action="bl-back">${icon('back', 'sm')}${b.back === 'session' ? 'Session' : 'Search'}</button>` : '';
+    // Opened from a session or a search: the way back to it, a step of the window's history.
+    const prev = before(1);
+    const back = b.file && (prev?.view === 'session' || prev?.view === 'search') ? `<button class="back" type="button" data-action="bl-back">${icon('back', 'sm')}${prev.view === 'session' ? 'Session' : 'Search'}</button>` : '';
     // A file git does not know (new, or one it ignores): said so in place of "blamed at HEAD" and its lines' count.
     const untracked = untrackedWords(d);
     const sub = d
@@ -1159,7 +1177,7 @@ function notesHtml() {
         else if (unread) out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>${plural(unread, 'line')}: ${unread === 1 ? 'its commit names a session' : 'their commits name sessions'} on this computer the index has not read yet.</strong> <span class="muted">The next index run reads ${unread === 1 ? 'it' : 'them'}.</span></div><button class="btn sm" data-action="ix-run">Index now</button></div>`;
         // Not while the index has not read the sessions through: that note says what is missing instead.
         if (!edits && d.lines.length && d.index?.complete !== false) {
-            out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>No agent edit wrote any line of this file</strong> <span class="muted">that this computer’s index holds.${before ? ` ${plural(before, 'line')} ${before === 1 ? 'is' : 'are'} older than the index (it holds this project’s sessions since ${new Date(d.keptSince).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}).` : ''} The gutter shows who committed each line.</span></div></div>`;
+            out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow"><strong>No agent edit wrote any line of this file</strong> <span class="muted">that this computer’s index holds.${before ? ` ${plural(before, 'line')} ${before === 1 ? 'is' : 'are'} older than the index (it holds this project’s sessions since ${dayText(d.keptSince)}).` : ''} The gutter shows who committed each line.</span></div></div>`;
         }
         if (gone) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not on this computer.</strong> <span class="muted">They ran elsewhere, or are past the time sessions are kept here. Sessions sent to keepplain.com are still there.</span></div><button class="btn sm" data-action="go" data-view="storage">Keeping time in Storage</button></div>`;
     }
@@ -1232,6 +1250,11 @@ function afterRender() {
     const b = state.blame;
     if (b.returning) {
         b.returning = false;
+        // A step back to other lines of the file shown: picked as they were.
+        if (b.goto && b.doc?.lines.length) {
+            pickGoto();
+            b.goto = null;
+        }
         const body = view.el.querySelector('.why-body');
         if (body && b.whyAt) body.scrollTop = b.whyAt;
         const g = view.groups[b.focus]?.i;
@@ -1310,15 +1333,20 @@ function keydown(ev) {
  * Opened in Blame (it was put there as it opened).
  */
 function closeFile() {
+    if (!state.blame.file) return;
+    emptyFile();
+    go('blame');
+}
+
+/** No file shown: answers on their way for the one shown are dropped (seq), its body and its past left. */
+function emptyFile() {
     const b = state.blame;
     if (!b.file) return;
-    // Answers on their way for the file are dropped (seq), its body and its past left.
     b.seq++;
     Object.assign(b, { file: null, doc: null, phase: 'empty', error: null, why: null, lines: null, editsError: null, sel: null, anchor: null, focus: -1, on: null, at: null, back: null, part: null, goto: null, editor: null, again: false, hist: null, histAll: new Set(), histFocus: null });
     view.groups = [];
     keepElement('bl-body', null);
     view.el = null;
-    go('blame');
 }
 
 /* ---------- the screen ---------- */
@@ -1342,6 +1370,8 @@ registerScreen({
     keys: [["J K","or ↑ ↓ between groups of lines"], ["Enter","why (opens the panel)"], ["H","why or earlier versions"], ["[ ]","between earlier versions"], ["Shift","+ click: a range of lines"], ["Ctrl P","another file"], ["Esc","close the panel, then back to the files"]],
     nav: { label: 'Blame', icon: 'blame' },
     view: viewBlame,
+    place: placeOfBlame,
+    restore: restoreBlame,
     enter() {
         loadOpened();
         // The empty page's picker is the one drawn in at once (said reading while its lists come), and again once they have.
@@ -1421,7 +1451,7 @@ registerScreen({
             },
             // The edit's turn, the change shown (its call opened in a folded run; a subagent's in its block).
             // The session that sent a request (another session's message): its own page.
-            'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame', blame: leaveForSession() }),
+            'bl-open-by': (el) => openSession(el.dataset.id, { back: 'blame' }),
             'bl-open-session': (el) => {
                 // An edit of the lines now, or of a version of Earlier versions (its own edits).
                 const b = state.blame;
@@ -1430,23 +1460,17 @@ registerScreen({
                 const sub = e.subagent ? { id: e.subagent.id, cursor: null } : null;
                 // A turn of its own (a command's run, the turn that wrote its script), else the edit's.
                 const cursor = el.dataset.turn !== undefined && el.dataset.turn !== '' ? Number(el.dataset.turn) : e.cursor;
-                openSession(e.session, { cursor, back: 'blame', blame: leaveForSession(), find: { text: '', query: '', path: e.path, sub } });
+                openSession(e.session, { cursor, back: 'blame', find: { text: '', query: '', path: e.path, sub } });
             },
             // The trail of a session opened from here (screens/session.js): Blame's lists, the file, the lines as left.
+            // A crumb of the trail above a session opened from Blame ("Blame › file › lines › session"): a step back to
+            // Blame's step, as it was left (lines), without the lines picked (file), or at its file lists (Blame).
             'bl-trail': (el) => {
-                const b = state.blame;
                 const to = el.dataset.to;
-                if (to === 'home') return b.file ? closeFile() : go('blame');
-                const lines = el.dataset.from ? { from: Number(el.dataset.from), to: Number(el.dataset.toLine) } : null;
-                // Another file shown since (the session's own Blame button): the one the trail names, opened again.
-                if (!b.file || !same(b.file, el.dataset.file)) return openBlame(el.dataset.file, { goto: to === 'lines' ? lines : null });
-                if (to === 'file') {
-                    b.sel = null;
-                    b.whyAt = 0;
-                }
-                go('blame');
+                const adjust = to === 'home' ? () => ({ key: '', file: null }) : to === 'file' ? (p) => ({ ...p, from: null, to: null, whyAt: 0 }) : null;
+                stepBack(1, adjust);
             },
-            'bl-back': () => go(state.blame.back === 'session' ? 'session' : 'search'),
+            'bl-back': () => stepBackTo(),
             'bl-index': () => turnOn(),
             'bl-search-name': () => {
                 const name = String(state.blame.file).split(/[\\/]/).pop();

@@ -311,7 +311,7 @@ test('step 12: an index written by a newer version of KeepPlain — one state, t
     // Dangerous actions off: "Free up space…" says why, reading every session again is off, bringing back is not offered.
     assert.match(storage, /if \(newer\(\)\) return 'The index was written by a newer version of KeepPlain: update the app to clear it here\.';/);
     assert.match(storage, /const off = going\(\) \|\| Boolean\(clearing\.busy\(\)\) \|\| !Number\(part\.sessions \?\? 0\) \|\| newer\(\);/);
-    assert.match(storage, /if \(back && !newer\(\)\) \{/);
+    assert.match(storage, /if \(back\?\.can && !newer\(\)\) \{/);
     const blame = read('screens/blame.js');
     assert.match(blame, /if \(e\.code === -32008\) \{[\s\S]{0,200}indexStateWords\(null, \{ newer:/);
 });

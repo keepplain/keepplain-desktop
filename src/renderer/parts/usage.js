@@ -39,8 +39,17 @@ const u = state.usage;
 
 const who = () => ({ site: state.status?.site ?? 'https://keepplain.com', username: state.status?.account?.username ?? null });
 
-/** Reads whether the reports are on (and sends the counts made before it was known, when they are). */
-export async function loadUsage() {
+/**
+ * Reads whether the reports are on (and sends the counts made before it was known, when they are). One read at a time:
+ * the start of the window and the screen it opens on both ask, and get the same answer.
+ */
+let reading = null;
+export function loadUsage() {
+    reading ??= readUsage().finally(() => (reading = null));
+    return reading;
+}
+
+async function readUsage() {
     const r = await serve('usage.status');
     if (r.ok) {
         u.status = r.result;

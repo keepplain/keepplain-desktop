@@ -82,8 +82,11 @@
     overflow: hidden;
 }
 /* A narrow window: what does not fit the line is cut, never drawn under Send…. */
+/* A narrow window: what does not fit goes on the next line, whole, never cut in the middle of a word (finding 11). */
 .ix-row .ix-open .meta {
     overflow: hidden;
+    flex-wrap: wrap;
+    row-gap: 2px;
 }
 .ix-row .ix-open .meta > span {
     flex-shrink: 0;

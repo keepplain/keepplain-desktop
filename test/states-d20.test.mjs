@@ -14,8 +14,8 @@ test('a count reads as every other count of the app: thousands split, one in the
 });
 
 test('the index cleared: the list of sessions held from before is read again; one lost session said in the singular', () => {
+    // The list read again: test/screens/storage.test.mjs.
     const s = read('screens/storage.js');
-    assert.match(s, /if \(parts\.includes\('index'\) && r\.ok\) \{[^}]*?state\.indexed\.stale = true;/);
     assert.match(s, /Number\(part\.gone\) === 1 \? 'session its agent' : 'sessions their agents'\} removed \$\{Number\(part\.gone\) === 1 \? 'does' : 'do'\} not come back/);
 });
 

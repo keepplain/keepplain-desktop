@@ -8,6 +8,7 @@
 // is shown again as it is, never decided silently; what the person reads keeps its place while the data is read again
 // (after each decision and when the window comes back); a record decided elsewhere stays where it was, marked so.
 import { alertHtml, esc, icon, plural, LOCALE } from '../lib/html.js';
+import { momentText } from '../lib/dates.js';
 import { virtualList } from '../lib/vlist.js';
 import {
     KINDS, QUOTE_STATES, addProblem, areaOf, areaWords, canUnaccept, confirmedBadge, countsHtml, decisionOutcome, editHtml, editOutcome, editedHtml, goneText, groupInbox, historyHtml, itemHtml,
@@ -15,7 +16,7 @@ import {
 } from '../memory.js';
 import { onStatus, render, serve, state, toast } from '../core.js';
 import { countAction } from '../parts/usage.js';
-import { go, registerScreen } from '../shell.js';
+import { back as stepBack, go, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
 import './memory.css';
 
@@ -662,7 +663,7 @@ function viewRecord() {
         ['For', esc(r.scope === 'project' ? projectLabel(r.project) ?? 'A project' : areaOf(r).label)],
         ['From', originHtml(r)],
         r.session_id ? ['Source', sourceHtml(r, open.missing)] : null,
-        r.confirmed_by ? ['Decided', `${confirmedBadge(r)}${r.confirmed_at ? ` <span class="faint small">${esc(new Date(r.confirmed_at).toLocaleString(LOCALE))}</span>` : ''}`] : null,
+        r.confirmed_by ? ['Decided', `${confirmedBadge(r)}${r.confirmed_at ? ` <span class="faint small">${esc(momentText(r.confirmed_at))}</span>` : ''}`] : null,
         t?.keywords?.length ? ['Keywords', t.keywords.map((w) => `<code>${esc(w)}</code>`).join(' ')] : null,
         t?.paths?.length ? ['Paths', t.paths.map((p) => `<code>${esc(p)}</code>`).join(' ')] : null,
         r.anchors?.length ? ['Files', r.anchors.map((a) => `<span class="mm-anchor"><code>${esc(a.value)}</code> <span class="faint">${esc(ROLES[a.role] ?? a.role)}</span></span>`).join('')] : null,
@@ -677,12 +678,14 @@ function viewRecord() {
             ${e.kind === 'source' && e.quote && r.edited_at ? '<p class="small faint m0">The words the record was made of. Its text is yours since you edited it.</p>' : ''}</li>`;
     });
     const editing = mem.edit?.key === 'rec' && mem.edit.id === r.id && allowed() && ['candidate', 'active'].includes(r.status);
-    const text = editing ? editHtml(mem.edit, { accept: r.status === 'candidate', busy: mem.busy }) : `<p class="mm-rec-text">${esc(r.text)}</p>${editedHtml(r, { long: true })}`;
+    const text = editing ? editHtml(mem.edit, { accept: r.status === 'candidate', busy: mem.busy }) : `<p class="mm-rec-text written">${esc(r.text)}</p>${editedHtml(r, { long: true })}`;
 
+    // The page's own heading, for a screen reader's list of them (Дополнение 23, finding 13); the eye reads the badges.
     return `<div class="page">${back}${noticeHtml()}
+        <h1 class="sr">Memory record #${r.id}: ${esc(KINDS[r.kind] ?? r.kind)}, ${esc(r.status)}</h1>
         <div class="mm-rec-head">${kindBadge(r.kind)}${statusBadge(r)}${r.pinned ? `<span class="badge">${icon('pin', 'sm')}Pinned</span>` : ''}<span class="grow"></span><span class="mm-id faint">#${r.id}</span></div>
         ${text}
-        ${r.reason ? `<p class="mm-why"><span class="mm-label">Why</span>${esc(r.reason)}</p>` : ''}
+        ${r.reason ? `<p class="mm-why written"><span class="mm-label">Why</span>${esc(r.reason)}</p>` : ''}
         ${r.check ? `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>Marked “check”:</strong> ${esc(r.check.reason)}. Not given to your agents until you clear the mark or archive it.</div></div>` : ''}
         ${editing ? '' : recordActions(r)}
         <div class="card mt"><dl class="facts mm-facts">${facts.map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`).join('')}</dl></div>
@@ -710,10 +713,11 @@ function openRecord(id) {
     go('memory-record');
 }
 
+/** A step back along the window's history (to the inbox, or a session the record was opened from); nothing before it, Memory. */
 function back() {
     mem.notice = null;
     if (mem.edit?.key === 'rec') mem.edit = null;
-    go('memory');
+    stepBack('memory');
 }
 
 /** The text field's handlers, the same on the inbox and on a record's page (data-action names are the page's). */
@@ -905,6 +909,11 @@ registerScreen({
     keys: [["Ctrl Enter","save what you wrote"], ["Esc","cancel an edit, then back"]],
     navAs: 'memory',
     view: viewRecord,
+    // The record open, by its id (the history's step); a step back to it opens it again.
+    place: () => (mem.record ? { key: mem.record.id, id: mem.record.id } : null),
+    restore(p) {
+        if (p?.id && mem.record?.id !== p.id) mem.record = { id: p.id, data: null, error: null };
+    },
     enter() {
         if (!mem.hello || !mem.loaded) load({ quiet: true });
         else loadRecord().then(render);
