@@ -4,6 +4,7 @@ import { agentName, alertHtml, capital, esc, icon, mark, plural } from '../lib/h
 import { call, friendly, loadSessions, loadStatus, render, state } from '../core.js';
 import { countAction } from '../parts/usage.js';
 import { go, registerScreen } from '../shell.js';
+import { sendFoundLine } from '../session-view.js';
 
 state.confirm = null;
 
@@ -121,8 +122,8 @@ function viewConfirm() {
         <div class="card">
             <div class="check-head">
                 <span class="check-icon ${findings.length ? 'warn' : 'ok'}">${icon(findings.length ? 'shield' : 'shieldCheck')}</span>
-                <div class="grow"><h2>${findings.length ? `${plural(findings.length, 'possible secret')} found and hidden` : 'No secrets found'}</h2>
-                <div class="small muted">${findings.length ? 'They are replaced on this computer. The real values never leave it.' : 'The check found no keys, tokens or email addresses.'}</div></div>
+                <div class="grow"><h2>${esc(sendFoundLine(findings))}</h2>
+                <div class="small muted">${findings.length ? 'They are replaced on this computer. The real values never leave it.' : 'The check found nothing to hide.'}</div></div>
             </div>
             ${
                 findings.length

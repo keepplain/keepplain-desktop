@@ -11,7 +11,7 @@ import { newerHtml } from '../parts/local-index.js';
 import { loadPrices, onPricesChanged, pricesLineHtml } from '../parts/prices.js';
 import { indexState } from '../setup.js';
 import { registerScreen } from '../shell.js';
-import { COST_WORDS, PERIODS, allNotes, barShare, costOf, costShare, dayIn, familyNote, familyOf, fillDays, kinds, localZone, longModels, money, niceScale, noteText, priceRows, quietLine, recountText, sessionsPeriod, sortRows, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
+import { COST_WORDS, PERIODS, allNotes, barShare, costOf, costShare, dayIn, dayTip, familyNote, familyOf, fillDays, kindRows, localZone, longModels, money, niceScale, noteText, priceRows, quietLine, recountText, sessionsPeriod, sortRows, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
 import { openSessionsWith } from './sessions.js';
 import './stats.css';
 
@@ -165,7 +165,7 @@ function daysHtml(u) {
         const b = barShare(value(d), scale.top);
         const cost = d.usd === null ? 'no price' : money(d.usd ?? 0);
         const part = Number(d.unpriced ?? 0) ? ` (without ${tokens(d.unpriced)} tokens of no price)` : '';
-        const tip = d.empty ? `${dateWords(d.date)} · no tokens` : `${dateWords(d.date)} · ${cost}${part} · ${tokens(d.tokens)} tokens${b.raised ? ' · too small to see at this scale: drawn at the least height' : ''}`;
+        const tip = dayTip(d, { date: dateWords(d.date), cost, part, tokensText: tokens(d.tokens), raised: b.raised });
         return `<button type="button" class="stx-day${d.empty ? ' stx-none' : ''}${b.raised ? ' raised' : ''}" data-action="stx-day" data-date="${esc(d.date)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${d.empty ? ' disabled' : ''}><span data-grow="${(1 - b.share).toFixed(4)}"></span><span class="stx-fill" data-grow="${b.share.toFixed(4)}"></span></button>`;
     }).join('');
     const label = (d) => new Date(`${d.date}T12:00:00`).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
@@ -187,17 +187,20 @@ function daysHtml(u) {
     </section>`;
 }
 
-/** The kinds of tokens, as shares of the tokens (not of the cost: cache reads are many and cheap). */
+/**
+ * The kinds of tokens, each with its share of the tokens and (a program of 1.12.2026 on) of the cost beside it: cache
+ * reads are most of the tokens and a small part of the cost, which the two columns show at a glance.
+ */
 function kindsHtml(u) {
     const t = u.total;
-    const rows = kinds(t);
+    const { byCost, rows } = kindRows(u);
     const long = Number(t.long_tokens ?? 0);
     const whose = longModels(u.models);
 
-    return `<section class="card stx-kinds" aria-labelledby="stx-h-kinds"><div class="card-head"><h2 id="stx-h-kinds" class="grow">Kinds of tokens</h2><span class="small muted">Share of the tokens</span></div>
-        <div class="stx-rows">${rows.map((r) => `<div class="stx-row" title="${esc(r.hint)}"><span class="stx-name"><span class="stx-dot stx-k-${r.id}" aria-hidden="true"></span>${esc(r.label)}</span><span class="stx-num" title="${esc(tokensFull(r.value))}">${esc(tokens(r.value))}</span><span class="stx-pct small muted">${pct(r.share)}</span>
-            <span class="stx-mini" aria-hidden="true"><span data-grow="${r.share.toFixed(5)}"></span><span data-grow="${(1 - r.share).toFixed(5)}"></span></span></div>`).join('')}</div>
-        <p class="small faint m0 mt-s">A share of the tokens is not a share of the cost: cache reads are most of the tokens and the cheapest kind. ${long ? `${esc(tokens(long))} tokens were in calls over a model’s long-prompt threshold${whose.length ? ` (${esc(whose.join(', '))})` : ''}, priced at its higher rates.` : ''}</p>
+    return `<section class="card stx-kinds" aria-labelledby="stx-h-kinds"><div class="card-head"><h2 id="stx-h-kinds" class="grow">Kinds of tokens</h2></div>
+        <div class="stx-rows${byCost ? ' stx-by-cost' : ''}"><div class="stx-row stx-kinds-head small muted" aria-hidden="true"><span></span><span class="stx-num">Tokens</span><span class="stx-pct">Of tokens</span>${byCost ? '<span class="stx-pct">Of cost</span>' : ''}</div>${rows.map((r) => `<div class="stx-row" title="${esc(r.hint)}"><span class="stx-name"><span class="stx-dot stx-k-${r.id}" aria-hidden="true"></span>${esc(r.label)}</span><span class="stx-num" title="${esc(tokensFull(r.value))}">${esc(tokens(r.value))}</span><span class="stx-pct small muted" aria-label="${esc(`${pct(r.share)} of the tokens`)}">${pct(r.share)}</span>${byCost ? `<span class="stx-pct small" ${r.costShare === null ? 'title="No price for these tokens"' : `title="${esc(money(r.usd) ?? '')}" aria-label="${esc(`${pct(r.costShare)} of the cost`)}"`}>${r.costShare === null ? 'no price' : pct(r.costShare)}</span>` : ''}
+            <span class="stx-mini" aria-hidden="true"><span data-grow="${r.share.toFixed(5)}"></span><span data-grow="${(1 - r.share).toFixed(5)}"></span></span>${byCost ? `<span class="stx-mini stx-mini-cost" aria-hidden="true"><span data-grow="${(r.costShare ?? 0).toFixed(5)}"></span><span data-grow="${(1 - (r.costShare ?? 0)).toFixed(5)}"></span></span>` : ''}</div>`).join('')}</div>
+        <p class="small faint m0 mt-s">${byCost ? 'The upper bar is the share of the tokens, the lower one the share of the cost: cache reads are most of the tokens and the cheapest kind.' : 'A share of the tokens is not a share of the cost: cache reads are most of the tokens and the cheapest kind.'} ${long ? `${esc(tokens(long))} tokens were in calls over a model’s long-prompt threshold${whose.length ? ` (${esc(whose.join(', '))})` : ''}, priced at its higher rates.` : ''}</p>
     </section>`;
 }
 

@@ -116,6 +116,43 @@ export function kinds(spend) {
     return rows.map((r) => ({ ...r, share: total ? r.value / total : 0 }));
 }
 
+/** The six kinds stats.usage gives (new 1.12.2026), in its order: their words and what each is. */
+const KIND_WORDS = {
+    input: ['Input', 'Prompt tokens not read from the cache.'],
+    cache_write_5m: ['Cache write, 5 minutes', 'Put in the cache to be kept five minutes.'],
+    cache_write_1h: ['Cache write, 1 hour', 'Put in the cache to be kept an hour: it costs more to write.'],
+    cache_write_unknown: ['Cache write, time not said', 'The agent did not say how long the cache is kept: priced as five minutes.'],
+    cache_read: ['Cache read', 'Prompt tokens read back from the cache: the cheapest kind.'],
+    output: ['Output', 'What the model wrote, its thinking included.'],
+};
+
+/**
+ * The kinds of tokens of the period with their share of the tokens and of the cost: from stats.usage kinds (each kind's
+ * tokens and usd, priced as the total is), "time not said" only when it has any. costShare: null when none of a kind's
+ * tokens has a price; the shares of the cost are of the priced part. A program from before gives no kinds: kinds(total)
+ * as before, with no share of the cost (byCost false).
+ */
+export function kindRows(u) {
+    if (!Array.isArray(u?.kinds)) return { byCost: false, rows: kinds(u?.total).map((r) => ({ ...r, usd: null, costShare: null })) };
+    const list = u.kinds.filter((k) => KIND_WORDS[k.kind] && (k.kind !== 'cache_write_unknown' || Number(k.tokens)));
+    const tokensAll = list.reduce((s, k) => s + Number(k.tokens ?? 0), 0);
+    const usdAll = list.reduce((s, k) => s + (k.usd === null || k.usd === undefined ? 0 : Number(k.usd)), 0);
+    const rows = list.map((k) => {
+        const [label, hint] = KIND_WORDS[k.kind];
+        const usd = k.usd === null || k.usd === undefined ? null : Number(k.usd);
+        return { id: k.kind, label, hint, value: Number(k.tokens ?? 0), share: tokensAll ? Number(k.tokens ?? 0) / tokensAll : 0, usd, costShare: usd === null ? null : usdAll ? usd / usdAll : 0 };
+    });
+
+    return { byCost: true, rows };
+}
+
+/** A day's figures in the chart's tooltip: its date, cost, tokens, and (new 1.12.2026) how many sessions spent them. */
+export function dayTip(d, { date, cost, part = '', tokensText, raised = false }) {
+    if (d.empty) return `${date} · no tokens`;
+    const sessions = Number.isFinite(Number(d.sessions)) && d.sessions !== undefined && d.sessions !== null ? ` · ${Number(d.sessions).toLocaleString('en-US')} ${Number(d.sessions) === 1 ? 'session' : 'sessions'}` : '';
+    return `${date} · ${cost}${part} · ${tokensText} tokens${sessions}${raised ? ' · too small to see at this scale: drawn at the least height' : ''}`;
+}
+
 /* ---------- notes ---------- */
 
 /** What a figure could not know, in words. */

@@ -14,6 +14,7 @@ import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { loadUsage, loadUsageAnswer, usageQuestionHtml } from '../parts/usage.js';
 import { projectName } from '../projects.js';
 import { sentState } from '../sent-view.js';
+import { bestTitle, titleHint } from '../sessions-view.js';
 import { cloudQuestionNeeded, indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { size } from '../storage-view.js';
@@ -212,7 +213,7 @@ function recentRow(x) {
     const project = projectName(x.project);
     const bits = [project ? esc(project) : null, x.at ? esc(ago(x.at)) : null, Number(x.prompts) ? plural(Number(x.prompts), 'prompt') : null].filter(Boolean);
 
-    return `<button class="home-row" data-action="home-open" data-id="${esc(x.id)}" title="Open this session">${mark(x.agent, 'sm')}<span class="grow home-title">${esc(x.title || 'Untitled session')}</span><span class="small muted home-meta">${bits.join(' · ')}</span></button>`;
+    return `<button class="home-row" data-action="home-open" data-id="${esc(x.id)}" title="Open this session">${mark(x.agent, 'sm')}<span class="grow home-title"${titleHint(bestTitle(x)) ? ` title="${esc(titleHint(bestTitle(x)))}"` : ''}>${esc(bestTitle(x).text)}</span><span class="small muted home-meta">${bits.join(' · ')}</span></button>`;
 }
 
 /** The agents in one card, a line each; those not installed folded under one line. */

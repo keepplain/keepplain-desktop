@@ -163,6 +163,25 @@
 .stx-rows .stx-row {
     grid-template-columns: minmax(0, 1fr) 64px 52px;
 }
+/* The kinds with the share of the cost beside the share of the tokens (Дополнение 21). */
+.stx-rows.stx-by-cost .stx-row {
+    grid-template-columns: minmax(0, 1fr) 64px 64px 64px;
+}
+.stx-kinds-head {
+    padding-top: 0;
+}
+.stx-kinds-head > span {
+    font-size: var(--fs-xs, 11.5px);
+}
+.stx-rows > .stx-kinds-head + .stx-row {
+    border-top: 0;
+}
+.stx-mini.stx-mini-cost {
+    margin-top: 2px;
+}
+.stx-mini.stx-mini-cost > span:first-child {
+    background: var(--accent);
+}
 .stx-agents .stx-row,
 .stx-projects .stx-row {
     grid-template-columns: minmax(0, 1fr) 64px 96px;

@@ -22,7 +22,7 @@ import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
-import { LINKS, THRESHOLDS, UNDO_METHOD, createDoubts, createPages, decideOutcome, lastActive, likeness, scoreText, sureness, withdrawOutcome } from '../tasks-view.js';
+import { LINKS, THRESHOLDS, UNDO_METHOD, createDoubts, createPages, decideOutcome, lastActive, likeness, scoreText, sureness, withdrawOutcome, taskName } from '../tasks-view.js';
 import { setTaskOpener } from '../task-link.js';
 import { closeSession, openSession } from './session.js';
 import './tasks.css';
@@ -128,9 +128,9 @@ function rowHtml(task, i) {
     const latestLine = task.sessions > 1 && latest?.title && latest.title !== task.title ? `${sep}<span class="tk-latest" title="Its latest session">${esc(latest.title)}</span>` : '';
     const doubt = task.doubts ? `<span class="badge tk-unsure" title="The grouping was unsure about ${plural(task.doubts, 'session')} of it">${icon('alert', 'sm')}${task.doubts === 1 ? 'unsure' : `${task.doubts} unsure`}</span>` : '';
 
-    return `<button class="tk-row" data-action="tk-open" data-i="${i}" data-id="${esc(task.id)}" title="${esc(task.title)}" tabindex="${i === tk.sel.all ? 0 : -1}">
+    return `<button class="tk-row" data-action="tk-open" data-i="${i}" data-id="${esc(task.id)}" title="${esc(taskName(task))}" tabindex="${i === tk.sel.all ? 0 : -1}">
         ${marks(task.agents)}
-        <span class="grow"><span class="what">${esc(task.title)}</span>
+        <span class="grow"><span class="what">${esc(taskName(task))}</span>
             <span class="meta">${project}<span>${esc(plural(task.sessions, 'session'))}</span>${sep}<span>${esc(task.agents.map(agentName).join(', '))}</span>${latestLine}</span></span>
         ${doubt}<span class="when" title="Its latest session started ${esc(dateTime(task.updated_at))}; last active ${esc(dateTime(lastActive(task)))}">${esc(when(task.updated_at))}</span>
     </button>`;
@@ -999,7 +999,7 @@ function paintTask() {
             ...(sessions[0]?.at ? [`<span>last active ${esc(when(sessions[0].at))}</span>`] : []),
         ];
         const waiting = (doubts ?? []).filter((d) => d.candidate);
-        html = `<header class="sv-head tk-head"><div class="grow"><p class="eyebrow">Task</p><h1 class="clamp-2" title="${esc(task.title)}">${esc(task.title)}</h1>
+        html = `<header class="sv-head tk-head"><div class="grow"><p class="eyebrow">Task</p><h1 class="clamp-2" title="${esc(taskName(task))}">${esc(taskName(task))}</h1>
                 <div class="metas">${facts.join(sep)}</div></div></header>
             ${error(open)}
             ${waiting.length ? `<h2 class="list-title">Waiting for your answer <span class="faint">${n(waiting.length)}</span></h2><div class="tk-doubts">${waiting.map((d, i) => doubtHtml(d, i, task.id)).join('')}</div>` : ''}

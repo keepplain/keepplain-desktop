@@ -127,3 +127,37 @@ export function disconnectWords(site = 'keepplain.com') {
         yes: 'Disconnect',
     };
 }
+
+/**
+ * What the last fetch of the site's rules brought (rules.status, new 1.12.2026), in one line: how many rules came for how
+ * many repositories, and when the site was last asked. ago: how a time is said ("2 hours ago").
+ */
+export function rulesLine(rs, ago) {
+    if (!rs) return '';
+    if (!rs.on) return rs.off_by === 'environment' ? 'Off by KEEPPLAIN_RULES=0 in the environment: the site is not asked.' : '';
+    const repos = Array.isArray(rs.repositories) ? rs.repositories : [];
+    if (!rs.checked_at) return 'Not checked yet: the site is asked when a session starts, at most once an hour.';
+    const withRules = repos.filter((r) => Number(r.rules) > 0);
+    const rules = withRules.reduce((s, r) => s + Number(r.rules), 0);
+    const off = repos.some((r) => r.off_on_site) ? ' Rules are turned off for your account on the site.' : '';
+    const when = `checked ${ago(rs.checked_at)}`;
+    if (!rules) return `No rules came for this computer’s repositories; ${when}.${off}`;
+
+    return `${rules.toLocaleString('en-US')} ${rules === 1 ? 'rule' : 'rules'} for ${withRules.length.toLocaleString('en-US')} ${withRules.length === 1 ? 'repository' : 'repositories'}; ${when}.${off}`;
+}
+
+/**
+ * What the privacy check found in a text tried (privacy.check), a line each: a kind's places and different values (never
+ * a value), those kept as the person chose, the home folders shortened; none: that it found nothing.
+ */
+export function trialLines(result) {
+    if (!result) return [];
+    const lines = (result.found ?? []).map((f) => {
+        const places = Number(f.count ?? 0);
+        const kept = Number(f.kept ?? 0);
+        return `${f.label || f.type}: ${places.toLocaleString('en-US')} ${places === 1 ? 'place' : 'places'}${Number(f.values) > 1 ? `, ${Number(f.values).toLocaleString('en-US')} different` : ''}${kept ? `, ${kept.toLocaleString('en-US')} kept as you chose` : ''}`;
+    });
+    if (Number(result.paths)) lines.push(`Home folders shortened to ~: ${Number(result.paths).toLocaleString('en-US')}`);
+
+    return lines.length ? lines : ['Nothing found to hide in this text.'];
+}

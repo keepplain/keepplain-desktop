@@ -15,12 +15,12 @@
 import '../lib/site/transcript.css';
 import './session.css';
 import { renderTurns, renderUnplacedSubagents } from '../lib/site/transcript-html.js';
-import { LOCALE, agentName, esc, icon, mark, plural } from '../lib/html.js';
+import { LOCALE, agentName, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
 import { startedWords } from '../session-tree.js';
 import { tokens } from '../stats-view.js';
 import { visibleRange } from '../lib/vlist.js';
 import { render, serve, siteHost, state, toast } from '../core.js';
-import { turnOn, newerHtml } from '../parts/local-index.js';
+import { serves, turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
@@ -28,8 +28,8 @@ import { blameTrailHtml, blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
-import { SESSION_MODES, addPart, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
-import { bestTitle, saysNothing } from '../sessions-view.js';
+import { SESSION_MODES, addPart, callSummary, changeNotes, findCounter, findStep, modesFor, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { bestTitle, titleHint } from '../sessions-view.js';
 import { TOC_W, room, tocWidth } from '../room.js';
 import { markTerms } from '../search-view.js';
 import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
@@ -498,7 +498,7 @@ async function loadSession() {
     // Sent from here: the site asked what became of it (builds.changed answers; at most once a minute).
     if (info.session?.sent) refreshBuilds();
     loadLinks(sv);
-    if (info.stats?.files) loadFiles(sv);
+    if (info.stats?.files || serves('sessions.changes')) loadFiles(sv);
     // A search hit or a change in a subagent no call starts (cursor null): its block is in the group after the last
     // turn (the program gives the last turn as the hit's cursor; Blame, the turn of the change, which is no call of it).
     const lead = sv.find?.sub ? sv.subs?.subagents.find((h) => h.id === sv.find.sub.id) : null;
@@ -907,6 +907,8 @@ async function loadFiles(sv) {
     const r = await serve('sessions.files', { id: sv.id });
     if (state.session !== sv) return;
     sv.files = r.ok ? r.result.files : [];
+    // A program of 1.12.2026 on: the files outside its folders too, for the head's one number.
+    sv.outside = r.ok && Array.isArray(r.result.outside) ? r.result.outside : null;
     sv.filesError = r.ok ? null : r.code === -32601 ? null : (r.error || 'KeepPlain did not answer.');
     for (const [key, el] of sv.rendered) {
         const item = sv.items.find((x) => x.key === key);
@@ -1490,18 +1492,8 @@ function childLines(sv, el, item) {
 }
 
 
-/**
- * The session's name as the list shows it (sessions-view.js bestTitle); with none worth showing, its first prompt's
- * first line when that says something.
- */
-function titleOf(sv) {
-    const s = sv.info.session;
-    const name = bestTitle(s);
-    if (name.from !== null) return name;
-    const first = sv.prompts.find((p) => p.kind !== 'message')?.text;
-
-    return first && !saysNothing(first) ? { text: first, from: 'prompt', own: null } : name;
-}
+/** The session's name by the same rule as the list and Home (sessions-view.js bestTitle); its first prompt from here for a program from before. */
+const titleOf = (sv) => bestTitle(sv.info.session, sv.prompts.find((p) => p.kind !== 'message')?.text ?? null);
 
 function headHtml(sv) {
     const { session: s, stats = {} } = sv.info;
@@ -1519,7 +1511,7 @@ function headHtml(sv) {
         return `<span class="sv-files-at"><button class="sv-fig sv-files-btn" type="button" data-action="sv-files" aria-expanded="${Boolean(sv.filesOpen)}" title="${esc(f.title ?? 'The files it changed, each with Blame')}">${inner}${icon('chevron', 'sm')}</button>${filesHtml(sv)}</span>`;
     };
     const privacy = privacyWords(sv.info.redacted);
-    const named = name.from === 'task' ? ` (named after its task${name.own ? `; its own name is “${name.own}”` : ''})` : '';
+    const named = titleHint(name) ? ` (${titleHint(name)})` : '';
 
     return `<header class="sv-head">
         <div class="grow">
@@ -1530,7 +1522,7 @@ function headHtml(sv) {
                 ${span >= 1000 ? `${sep}<span>for ${esc(duration(span))}</span>` : ''}
                 ${s.task?.id ? `${sep}<button class="link clip sv-task" data-action="sv-task" title="Open its task: ${esc(s.task.title ?? '')}">${s.task.title && s.task.title !== title ? `Task: ${esc(s.task.title)}` : 'Its task'}</button>` : ''}
                 ${s.task?.id && s.task_link === 'person' ? `<span class="faint small">(you said so)</span><button class="link small" data-action="sv-withdraw" title="Take back your answer that this session is part of that task: KeepPlain asks again">Take back</button>` : ''}</div>
-            <div class="sv-figures" aria-label="In numbers">${headFigures(stats, sv.info.tokens, sv.store.total, tokens).map(figure).join('')}</div>
+            <div class="sv-figures" aria-label="In numbers">${headFigures(stats, sv.info.tokens, sv.store.total, tokens, sv.outside ? { files: sv.files ?? [], outside: sv.outside } : null).map(figure).join('')}</div>
             ${linksHtml(sv)}
             ${s.sent ? sentHtml(s.sent, { builds: state.builds, host: siteHost(), place: 'head' }) : ''}
             <div class="sv-privacy-at"><button class="sv-privacy small" type="button" data-action="sv-privacy" aria-expanded="${Boolean(sv.privacyOpen)}" aria-controls="sv-privacy-more" title="What the privacy check did, and where">${icon('shield', 'sm')}<span>${esc(privacy.line)}</span>${icon('chevron', 'sm')}</button>
@@ -1548,7 +1540,7 @@ function barHtml(sv) {
         ? `<div class="alert bad sv-alert">${icon('alert', 'sm')}<div class="grow">Could not read these turns: ${esc(sv.partError.text)}</div><button class="btn sm" data-action="sv-retry">Try again</button></div>`
         : '';
     const changed = sv.changed ? `<div class="note-line">${icon('refresh', 'sm')}<span class="grow">This session went on since you opened it.</span><button class="link" data-action="sv-reload">Open it again</button></div>` : '';
-    const tabs = `<div class="pills sv-modes" role="tablist" aria-label="How to look at it">${SESSION_MODES.map((m) => `<button type="button" role="tab" class="${m.id === mode ? 'on' : ''}" aria-selected="${m.id === mode}" data-action="sv-mode" data-mode="${m.id}">${esc(m.label)}</button>`).join('')}</div>`;
+    const tabs = `<div class="pills sv-modes" role="tablist" aria-label="How to look at it">${modesFor(serves).map((m) => `<button type="button" role="tab" class="${m.id === mode ? 'on' : ''}" aria-selected="${m.id === mode}" data-action="sv-mode" data-mode="${m.id}">${esc(m.label)}</button>`).join('')}</div>`;
     const conversation = mode === 'conversation' && total > 0
         ? `<label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
         <button class="btn sm ghost" type="button" data-action="sv-wrap" aria-pressed="${Boolean(sv.wrap)}" title="Long lines of commands, outputs and diffs: wrapped, or one line each to scroll along">Wrap long lines</button>
@@ -1560,7 +1552,240 @@ function barHtml(sv) {
         <span class="sv-status small muted" aria-live="polite">${loadingWhat ? `<span class="spinner"></span>${esc(loadingWhat)}` : ''}</span>
         <span class="grow"></span>
         ${conversation}
+    </div>${findBarHtml(sv)}`;
+}
+
+/* ---------- Find in this session (sessions.find) ---------- */
+
+/** How long after the typing stops the words are looked for. */
+const FIND_MS = 250;
+/** How many matches one sessions.find asks for (its most: 500). */
+const FIND_PAGE = 200;
+
+const findOf = (sv) => (sv.fd ??= { query: '', items: [], total: null, next: null, i: -1, loading: false, error: null, run: 0, timer: null });
+
+/** The line under the bar: the words, "3 of 47", the previous and the next match. Only with a program that finds. */
+function findBarHtml(sv) {
+    if (!serves('sessions.find') || !sv.store.total) return '';
+    const fd = findOf(sv);
+    const counter = fd.error ? fd.error : findCounter(fd);
+    const off = !fd.total ? 'disabled' : '';
+
+    return `<div class="sv-findbar" role="search">
+        <div class="search">${icon('search', 'sm')}<input id="sv-find" class="text" type="search" placeholder="Find in this session" autocomplete="off" aria-label="Find in this session" aria-keyshortcuts="Control+F" data-action="sv-find" value="${esc(fd.query)}"></div>
+        <span class="small ${fd.error ? 'bad-text' : 'muted'} sv-find-count" aria-live="polite">${fd.loading ? '<span class="spinner"></span>' : ''}${esc(counter)}</span>
+        <button class="btn ghost icon sm" type="button" data-action="sv-find-prev" title="Previous match (Shift+Enter)" aria-label="Previous match" ${off}>${icon('chevron', 'sm up')}</button>
+        <button class="btn ghost icon sm" type="button" data-action="sv-find-next" title="Next match (Enter)" aria-label="Next match" ${off}>${icon('chevron', 'sm')}</button>
     </div>`;
+}
+
+/** The words typed: looked for a moment after the typing stops; what was shown is forgotten. */
+function findTyped(sv, value) {
+    const fd = findOf(sv);
+    fd.query = value;
+    clearTimeout(fd.timer);
+    Object.assign(fd, { items: [], total: null, next: null, i: -1, error: null, loading: Boolean(value.trim()) });
+    fd.run++;
+    render();
+    if (value.trim()) fd.timer = setTimeout(() => findRun(sv), FIND_MS);
+}
+
+/** The matches of the words, a page at a time; more: the next page after those here. */
+async function findRun(sv, { more = false } = {}) {
+    const fd = findOf(sv);
+    const run = fd.run;
+    const query = fd.query.trim().slice(0, 200);
+    if (!query) return;
+    fd.loading = true;
+    if (!more) render();
+    const r = await serve('sessions.find', { id: sv.id, query, limit: FIND_PAGE, ...(more ? { cursor: fd.next } : {}) });
+    if (state.session !== sv || fd.run !== run) return;
+    fd.loading = false;
+    if (!r.ok) {
+        fd.error = r.error || 'KeepPlain did not answer.';
+        return render();
+    }
+    fd.items = more ? [...fd.items, ...r.result.items] : r.result.items;
+    fd.total = r.result.total;
+    fd.next = r.result.next_cursor ?? null;
+    render();
+}
+
+/** The next (step 1) or the previous (-1) match: read in if it is not here yet, then shown in the conversation. */
+async function findGo(sv, step) {
+    const fd = findOf(sv);
+    if (!fd.total) return;
+    const i = findStep(fd.i, step, fd.total);
+    while (i >= fd.items.length && fd.next !== null) {
+        const before = fd.items.length;
+        await findRun(sv, { more: true });
+        if (state.session !== sv || fd.items.length === before) return;
+    }
+    const item = fd.items[i];
+    if (!item) return;
+    fd.i = i;
+    // The place in the turn: its excerpt (its ellipses off) and the words, marked there as a search hit is.
+    sv.find = { cursor: item.cursor, text: String(item.excerpt ?? '').replace(/^…|…$/g, ''), query: fd.query.trim() };
+    if ((sv.mode ?? 'conversation') !== 'conversation') setMode('conversation', item.cursor);
+    else {
+        render();
+        jumpTo(sv, item.cursor);
+    }
+}
+
+/* ---------- Tool calls (sessions.calls) ---------- */
+
+const CALLS_PAGE = 200;
+
+/** The agent's calls, a page at a time; failed: the failed ones alone. */
+async function loadCalls(sv, { more = false } = {}) {
+    const cl = (sv.cl ??= { failed: false, items: null, calls: 0, failedCount: 0, next: null, loading: false, error: null, run: 0 });
+    const run = more ? cl.run : ++cl.run;
+    cl.loading = true;
+    if (!more) Object.assign(cl, { items: null, error: null });
+    render();
+    const r = await serve('sessions.calls', { id: sv.id, limit: CALLS_PAGE, ...(cl.failed ? { failed: true } : {}), ...(more ? { cursor: cl.next } : {}) });
+    if (state.session !== sv || cl.run !== run) return;
+    cl.loading = false;
+    if (!r.ok) {
+        cl.error = r.error || 'KeepPlain did not answer.';
+        return render();
+    }
+    cl.items = more ? [...(cl.items ?? []), ...r.result.items] : r.result.items;
+    Object.assign(cl, { calls: r.result.calls, failedCount: r.result.failed, next: r.result.next_cursor ?? null });
+    render();
+}
+
+function callsModeHtml(sv) {
+    const cl = sv.cl;
+    const head = cl?.items ? `<div class="sv-mode-head"><p class="small muted">${plural(cl.calls, 'tool call')}, ${n(cl.failedCount)} failed. Open one to read it with its result in the conversation.</p>
+        <span class="sv-only-failed small"><span id="sv-only-failed">Only failed</span><label class="switch"><input type="checkbox" aria-labelledby="sv-only-failed" data-action="sv-calls-failed" ${cl.failed ? 'checked' : ''} ${cl.failedCount ? '' : 'disabled'}><span></span></label></span></div>` : '';
+    let body;
+    if (cl?.error) body = alertHtml('bad', cl.error);
+    else if (!cl?.items) body = '<p class="muted"><span class="spinner"></span> Reading the calls…</p>';
+    else if (!cl.items.length) body = `<p class="muted">${cl.failed ? 'No call of this session failed.' : 'This session made no tool call.'}</p>`;
+    else {
+        const row = (c) => {
+            const sum = callSummary(c.summary);
+            const head = String(c.output_head ?? '').trim();
+            // The result said only what the summary says ("[content not shown…]"): not said twice.
+            const out = c.no_output ? '<span class="faint">Nothing came back</span>' : head && head !== sum.text ? esc(String(c.output_head).split('\n').find((l) => l.trim()) ?? '') : '';
+            return `<li><button class="sv-mode-row sv-call${c.failed ? ' failed' : ''}" type="button" data-action="sv-mode-at" data-turn="${Number(c.cursor)}" title="Read it in the conversation, at turn ${n(c.cursor + 1)}">
+                <span class="sv-call-tool">${esc(c.tool)}</span>
+                <span class="grow sv-call-main">${sum.quiet ? `<span class="faint">${esc(sum.text)}</span>` : `<code class="sv-call-sum">${esc(sum.text)}</code>`}${out ? `<span class="sv-call-out small muted">${out}</span>` : ''}</span>
+                ${c.failed ? '<span class="badge bad">Failed</span>' : ''}${c.rewound ? '<span class="badge" title="A turn this session copied from the one it continues">Copied</span>' : ''}
+                <span class="faint small">turn ${n(c.cursor + 1)}</span></button></li>`;
+        };
+        body = `<ol class="list sv-mode-list">${cl.items.map(row).join('')}</ol>${cl.next !== null ? `<button class="btn sm" type="button" data-action="sv-calls-more" ${cl.loading ? 'disabled' : ''}>${cl.loading ? '<span class="spinner"></span>' : ''}Show more</button>` : ''}`;
+    }
+
+    return `<div class="sv-mode-panel" role="tabpanel" aria-label="Tool calls">${head}${body}</div>`;
+}
+
+/* ---------- Prompts only, whole (sessions.turns kind: prompt) ---------- */
+
+const PROMPTS_PAGE = 100;
+/** A prompt longer than this shows folded, its whole text a click away. */
+const PROMPT_LONG = { chars: 700, lines: 10 };
+
+async function loadPrompts(sv, { more = false } = {}) {
+    const pr = (sv.pr ??= { items: null, total: 0, next: null, loading: false, error: null, old: false, open: new Set() });
+    pr.loading = true;
+    render();
+    const r = await serve('sessions.turns', { id: sv.id, kind: 'prompt', limit: PROMPTS_PAGE, ...(more ? { cursor: pr.next } : {}) });
+    if (state.session !== sv) return;
+    pr.loading = false;
+    if (!r.ok) {
+        pr.error = r.error || 'KeepPlain did not answer.';
+        return render();
+    }
+    // A program from before gives the turns of every kind for this: the first lines sessions.get listed, as before.
+    if (r.result.turns.length && !('prompt' in r.result.turns[0])) {
+        pr.old = true;
+        return render();
+    }
+    pr.items = more ? [...(pr.items ?? []), ...r.result.turns] : r.result.turns;
+    Object.assign(pr, { total: r.result.total, next: r.result.next_cursor ?? null });
+    render();
+}
+
+function promptsWholeHtml(sv) {
+    const pr = sv.pr;
+    if (pr?.error) return `<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only">${alertHtml('bad', pr.error)}</div>`;
+    if (!pr?.items) return '<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only"><p class="muted"><span class="spinner"></span> Reading your prompts…</p></div>';
+    if (!pr.items.length) return '<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only"><p class="muted">This session has no prompt of yours.</p></div>';
+    const row = (t) => {
+        const text = String(t.text ?? '');
+        const long = text.length > PROMPT_LONG.chars || text.split('\n').length > PROMPT_LONG.lines;
+        const open = pr.open.has(t.cursor);
+        return `<li class="sv-prompt-whole"><span class="sv-pn">${n(t.prompt)}</span><div class="sv-prompt-body">
+            <div class="sv-prompt-text${long && !open ? ' folded' : ''}">${esc(text) || '<span class="faint">(empty)</span>'}</div>
+            ${long ? `<button class="link small" type="button" data-action="sv-prompt-fold" data-turn="${Number(t.cursor)}" aria-expanded="${open}">${open ? 'Show less' : 'Show all of it'}</button>` : ''}</div>
+            <button class="link small" type="button" data-action="sv-mode-at" data-turn="${Number(t.cursor)}" title="Read it in the conversation, at turn ${n(t.cursor + 1)}">Turn ${n(t.cursor + 1)}</button></li>`;
+    };
+
+    return `<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only">
+        <p class="small muted">Your ${plural(pr.total, 'prompt')}, each whole, in order. A long one is folded.</p>
+        <ol class="list sv-mode-list sv-prompts-whole">${pr.items.map(row).join('')}</ol>
+        ${pr.next !== null ? `<button class="btn sm" type="button" data-action="sv-prompts-more" ${pr.loading ? 'disabled' : ''}>${pr.loading ? '<span class="spinner"></span>' : ''}Show more</button>` : ''}</div>`;
+}
+
+/* ---------- Changes, each with its diff (sessions.changes) ---------- */
+
+const CHANGES_PAGE = 100;
+/** A diff longer than this many lines shows its start, the rest a click away. */
+const DIFF_LINES = 200;
+
+async function loadChanges(sv, { more = false } = {}) {
+    const ch = (sv.ch ??= { items: null, total: 0, next: null, loading: false, error: null, open: new Set() });
+    ch.loading = true;
+    render();
+    const r = await serve('sessions.changes', { id: sv.id, limit: CHANGES_PAGE, ...(more ? { offset: ch.next } : {}) });
+    if (state.session !== sv) return;
+    ch.loading = false;
+    if (!r.ok) {
+        ch.error = r.error || 'KeepPlain did not answer.';
+        return render();
+    }
+    ch.items = more ? [...(ch.items ?? []), ...r.result.changes] : r.result.changes;
+    Object.assign(ch, { total: r.result.total, next: r.result.next_offset ?? null });
+    render();
+}
+
+/** A diff as lines: added, removed, a hunk's head, the rest. */
+function diffHtml(diff, all) {
+    const lines = String(diff).split('\n');
+    const shown = all ? lines : lines.slice(0, DIFF_LINES);
+    const cls = (l) => (l.startsWith('@@') ? 'h' : l.startsWith('+') ? 'a' : l.startsWith('-') ? 'd' : '');
+    return `<pre class="sv-diff">${shown.map((l) => `<span class="${cls(l)}">${esc(l)}</span>`).join('\n')}</pre>${lines.length > shown.length ? `<span class="small muted">${n(lines.length - shown.length)} more lines</span>` : ''}`;
+}
+
+function changesWholeHtml(sv) {
+    const ch = sv.ch;
+    const panel = (inner) => `<div class="sv-mode-panel" role="tabpanel" aria-label="Changes">${inner}</div>`;
+    if (ch?.error) return panel(alertHtml('bad', ch.error));
+    if (!ch?.items) return panel('<p class="muted"><span class="spinner"></span> Reading the changes…</p>');
+    if (!ch.items.length) return panel('<p class="muted">This session changed no file.</p>');
+    const byPath = new Map((sv.files ?? []).map((f) => [f.path, f]));
+    const row = (c, i) => {
+        const f = !c.outside ? byPath.get(c.path) : null;
+        const notes = changeNotes(c);
+        const key = `${c.cursor}:${i}`;
+        const all = ch.open.has(key);
+        const long = c.diff && String(c.diff).split('\n').length > DIFF_LINES;
+        return `<li class="sv-change-whole">
+            <div class="sv-change-main">${icon('file', 'sm')}<span class="p" title="${esc(c.path)}">${esc(c.path)}</span><span class="badge">${esc(c.op ?? 'change')}</span>
+                <span class="nums"><span class="a">+${n(c.additions)}</span> <span class="d">−${n(c.deletions)}</span></span><span class="grow"></span>
+                <button class="btn xs ghost" type="button" data-action="sv-mode-at" data-turn="${Number(c.cursor)}" title="Read it in the conversation, at turn ${n(c.cursor + 1)}">In the conversation</button>
+                ${f ? fileWayHtml(f) : ''}</div>
+            ${notes.length ? `<p class="small muted sv-change-notes">${notes.map(esc).join(' · ')}</p>` : ''}
+            ${c.diff ? diffHtml(c.diff, all) : ''}
+            ${long ? `<button class="link small" type="button" data-action="sv-diff-all" data-key="${esc(key)}">${all ? 'Show less' : 'Show the whole diff'}</button>` : ''}</li>`;
+    };
+
+    return panel(`<p class="small muted">${plural(ch.total, 'change')} of files, in the order the session made them, each with its diff as the index keeps it.</p>
+        <ol class="list sv-mode-list sv-changes-whole">${ch.items.map(row).join('')}</ol>
+        ${ch.next !== null ? `<button class="btn sm" type="button" data-action="sv-changes-more" ${ch.loading ? 'disabled' : ''}>${ch.loading ? '<span class="spinner"></span>' : ''}Show more</button>` : ''}`);
 }
 
 /** Prompts only: the person's prompts and the messages other sessions sent, as sessions.get lists them (first lines). */
@@ -1638,7 +1863,7 @@ function viewSession() {
 
     const mode = sv.mode ?? 'conversation';
 
-    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div class="sv-conv"${mode === 'conversation' ? '' : ' hidden'}>${!sv.store.total && !hasUnplaced(sv.subs) ? '<p class="muted sv-none">This session has no turns KeepPlain could read: its file is empty, or it could not be read (a broken or cut-off file). Your agent’s own file is as it was.</p>' : ''}<div data-keep="sv-body"></div></div>${mode === 'prompts' ? promptsModeHtml(sv) : mode === 'changes' ? changesModeHtml(sv) : ''}</div>`;
+    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div class="sv-conv"${mode === 'conversation' ? '' : ' hidden'}>${!sv.store.total && !hasUnplaced(sv.subs) ? '<p class="muted sv-none">This session has no turns KeepPlain could read: its file is empty, or it could not be read (a broken or cut-off file). Your agent’s own file is as it was.</p>' : ''}<div data-keep="sv-body"></div></div>${mode === 'prompts' ? (sv.pr && !sv.pr.old ? promptsWholeHtml(sv) : promptsModeHtml(sv)) : mode === 'calls' ? callsModeHtml(sv) : mode === 'changes' ? (serves('sessions.changes') ? changesWholeHtml(sv) : changesModeHtml(sv)) : ''}</div>`;
 }
 
 /* ---------- the screen ---------- */
@@ -1667,10 +1892,13 @@ function sendFromHere() {
  */
 function setMode(mode, cursor = null) {
     const sv = state.session;
-    if (!sv || sv.phase !== 'ready' || !SESSION_MODES.some((m) => m.id === mode)) return;
+    if (!sv || sv.phase !== 'ready' || !modesFor(serves).some((m) => m.id === mode)) return;
     sv.mode = mode;
     sv.filesOpen = false;
     render();
+    if (mode === 'calls' && !sv.cl) loadCalls(sv);
+    if (mode === 'prompts' && !sv.pr) loadPrompts(sv);
+    if (mode === 'changes' && !sv.ch && serves('sessions.changes')) loadChanges(sv);
     if (mode !== 'conversation') return;
     requestAnimationFrame(() => {
         if (sv.dead) return;
@@ -1694,6 +1922,24 @@ function keydown(event) {
     if (sv && event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowLeft') {
         event.preventDefault();
         return back();
+    }
+    if (sv?.phase === 'ready' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && serves('sessions.find') && sv.store.total) {
+        event.preventDefault();
+        const input = document.getElementById('sv-find');
+        input?.focus();
+        input?.select();
+        return;
+    }
+    if (sv && event.target.id === 'sv-find' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            return findGo(sv, event.shiftKey ? -1 : 1);
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            if (findOf(sv).query) return findTyped(sv, '');
+            return event.target.blur();
+        }
     }
     if (!sv || event.ctrlKey || event.metaKey || event.altKey) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
@@ -1728,7 +1974,7 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
-    keys: [["J K","the next, the previous prompt"], ["G","go to a turn by its number"], ["Home End","the start, the end of the session"], ["Alt ←","back to where it was opened from"], ["Esc","back"]],
+    keys: [["Ctrl F","find in this session"], ["Enter Shift Enter","the next, the previous match"], ["J K","the next, the previous prompt"], ["G","go to a turn by its number"], ["Home End","the start, the end of the session"], ["Alt ←","back to where it was opened from"], ["Esc","back"]],
     // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from anywhere else (Blame too), Sessions.
     get navAs() {
         const back = state.session?.back;
@@ -1766,6 +2012,26 @@ registerScreen({
         click: {
             'sv-back': () => back(),
             'sv-mode': (el) => setMode(el.dataset.mode),
+            'sv-find-next': () => findGo(state.session, 1),
+            'sv-find-prev': () => findGo(state.session, -1),
+            'sv-calls-more': () => loadCalls(state.session, { more: true }),
+            'sv-prompts-more': () => loadPrompts(state.session, { more: true }),
+            'sv-changes-more': () => loadChanges(state.session, { more: true }),
+            'sv-prompt-fold': (el) => {
+                const pr = state.session?.pr;
+                const c = Number(el.dataset.turn);
+                if (!pr) return;
+                if (pr.open.has(c)) pr.open.delete(c);
+                else pr.open.add(c);
+                render();
+            },
+            'sv-diff-all': (el) => {
+                const ch = state.session?.ch;
+                if (!ch) return;
+                if (ch.open.has(el.dataset.key)) ch.open.delete(el.dataset.key);
+                else ch.open.add(el.dataset.key);
+                render();
+            },
             'sv-mode-at': (el) => setMode('conversation', Number(el.dataset.turn)),
             'sv-privacy': () => {
                 const sv = state.session;
@@ -1856,8 +2122,15 @@ registerScreen({
                 const p = sv?.prompts[Number(el.value)];
                 if (p) jumpTo(sv, p.cursor);
             },
+            'sv-calls-failed': (el) => {
+                const sv = state.session;
+                if (!sv?.cl) return;
+                sv.cl.failed = el.checked;
+                loadCalls(sv);
+            },
         },
         input: {
+            'sv-find': (el) => state.session && findTyped(state.session, el.value),
             // What is typed in "Turn #" is kept: the bar is drawn again with every render of the window (an index run's
             // progress twice a second, a part being read), and the field would come back empty.
             'sv-goto': (el) => {

@@ -271,9 +271,9 @@ export function indexStateWords(index, { error = null, newer = null } = {}) {
     const were = (count) => `${sessions(count)} ${Number(count) === 1 ? 'was' : 'were'}`;
     // The sessions a run could not write, by kind: each its fact and what to do; the full disk first.
     const kinds = [];
-    if (Number(failed?.disk_full)) kinds.push({ fact: `There is no space left on the disk: ${were(failed.disk_full)} not read.`, advice: 'Free some space and read them.', short: `Disk full: ${n(failed.disk_full)} not read`, label: 'Read them' });
-    if (Number(failed?.locked)) kinds.push({ fact: `${sessions(failed.locked)} could not be read while another program held the index.`, advice: 'Read them again.', short: `${sessions(failed.locked)} not read`, label: 'Read them again' });
-    if (Number(failed?.other)) kinds.push({ fact: `${sessions(failed.other)} could not be read.`, advice: 'Read them again.', short: `${sessions(failed.other)} not read`, label: 'Read them again', detail: true });
+    if (Number(failed?.disk_full)) kinds.push({ fact: `There is no space left on the disk: ${were(failed.disk_full)} not read.`, advice: 'Free some space, then continue indexing.', short: `Disk full: ${n(failed.disk_full)} not read`, label: 'Continue indexing' });
+    if (Number(failed?.locked)) kinds.push({ fact: `${sessions(failed.locked)} could not be read while another program held the index.`, advice: 'Continue indexing to read them.', short: `${sessions(failed.locked)} not read`, label: 'Continue indexing' });
+    if (Number(failed?.other)) kinds.push({ fact: `${sessions(failed.other)} could not be read.`, advice: 'Continue indexing to read them.', short: `${sessions(failed.other)} not read`, label: 'Continue indexing', detail: true });
     const detail = kinds.some((k) => k.detail) && error ? String(error) : null;
     const facts = (list) => list.map((k) => k.fact).join(' ');
     const base = {
@@ -281,7 +281,7 @@ export function indexStateWords(index, { error = null, newer = null } = {}) {
         cleared: { title: held ? `The index was cleared: it holds only the ${n(held)} ${held === 1 ? 'session' : 'sessions'} added since.` : 'The index is empty: it was cleared.', text: 'Read your sessions back.', short: held ? 'Index cleared' : 'Index is empty', action: ['ix-run', 'Read my sessions back'] },
         rebuild: { title: 'Reading every session again stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue indexing'] },
         upgrade: { title: 'The index is being updated: it reads your sessions again after an update of KeepPlain.', text: 'It goes on by itself.', short: 'Index updating', action: ['ix-toggle', 'See how far it is'] },
-        stopped: { title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue'] },
+        stopped: { title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue indexing'] },
     }[why];
     if (base) return { why, ...base, text: kinds.length ? `${facts(kinds)} ${base.text}` : base.text, detail };
     if (kinds.length) {
@@ -289,7 +289,7 @@ export function indexStateWords(index, { error = null, newer = null } = {}) {
         return { why: why ?? 'failed', title: first.fact, text: `${rest.length ? `${facts(rest)} ` : ''}${first.advice}`, short: first.short, action: ['ix-run', first.label], detail };
     }
 
-    return { why, title: 'The index has not read all your sessions yet.', text: 'Read them.', short: 'Index not read through', action: ['ix-run', 'Read them'], detail };
+    return { why, title: 'The index has not read all your sessions yet.', text: 'Continue indexing to read them.', short: 'Index not read through', action: ['ix-run', 'Continue indexing'], detail };
 }
 
 /**
@@ -332,7 +332,7 @@ export function idleIndexLine(st) {
     const run = st.run;
     const failed = Number(run?.failed ?? 0);
     if (run?.scope === 'all' && run.status === 'done' && failed > 0) {
-        return { kind: 'warn', text: `${n(failed)} ${failed === 1 ? 'session' : 'sessions'} not read`, action: ['ix-run', 'Read them again'], body: `The last indexing could not read ${sessions(failed)}${run.error ? `: ${String(run.error).replace(/\.?$/, '.')}` : '.'} Until they are read, Blame and Search do not know of them. Reading again picks them up; the Storage page shows what the index holds.` };
+        return { kind: 'warn', text: `${n(failed)} ${failed === 1 ? 'session' : 'sessions'} not read`, action: ['ix-run', 'Continue indexing'], body: `The last indexing could not read ${sessions(failed)}${run.error ? `: ${String(run.error).replace(/\.?$/, '.')}` : '.'} Until they are read, Blame and Search do not know of them. Reading again picks them up; the Storage page shows what the index holds.` };
     }
 
     return null;

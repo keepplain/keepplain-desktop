@@ -179,11 +179,11 @@ test('15. while the index has not read the sessions through, a line no edit read
     // same words as the sidebar, Home and Storage say (indexStateWords); the lines still not "by hand".
     const full = indexNote(answer('failed', { index: { complete: false, why: 'failed', sessions: 12, failed: { sessions: 3, disk_full: 3, locked: 0, other: 0 } } }), false);
     assert.equal(full.title, 'There is no space left on the disk: 3 sessions were not read.');
-    assert.equal(full.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Free some space and read them. Blame again once they are read.');
-    assert.deepEqual(full.action, { name: 'ix-run', label: 'Read them' });
+    assert.equal(full.text, '2 lines are of sessions it has not read: they say so, not who wrote them. Free some space, then continue indexing. Blame again once they are read.');
+    assert.deepEqual(full.action, { name: 'ix-run', label: 'Continue indexing' });
     const stopped = indexNote(answer('stopped', { index: { complete: false, why: 'stopped', sessions: 12, failed: null } }), false);
     assert.equal(stopped.title, 'Indexing stopped before the end.');
-    assert.deepEqual(stopped.action, { name: 'ix-run', label: 'Continue' });
+    assert.deepEqual(stopped.action, { name: 'ix-run', label: 'Continue indexing' });
     const fd = answer('failed', { index: { complete: false, why: 'failed', sessions: 12, failed: { sessions: 1, disk_full: 1, locked: 0, other: 0 } } });
     // One pair of brackets (seen live: "(they wait to be read again) (it holds 1,800 sessions so far)").
     assert.match(text(whyHtml(fd, { from: 2, to: 2 })), /Not read yet\. The index could not read some of your sessions, which wait to be read again \(it holds 12 sessions so far\): /);

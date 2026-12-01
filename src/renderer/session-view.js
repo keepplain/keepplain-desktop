@@ -307,7 +307,7 @@ const word = (value, one, many = `${one}s`) => (Number(value) === 1 ? one : many
  * messages other sessions sent, tool calls, files changed, turns, tokens, subagents. A figure of none is left out but
  * prompts, tool calls and turns; what subagents did of it is said in its title. tokensText: how tokens are written short.
  */
-export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText = (v) => num(v)) {
+export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText = (v) => num(v), changed = null) {
     const sub = (part, all, what) => (part ? `${num(all)} ${what}, ${num(part)} of them by subagents` : null);
     const t = Number(tokensUsed?.total ?? 0);
     const st = Number(tokensUsed?.subagents ?? 0);
@@ -315,7 +315,7 @@ export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText
         { id: 'prompts', value: num(stats.prompts), word: word(stats.prompts ?? 0, 'prompt') },
         ...(stats.messages ? [{ id: 'messages', value: num(stats.messages), word: word(stats.messages, 'message from sessions', 'messages from sessions') }] : []),
         { id: 'calls', value: num(stats.calls), word: word(stats.calls ?? 0, 'tool call'), title: sub(stats.subagent_calls, stats.calls, 'tool calls') },
-        ...(stats.files ? [{ id: 'files', value: num(stats.files), word: word(stats.files, 'file changed', 'files changed'), title: sub(stats.subagent_files, stats.files, 'files changed') }] : []),
+        ...(changed ? filesFigure(changed) : stats.files ? [{ id: 'files', value: num(stats.files), word: word(stats.files, 'file changed', 'files changed'), title: sub(stats.subagent_files, stats.files, 'files changed') }] : []),
         { id: 'turns', value: num(total), word: word(total, 'turn') },
         ...(t ? [{ id: 'tokens', value: tokensText(t), word: 'tokens', title: `${num(t)} tokens${st ? `, ${num(st)} of them its subagents spent (${st / t < 0.01 ? '<1' : Math.round((st / t) * 100)}%): counted with this session` : ''}` }] : []),
         ...(stats.subagents ? [{ id: 'subagents', value: num(stats.subagents), word: word(stats.subagents, 'subagent') }] : []),
@@ -324,12 +324,67 @@ export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText
     return figures.map((f) => ({ title: null, ...f }));
 }
 
-/** The ways to look at a session: all of it, the person's prompts alone, the files it changed in order. */
+/**
+ * "N files changed" from one answer of sessions.files (new 1.12.2026: files and outside): the files in its folders and
+ * those outside them, one number of the two and its title saying each; [] when it changed none.
+ */
+export function filesFigure({ files = [], outside = [] } = {}) {
+    const inside = files.length;
+    const out = outside.length;
+    const all = inside + out;
+    if (!all) return [];
+    return [{ id: 'files', value: num(all), word: word(all, 'file changed', 'files changed'), title: `${num(all)} ${word(all, 'file changed', 'files changed')} — ${num(inside)} in its folders, ${num(out)} outside` }];
+}
+
+/** The ways to look at a session: all of it, the person's prompts alone, the agent's tool calls, the files it changed in order. */
 export const SESSION_MODES = [
     { id: 'conversation', label: 'Conversation' },
     { id: 'prompts', label: 'Prompts only' },
+    { id: 'calls', label: 'Tool calls' },
     { id: 'changes', label: 'Changes' },
 ];
+
+/**
+ * The ways this program can show (can: whether serve has a method, from serve.hello's methods): Tool calls needs
+ * sessions.calls; the others are there with any program, the prompts and the changes as it can give them.
+ */
+export const modesFor = (can) => SESSION_MODES.filter((m) => m.id !== 'calls' || can('sessions.calls'));
+
+/** Find in this session: "3 of 47" for the match shown (i, from 0) of total; nothing typed: none; none found: "No match". */
+export function findCounter({ query = '', total = null, i = -1, loading = false } = {}) {
+    if (!String(query).trim()) return '';
+    if (total === null) return loading ? 'Finding…' : '';
+    if (!total) return 'No match';
+    return i < 0 ? `${num(total)} ${word(total, 'match', 'matches')}` : `${num(i + 1)} of ${num(total)}`;
+}
+
+/** The next match to show from i (step 1 or -1), round the ends; loaded: how many of total are here. -1 with none. */
+export function findStep(i, step, total) {
+    if (!total) return -1;
+    if (i < 0) return step > 0 ? 0 : total - 1;
+    return (i + step + total) % total;
+}
+
+/**
+ * What a call's summary is: the program says some in brackets instead of the call ("[content not shown, the file may
+ * hold secrets]"), shown as it is, quietly, not as a command. {text, quiet}.
+ */
+export const callSummary = (summary) => {
+    const text = String(summary ?? '').trim();
+    return { text, quiet: /^\[[^\]]*\]$/.test(text) };
+};
+
+/** What a change of sessions.changes says beside its diff, in words: why there is no diff or only part, where it came from. */
+export function changeNotes(c = {}) {
+    const notes = [];
+    if (c.diff === null || c.diff === undefined) {
+        notes.push(c.withheld === 'sensitive' ? 'No diff kept: the file may hold secrets' : c.withheld === 'generated' ? 'No diff kept: a generated file' : c.withheld === 'limit' ? 'No diff kept: too large to keep' : 'No diff kept');
+    } else if (c.truncated) notes.push('Only part of the diff is kept');
+    if (c.outside) notes.push('Outside the session’s folders');
+    if (c.subagent) notes.push('By a subagent');
+    if (c.by_command) notes.push('Written by a command: the git snapshots saw it, no edit call shows it');
+    return notes;
+}
 
 /** The files a session changed (sessions.files), in the order it first changed each one. */
 export const changesInOrder = (files = []) => [...files].sort((a, b) => (a.first_cursor ?? 0) - (b.first_cursor ?? 0) || String(a.path).localeCompare(String(b.path)));
@@ -339,6 +394,20 @@ export const changesInOrder = (files = []) => [...files].sort((a, b) => (a.first
  * ran when the session was read into the index, so the index on this computer keeps it so; a send runs it again on the
  * agent's file before anything leaves, and keepplain.com checks once more; the agent's own files are only read.
  */
+/**
+ * The confirmation's heading for what the check before a send hid (the preview's findings, a value each), in the words of
+ * a session's own line ("values replaced"), the count not hidden: the check before a send also takes the user name
+ * (type USER_NAME), which the index's count does not, so it is said apart ("10 values and your user name").
+ */
+export function sendFoundLine(findings = []) {
+    const user = findings.some((f) => f.type === 'USER_NAME');
+    const values = findings.filter((f) => f.type !== 'USER_NAME').length;
+    if (!values && !user) return 'No keys, tokens or addresses found';
+    if (!values) return 'Your user name replaced with [REDACTED]';
+
+    return `${num(values)} ${word(values, 'value')}${user ? ' and your user name' : ''} replaced with [REDACTED]`;
+}
+
 export function privacyWords(redacted = {}) {
     const values = Number(redacted.values ?? 0);
     const homes = Number(redacted.home_paths ?? 0);

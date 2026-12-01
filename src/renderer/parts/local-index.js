@@ -67,6 +67,9 @@ async function count() {
  * Reads the index's state again (and serve.hello once). While it is off or a run did not finish, the count of what a
  * run would read is asked for too. Returns index.status, or null when the program could not say (state.local.problem).
  */
+/** Whether the program on this computer answers a method of serve (serve.hello's list; none known yet: no). */
+export const serves = (method) => Array.isArray(loc.methods) && loc.methods.includes(method);
+
 export async function loadLocal() {
     loc.loading = true;
     render();
@@ -79,6 +82,8 @@ export async function loadLocal() {
             return null;
         }
         loc.hello = h.result.decisions ?? { allowed: true };
+        // What this program can be asked (serve.hello methods): a screen leaves out what it cannot give.
+        loc.methods = Array.isArray(h.result.methods) ? h.result.methods : [];
     }
     const r = await serve('index.status');
     loc.loading = false;
@@ -249,8 +254,8 @@ export function indexLine() {
     // The index not read through (the program's IndexState, or what an older one's status shows): said while no run goes.
     const idle = idleIndexLine(st);
     if (idle) return idle;
-    if (s === 'stopped') return { kind: 'warn', text: 'Indexing stopped', action: ['ix-run', 'Continue'] };
-    if (s === 'failed' || s === 'busy') return { kind: s === 'failed' ? 'bad' : 'warn', text: s === 'failed' ? 'Indexing failed' : 'Indexing did not start', action: ['ix-run', 'Try again'] };
+    if (s === 'stopped') return { kind: 'warn', text: 'Indexing stopped', action: ['ix-run', 'Continue indexing'] };
+    if (s === 'failed' || s === 'busy') return { kind: s === 'failed' ? 'bad' : 'warn', text: s === 'failed' ? 'Indexing failed' : 'Indexing did not start', action: ['ix-run', s === 'failed' ? 'Continue indexing' : 'Try again'] };
     if (loc.finished) return { kind: 'done', text: `${plural(st.sessions, 'session')} indexed` };
 
     return null;

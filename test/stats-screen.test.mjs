@@ -28,7 +28,8 @@ test('the days’ axis has 4 even round steps; a day too small to see is drawn a
     const screen = read('screens/stats.js');
     assert.match(screen, /const scale = niceScale\(Math\.max\(\.\.\.days\.map\(value\), 0\)\);/);
     assert.match(screen, /const b = barShare\(value\(d\), scale\.top\);/);
-    assert.match(screen, /too small to see at this scale: drawn at the least height/);
+    assert.match(screen, /dayTip\(d, \{ date: dateWords\(d\.date\), cost, part, tokensText: tokens\(d\.tokens\), raised: b\.raised \}\)/);
+    assert.match(read('stats-view.js'), /\$\{raised \? ' · too small to see at this scale: drawn at the least height' : ''\}/);
 });
 
 test('a row’s share is of the cost, not of the tokens: cache reads are most tokens and little money', () => {

@@ -21,14 +21,15 @@ test('the head’s figures: a figure and its word each, prompts, tool calls and 
     assert.deepEqual(one.map((x) => [x.id, x.value, x.word]), [['prompts', '1', 'prompt'], ['messages', '2', 'messages from sessions'], ['calls', '1', 'tool call'], ['turns', '1', 'turn']]);
     assert.deepEqual(headFigures({}, null, 0).map((x) => x.id), ['prompts', 'calls', 'turns'], 'no files, tokens or subagents: not shown as 0');
     // Drawn as pairs in their own row, not run together with "·".
-    assert.match(screen, /<div class="sv-figures" aria-label="In numbers">\$\{headFigures\(stats, sv\.info\.tokens, sv\.store\.total, tokens\)\.map\(figure\)\.join\(''\)\}<\/div>/);
+    assert.match(screen, /<div class="sv-figures" aria-label="In numbers">\$\{headFigures\(stats, sv\.info\.tokens, sv\.store\.total, tokens, sv\.outside \? \{ files: sv\.files \?\? \[\], outside: sv\.outside \} : null\)\.map\(figure\)\.join\(''\)\}<\/div>/);
     assert.doesNotMatch(screen, /facts\.map\(\(f\) => `\$\{sep\}/);
 });
 
 test('each way to look at a session shows its own: the conversation, the prompts alone, the files changed in order', () => {
-    assert.deepEqual(SESSION_MODES.map((m) => [m.id, m.label]), [['conversation', 'Conversation'], ['prompts', 'Prompts only'], ['changes', 'Changes']]);
-    // The turns stay drawn and kept, hidden, while another way shows; that way's own panel in their place.
-    assert.match(screen, /<div class="sv-conv"\$\{mode === 'conversation' \? '' : ' hidden'\}>[^\n]*?<div data-keep="sv-body"><\/div><\/div>\$\{mode === 'prompts' \? promptsModeHtml\(sv\) : mode === 'changes' \? changesModeHtml\(sv\) : ''\}/);
+    assert.deepEqual(SESSION_MODES.map((m) => [m.id, m.label]), [['conversation', 'Conversation'], ['prompts', 'Prompts only'], ['calls', 'Tool calls'], ['changes', 'Changes']]);
+    // The turns stay drawn and kept, hidden, while another way shows; that way's own panel in their place (the whole
+    // prompts, the calls, the changes with diffs from a program of 1.12.2026; the lists from before otherwise).
+    assert.match(screen, /<div class="sv-conv"\$\{mode === 'conversation' \? '' : ' hidden'\}>[^\n]*?<div data-keep="sv-body"><\/div><\/div>\$\{mode === 'prompts' \? \(sv\.pr && !sv\.pr\.old \? promptsWholeHtml\(sv\) : promptsModeHtml\(sv\)\) : mode === 'calls' \? callsModeHtml\(sv\) : mode === 'changes' \? \(serves\('sessions\.changes'\) \? changesWholeHtml\(sv\) : changesModeHtml\(sv\)\) : ''\}/);
     // A session with no turns read says so, in place of the turns (Дополнение 20).
     assert.match(screen, /!sv\.store\.total && !hasUnplaced\(sv\.subs\) \? '<p class="muted sv-none">This session has no turns KeepPlain could read/);
     assert.match(screen, /function promptsModeHtml\(sv\) \{[\s\S]*?sv\.prompts\.map\(row\)/);

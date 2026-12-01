@@ -22,15 +22,18 @@ test('the period is sessions.list’s since and until, whole days here, today on
     assert.deepEqual(periodRange({ period: 'range', from: 'soon' }, NOW), {});
 });
 
-test('the program’s filters go to sessions.list; the words stay the screen’s', () => {
+test('the program’s filters go to sessions.list; with a program of 1.12.2026 its order and the words too', () => {
     assert.deepEqual(listParams(NO_FILTERS, NOW), { tree: true });
-    assert.deepEqual(listParams({ ...NO_FILTERS, query: 'blame', project: 'p1', agent: 'codex', period: 'today' }, NOW), { project: 'p1', agent: 'codex', since: day(2026, 12, 1), tree: true });
+    assert.deepEqual(listParams({ ...NO_FILTERS, query: 'blame', project: 'p1', agent: 'codex', period: 'today', sort: 'prompts' }, NOW), { project: 'p1', agent: 'codex', since: day(2026, 12, 1), tree: true }, 'a program from before: the words stay the screen’s, no order sent');
+    assert.deepEqual(listParams({ ...NO_FILTERS, query: ' blame ', sort: 'prompts' }, NOW, { fresh: true }), { sort: 'prompts', query: 'blame', tree: true });
+    assert.deepEqual(listParams({ ...NO_FILTERS, sort: 'active' }, NOW, { fresh: true }), { tree: true }, 'the default order is not asked for');
+    assert.deepEqual(listParams({ ...NO_FILTERS, sort: 'size' }, NOW, { fresh: true }), { tree: true }, 'an order the program has not is not sent');
     assert.equal(filtersOn(NO_FILTERS), false);
     for (const on of [{ query: 'x' }, { project: 'p1' }, { agent: 'pi' }, { period: '7d' }, { period: 'range', from: '2026-11-01' }]) assert.equal(filtersOn({ ...NO_FILTERS, ...on }), true, JSON.stringify(on));
     assert.equal(filtersOn({ ...NO_FILTERS, query: '   ' }), false);
     assert.equal(filtersOn({ ...NO_FILTERS, period: 'range' }), false, '"Dates…" with none chosen filters nothing');
     const screen = read('screens/sessions.js');
-    assert.match(screen, /const params = listParams\(ix\);/);
+    assert.match(screen, /const params = listParams\(ix, new Date\(\), \{ fresh: ix\.fresh \}\);/);
     assert.doesNotMatch(screen, /x\.agent !== ix\.agent/, 'no agent filter of its own over the list held');
 });
 
@@ -40,7 +43,7 @@ test('the filters stay when a session is opened and closed; one button clears th
     const hooks = screen.slice(screen.indexOf("    enter() {\n        // Back from a session"), screen.indexOf('    keydown,\n    actions'));
     assert.ok(hooks.length > 100);
     assert.doesNotMatch(hooks, /NO_FILTERS|query: ''|agent: 'all'|period: 'any'|ix\.project = /);
-    assert.match(screen, /'clear-search': \(\) => \{\s*const server = ix\.project \|\| ix\.agent !== 'all' \|\| ix\.period !== 'any';\s*Object\.assign\(ix, NO_FILTERS\);/);
+    assert.match(screen, /'clear-search': \(\) => \{\s*const server = ix\.project \|\| ix\.agent !== 'all' \|\| ix\.period !== 'any' \|\| \(ix\.fresh && ix\.query\.trim\(\)\);\s*Object\.assign\(ix, NO_FILTERS\);/);
     assert.deepEqual({ ...NO_FILTERS }, { query: '', project: null, agent: 'all', period: 'any', from: '', to: '' });
 });
 

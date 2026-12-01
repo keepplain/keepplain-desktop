@@ -801,3 +801,133 @@ button.sv-fig .i {
     margin: var(--s5) 0 0;
     max-width: 68ch;
 }
+
+/* Дополнение 21: find in this session; Tool calls; prompts whole; changes with their diffs. */
+.sv-findbar {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: 0 0 var(--s3);
+}
+.sv-findbar .search {
+    flex: 0 1 420px;
+}
+.sv-find-count {
+    min-width: 9ch;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+}
+.sv-findbar .i.up {
+    transform: rotate(180deg);
+}
+.sv-mode-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    flex-wrap: wrap;
+}
+.sv-only-failed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+}
+.sv-call {
+    align-items: center;
+}
+.sv-call .grow {
+    flex: 1 1 0;
+}
+.sv-call-tool {
+    flex: 0 0 18ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 12px var(--mono);
+    color: var(--muted);
+}
+.sv-call-main {
+    gap: 2px;
+}
+.sv-call-sum,
+.sv-call-out {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sv-call-sum {
+    font: 12.5px var(--mono);
+    background: none;
+    padding: 0;
+}
+.sv-call.failed .sv-call-tool {
+    color: var(--danger);
+}
+.sv-prompt-whole,
+.sv-change-whole {
+    padding: var(--s3) var(--card-pad);
+}
+.sv-prompt-whole {
+    display: grid;
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--s3);
+}
+.sv-prompt-whole .sv-pn {
+    text-align: right;
+    font: 12px var(--mono);
+    color: var(--faint);
+}
+.sv-prompt-text {
+    margin: 0;
+    max-width: 100ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.sv-prompt-text.folded {
+    max-height: 10lh;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.sv-change-whole .sv-change-main {
+    display: flex;
+    flex-wrap: wrap;
+}
+.sv-change-whole .nums {
+    font: 12px var(--mono);
+}
+.sv-change-whole .nums .a {
+    color: var(--ok);
+}
+.sv-change-whole .nums .d {
+    color: var(--danger);
+}
+.sv-change-whole .away {
+    font-size: var(--fs-sm);
+    color: var(--faint);
+}
+.sv-change-notes {
+    margin: var(--s1) 0 0;
+}
+.sv-diff {
+    margin: var(--s2) 0 var(--s1);
+    padding: var(--s2) var(--s3);
+    max-height: 480px;
+    overflow: auto;
+    font: 12px/1.5 var(--mono);
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm, 6px);
+    white-space: pre;
+}
+.sv-diff .a {
+    color: var(--ok);
+}
+.sv-diff .d {
+    color: var(--danger);
+}
+.sv-diff .h {
+    color: var(--muted);
+}

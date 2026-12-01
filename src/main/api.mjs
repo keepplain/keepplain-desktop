@@ -153,6 +153,19 @@ export const SERVE_METHODS = {
     'changes.recent': {},
     /** The files one session changed (the Session screen's "N files changed", each with Blame). */
     'sessions.files': {},
+    // A session's own views (screens/session.js; new 1.12.2026): its words found, its tool calls, its changes in order.
+    /** The session's turns that hold the words, a page at a time, each with where the words are. */
+    'sessions.find': { timeoutMs: 15_000 },
+    /** The agent's tool calls with their results' heads, the failed ones alone if asked; a page at a time. */
+    'sessions.calls': { timeoutMs: 15_000 },
+    /** Every change of a file in its order, each with its diff as the index keeps it; a page at a time. */
+    'sessions.changes': { timeoutMs: 30_000 },
+
+    // Settings (screens/settings.js; new 1.12.2026): both read this computer only, nothing is written or sent.
+    /** A text as the privacy check leaves it, and what it found by kind (never a value). */
+    'privacy.check': { timeoutMs: 15_000 },
+    /** The rules the site gave for this computer's repositories, as the last fetch kept them, and when it was. */
+    'rules.status': {},
 };
 const SERVE_TIMEOUT_MS = 30_000;
 const SERVE_PARAMS_MAX = 1_000_000;

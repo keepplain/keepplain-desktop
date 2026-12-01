@@ -16,7 +16,8 @@ import { sentHtml } from '../sent-view.js';
 import { distinctNames } from '../projects.js';
 import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, startedWords, treeAt, visibleRows } from '../session-tree.js';
 import { followRun, indexState, indexStateWords } from '../setup.js';
-import { NO_FILTERS, PERIODS, bestTitle, filtersOn, listParams } from '../sessions-view.js';
+import { NO_FILTERS, PERIODS, SORTS, bestTitle, filtersOn, listFresh, listParams, titleHint } from '../sessions-view.js';
+import { tokens } from '../stats-view.js';
 import { go, registerScreen } from '../shell.js';
 import { showKeys } from '../parts/shortcuts.js';
 import { openConfirm } from './confirm.js';
@@ -52,6 +53,10 @@ state.indexed = {
     keys: false,
     /** Where the list was when a session was opened from it. */
     scroll: 0,
+    /** What the list is ordered by (sessions-view.js SORTS): kept while the app runs and across restarts. */
+    sort: SORTS.some((x) => x.id === globalThis.localStorage?.getItem('kp.sessions.sort')) ? globalThis.localStorage.getItem('kp.sessions.sort') : 'active',
+    /** The program takes sessions.list's sort and query (sessions-view.js listFresh): known from its first answer. */
+    fresh: false,
 };
 const ix = state.indexed;
 let reading = 0;
@@ -71,10 +76,16 @@ async function loadIndexed({ quiet = false } = {}) {
     if (ix.project && !ix.projects.some((x) => x.key === ix.project)) ix.project = null;
     // The program's own filters (project, agent, period), each session under the one that started it (tree): a page is
     // whole trees, total counts trees and found sessions.
-    const params = listParams(ix);
+    const params = listParams(ix, new Date(), { fresh: ix.fresh });
     const first = await serve('sessions.list', { ...params, limit: PAGE });
     if (run !== reading) return;
     if (!first.ok) return failed(first);
+    // A program that takes the order and the words, learnt from this answer: asked again with them when they are set.
+    const fresh = first.result.sessions.length ? listFresh(first.result.sessions) : ix.fresh;
+    if (fresh !== ix.fresh) {
+        ix.fresh = fresh;
+        if (fresh && (ix.query.trim() || ix.sort !== 'active')) return loadIndexed({ quiet });
+    }
     // Read again under a list the person sees (quiet, a list shown): every page first, then the list changes once,
     // not page by page under them (and the row they read is kept in place: holdPlace). The first time, the first page
     // is drawn at once and the rest come in after it.
@@ -114,6 +125,12 @@ function failed(r) {
     render();
 }
 
+/** How long after the typing stops the words go to the program (sessions.list query). */
+const TYPED_MS = 250;
+/** By prompts, the list is drawn in parts of this many trees (a part is what the list draws when it is in view). */
+const CHUNK = 40;
+let typed = null;
+
 /* ---------- the list ---------- */
 
 const projectName = (x) => x.project?.name ?? (x.cwd ? x.cwd.split(/[\\/]/).filter(Boolean).at(-1) : null);
@@ -143,6 +160,7 @@ function filtered() {
         const hay = `${x.title ?? ''} ${bestTitle(x).text} ${projectName(x) ?? ''} ${x.task?.title ?? ''}`.toLowerCase();
         return words.every((w) => hay.includes(w));
     };
+    if (ix.fresh) return pruneTrees(ix.list);
     const kept = pruneTrees(ix.list, test).map((t) => ({ t, at: treeAt(t) }));
     kept.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
@@ -220,6 +238,8 @@ function rowHtml(row, size, day = null) {
         // A session last active on another day than its tree (a child, or the parent of a newer one): its day too.
         `<span class="when"${day && dayHeader(x.at) !== day ? ` title="${esc(new Date(x.at).toLocaleString(LOCALE))}"` : ''}>${day && dayHeader(x.at) !== day ? `${esc(dayHeader(x.at))}, ` : ''}${esc(time(x.at))}</span>`,
         sizeOf(x),
+        ...(Number(x.files_changed) ? [`<span title="Files it changed, its subagents’ with them">${plural(Number(x.files_changed), 'file')} changed</span>`] : []),
+        ...(Number(x.tokens) ? [`<span title="${esc(`${Number(x.tokens).toLocaleString('en-US')} tokens, its subagents’ with them`)}">${esc(tokens(x.tokens))} tokens</span>`] : []),
         ...(x.subagents ? [`<span title="Subagents it ran: their work is among its turns">${plural(x.subagents, 'subagent')}</span>`] : []),
         ...(x.task?.title && x.task.title !== what && x.task.title !== x.title ? [`<span class="ix-task">${esc(x.task.title)}</span>`] : []),
     ].join('<span class="sep"></span>');
@@ -228,7 +248,7 @@ function rowHtml(row, size, day = null) {
         : '<span class="ix-fold none" aria-hidden="true"></span>';
     const stop = x.id === ix.stop ? '0' : '-1';
     // Where the name shown comes from, when it is not the session's own.
-    const named = name.from === 'task' ? ` title="Named after its task${name.own ? `; the session’s own name is “${esc(name.own)}”` : ''}"` : '';
+    const named = titleHint(name) ? ` title="${esc(titleHint(name))}"` : '';
     const open = ix.menu === x.id;
     const menu = sendable
         ? `<span class="ix-menu-at"><button class="btn ghost icon sm ix-more" data-action="ix-menu" data-id="${esc(x.id)}" aria-haspopup="menu" aria-expanded="${open}" title="More" aria-label="More for ${esc(what)}" tabindex="-1">${icon('dots', 'sm')}</button>${open ? `<div class="ix-menu" role="menu"><button role="menuitem" data-action="ix-open-session" data-id="${esc(x.id)}">Open</button><button role="menuitem" data-action="ix-send" data-id="${esc(x.id)}" title="Check what goes and who can see it before anything leaves this computer">Send…</button></div>` : ''}</span>`
@@ -308,9 +328,11 @@ function viewSessions() {
         const groups = [];
         const f = folded();
         const on = filtering();
+        const by = ix.fresh ? ix.sort : 'active';
         for (const t of list) {
-            const day = dayHeader(treeAt(t));
-            if (groups.at(-1)?.day !== day) groups.push({ day, trees: [] });
+            const day = by === 'prompts' ? 'Most prompts first' : dayHeader(by === 'started' ? t.x.started_at ?? treeAt(t) : treeAt(t));
+            // By prompts there are no days: the list in parts of CHUNK trees (only those in view are drawn), one header.
+            if (groups.at(-1)?.day !== day || (by === 'prompts' && groups.at(-1).trees.length >= CHUNK)) groups.push({ day, head: groups.at(-1)?.day !== day, trees: [] });
             groups.at(-1).trees.push(t);
         }
         for (const g of groups) g.rows = visibleRows(g.trees, (t) => isOpen(t, f, on));
@@ -321,8 +343,8 @@ function viewSessions() {
             count: groups.length,
             // A sent session's state is in its row: a new answer of the site draws the day again.
             key: (i) => `${groups[i].day}|${groups[i].rows.map((r) => r.x.id + (r.x.id === ix.menu ? '*' : '') + (r.x.sent ? `:${r.x.sent.deleted_on_site ? 'gone' : `${r.x.sent.build?.state ?? 'sent'}${r.x.sent.build?.share ? '+' : ''}`}` : '')).join(',')}|${ix.project ?? ''}`,
-            estimate: (i) => 48 + 66 * groups[i].rows.length,
-            html: (i) => `<p class="eyebrow group" id="ix-day-${i}">${esc(groups[i].day)}</p><div class="list" role="treegrid" aria-labelledby="ix-day-${i}">${groups[i].rows.map((r) => rowHtml(r, r.level ? r.size : groups[i].trees.length, groups[i].day)).join('')}</div>`,
+            estimate: (i) => (groups[i].head ? 48 : 0) + 66 * groups[i].rows.length,
+            html: (i) => `<p class="eyebrow group${groups[i].head ? '' : ' sr'}" id="ix-day-${i}">${esc(groups[i].day)}</p><div class="list" role="treegrid" aria-labelledby="ix-day-${i}">${groups[i].rows.map((r) => rowHtml(r, r.level ? r.size : groups[i].trees.length, groups[i].day)).join('')}</div>`,
             className: 'session-days',
             drawn: keepStop,
         });
@@ -339,7 +361,7 @@ function viewSessions() {
     const counted = !ix.list ? '' : filtering() ? `${taken.toLocaleString('en-US')} of ${plural(Math.max(all, taken), 'session')}` : complete && taken === found ? `${plural(found, 'session')}${startedBy ? `, ${startedBy.toLocaleString('en-US')} of them started by another` : ''}` : `${taken.toLocaleString('en-US')} of ${plural(found, 'session')}`;
 
     return `<div class="page wide">
-        <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer, the latest active first. Open one to read it.</p></div>${keysButton()}</header>
+        <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer. Open one to read it.</p></div>${keysButton()}</header>
         ${indexNote('The list fills in as indexing reads your sessions.')}
         ${ix.problem ? '' : `${toolbarHtml(projects, labels)}
         <div class="folder-pill muted">${icon('disk', 'sm')}<span>${ix.list && ix.list.length < ix.total && !ix.moreError ? `Reading the list… ${countTaken(pruneTrees(ix.list)).toLocaleString('en-US')} of ${found.toLocaleString('en-US')} sessions` : 'From the index on this computer'}</span><span class="grow"></span><span class="faint" aria-live="polite">${esc(counted)}</span></div>
@@ -358,6 +380,7 @@ function toolbarHtml(projects, labels) {
             <div class="search">${icon('search', 'sm')}<input id="search" class="text" type="search" placeholder="Find by name or project" value="${esc(ix.query)}" data-action="search" autocomplete="off" aria-label="Find sessions by name or project" aria-keyshortcuts="/"></div>
             ${projects.length > 1 ? `<label class="ix-project"><span class="sr">Project</span><select class="select" data-action="ix-project" aria-label="Project">${[option('', 'All projects', !ix.project), ...projects.map((p) => option(p.key, `${labels.get(p.key)} (${p.sessions})`, p.key === ix.project))].join('')}</select></label>` : ''}
             ${agents.length > 1 || ix.agent !== 'all' ? `<label class="ix-pick"><span class="sr">Agent</span><select class="select" data-action="ix-agent" aria-label="Agent">${[option('all', 'All agents', ix.agent === 'all'), ...agents.map((a) => option(a.agent, `${a.agent_name ?? agentName(a.agent)} (${Number(a.sessions ?? 0).toLocaleString('en-US')})`, a.agent === ix.agent))].join('')}</select></label>` : ''}
+            ${ix.fresh ? `<label class="ix-pick"><span class="sr">Order</span><select class="select" data-action="ix-sort" aria-label="Order" title="What the list is ordered by">${SORTS.map((x) => option(x.id, x.label, x.id === ix.sort)).join('')}</select></label>` : ''}
             <label class="ix-pick"><span class="sr">When</span><select class="select" data-action="ix-period" aria-label="When">${PERIODS.map((p) => option(p.id, p.label, p.id === ix.period)).join('')}</select></label>
             ${range ? `<span class="ix-dates"><input class="text" type="date" data-action="ix-from" value="${esc(ix.from)}" ${ix.to ? `max="${esc(ix.to)}"` : ''} aria-label="From"><span class="faint">–</span><input class="text" type="date" data-action="ix-to" value="${esc(ix.to)}" ${ix.from ? `min="${esc(ix.from)}"` : ''} aria-label="To"></span>` : ''}
             ${filtering() ? '<button class="btn ghost sm" data-action="clear-search">Clear filters</button>' : ''}
@@ -673,7 +696,7 @@ registerScreen({
                 loadIndexed({ quiet: Boolean(ix.list) });
             },
             'clear-search': () => {
-                const server = ix.project || ix.agent !== 'all' || ix.period !== 'any';
+                const server = ix.project || ix.agent !== 'all' || ix.period !== 'any' || (ix.fresh && ix.query.trim());
                 Object.assign(ix, NO_FILTERS);
                 if (server) refilter();
                 else render();
@@ -706,6 +729,11 @@ registerScreen({
                 ix.agent = el.value || 'all';
                 refilter();
             },
+            'ix-sort': (el) => {
+                ix.sort = SORTS.some((x) => x.id === el.value) ? el.value : 'active';
+                globalThis.localStorage?.setItem('kp.sessions.sort', ix.sort);
+                refilter();
+            },
             'ix-period': (el) => {
                 ix.period = el.value;
                 // Dates chosen: asked once they are there (both open, the list is every session).
@@ -724,6 +752,9 @@ registerScreen({
         input: {
             search: (el) => {
                 ix.query = el.value;
+                if (!ix.fresh) return render();
+                clearTimeout(typed);
+                typed = setTimeout(() => loadIndexed({ quiet: true }), TYPED_MS);
                 render();
             },
         },

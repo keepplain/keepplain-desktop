@@ -36,7 +36,7 @@ export const UNDO_METHOD = 'tasks.withdraw';
  */
 export function withdrawOutcome(r, asked, { indexing = false } = {}) {
     const s = quote(asked.session?.title);
-    const t = quote(asked.candidate?.title);
+    const t = quote(asked.candidate?.title, 'Untitled task');
     if (r.ok) {
         if (r.result?.regrouped === false) {
             return { kind: 'later', back: false, keep: false, text: `Your answer is taken back. Indexing is running right now, so the tasks change when it is done, and the question about ${s} and ${t} comes back then.` };
@@ -109,7 +109,9 @@ export function span(ms) {
     return `${d} days`;
 }
 
-const quote = (text) => `“${String(text ?? 'Untitled').trim() || 'Untitled'}”`;
+/** A task's name, or what one with none is called (a session's is "Untitled session": sessions-view.js bestTitle). */
+export const taskName = (task) => String(task?.title ?? '').trim() || 'Untitled task';
+const quote = (text, none = 'Untitled session') => `“${String(text ?? '').trim() || none}”`;
 
 /**
  * What an answer to tasks.decide means for the screen: {kind, text, undo, reload}. kind: ok (done, the grouping
@@ -124,7 +126,7 @@ const quote = (text) => `“${String(text ?? 'Untitled').trim() || 'Untitled'}�
 export function decideOutcome(r, asked, { indexing = false } = {}) {
     const { session, candidate, same } = asked;
     const s = quote(session?.title);
-    const t = quote(candidate?.title);
+    const t = quote(candidate?.title, 'Untitled task');
     if (r.ok) {
         const undo = { session: session.id, task: candidate.id };
         if (r.result?.regrouped === false) {
@@ -135,7 +137,7 @@ export function decideOutcome(r, asked, { indexing = false } = {}) {
         const next = !same && r.result?.session?.doubt && r.result.session.doubt.task !== candidate.id ? r.result.session.doubt : null;
         const text = same
             ? `${s} is part of ${t} now${now?.sessions ? ` (${now.sessions} sessions)` : ''}.`
-            : `${s} stays a task of its own. KeepPlain will not ask about ${t} for it again.${next ? ` It may be part of ${quote(next.title)} instead: that question waits in the list.` : ''}`;
+            : `${s} stays a task of its own. KeepPlain will not ask about ${t} for it again.${next ? ` It may be part of ${quote(next.title, 'Untitled task')} instead: that question waits in the list.` : ''}`;
 
         return { kind: 'ok', undo, reload: true, text };
     }

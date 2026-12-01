@@ -207,10 +207,10 @@ test('step 10: one place says the index not read through, by its cause, the same
     assert.equal(indexStateWords({ complete: true, why: null, sessions: 1799, failed: null }), null);
     assert.equal(indexStateWords(null), null);
     // A full disk: its words and the run to read them.
-    assert.deepEqual(indexStateWords(ix('failed', f({ disk_full: 206 }))), { why: 'failed', title: 'There is no space left on the disk: 206 sessions were not read.', text: 'Free some space and read them.', short: 'Disk full: 206 not read', action: ['ix-run', 'Read them'], detail: null });
+    assert.deepEqual(indexStateWords(ix('failed', f({ disk_full: 206 }))), { why: 'failed', title: 'There is no space left on the disk: 206 sessions were not read.', text: 'Free some space, then continue indexing.', short: 'Disk full: 206 not read', action: ['ix-run', 'Continue indexing'], detail: null });
     assert.equal(indexStateWords(ix('failed', f({ disk_full: 1 }))).title, 'There is no space left on the disk: 1 session was not read.');
     // Another program held the index.
-    assert.deepEqual(indexStateWords(ix('failed', f({ locked: 2 }))), { why: 'failed', title: '2 sessions could not be read while another program held the index.', text: 'Read them again.', short: '2 sessions not read', action: ['ix-run', 'Read them again'], detail: null });
+    assert.deepEqual(indexStateWords(ix('failed', f({ locked: 2 }))), { why: 'failed', title: '2 sessions could not be read while another program held the index.', text: 'Continue indexing to read them.', short: '2 sessions not read', action: ['ix-run', 'Continue indexing'], detail: null });
     // Other: the error as it is, on opening; its text is never read for a kind (a "disk is full" in it is not a full disk).
     const other = indexStateWords(ix('failed', f({ other: 1 })), { error: 'claude-code 1a2b: the disk is full of surprises' });
     assert.equal(other.title, '1 session could not be read.');
@@ -219,9 +219,9 @@ test('step 10: one place says the index not read through, by its cause, the same
     // Several kinds: the full disk first, the others said too.
     const both = indexStateWords(ix('failed', f({ disk_full: 3, locked: 1 })));
     assert.equal(both.title, 'There is no space left on the disk: 3 sessions were not read.');
-    assert.equal(both.text, '1 session could not be read while another program held the index. Free some space and read them.');
+    assert.equal(both.text, '1 session could not be read while another program held the index. Free some space, then continue indexing.');
     // A run of everything that did not get to its end.
-    assert.deepEqual(indexStateWords(ix('stopped')), { why: 'stopped', title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue'], detail: null });
+    assert.deepEqual(indexStateWords(ix('stopped')), { why: 'stopped', title: 'Indexing stopped before the end.', text: 'Continue it.', short: 'Indexing stopped', action: ['ix-run', 'Continue indexing'], detail: null });
     // new, cleared, rebuild, upgrade: as Blame says them; failed sessions with them said too.
     assert.equal(indexStateWords(ix('cleared', null, 0)).title, 'The index is empty: it was cleared.');
     assert.deepEqual(indexStateWords(ix('cleared', null, 0)).action, ['ix-run', 'Read my sessions back']);
@@ -233,7 +233,7 @@ test('step 10: one place says the index not read through, by its cause, the same
     const done = { status: 'done', scope: 'all', done: 1800, total: 1800, failed: 0 };
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 1591, run: { ...done, failed: 206 }, index: { complete: true, why: null, sessions: 1591, failed: null } }), null);
     const said = idleIndexLine({ enabled: true, built: true, sessions: 1591, run: done, index: ix('failed', f({ disk_full: 206 })) });
-    assert.deepEqual([said.text, said.action, said.body], ['Disk full: 206 not read', ['ix-run', 'Read them'], 'There is no space left on the disk: 206 sessions were not read. Free some space and read them.']);
+    assert.deepEqual([said.text, said.action, said.body], ['Disk full: 206 not read', ['ix-run', 'Continue indexing'], 'There is no space left on the disk: 206 sessions were not read. Free some space, then continue indexing.']);
     // A stopped run's status and an index that says stopped: the index's words.
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 5, run: { ...done, status: 'stopped' }, index: ix('stopped') }).text, 'Indexing stopped');
     // A run going: its own line, not this one.
@@ -341,7 +341,7 @@ test('the sidebar says an index that is empty, or left sessions unread, while no
     // The last run of every session could not read some (a full disk): said, with the way to read them again.
     const unread = idleIndexLine({ enabled: true, built: true, sessions: 1591, run: { ...done, failed: 206, error: 'claude-code fb779ee1: database or disk is full' } });
     assert.equal(unread.text, '206 sessions not read');
-    assert.deepEqual(unread.action, ['ix-run', 'Read them again']);
+    assert.deepEqual(unread.action, ['ix-run', 'Continue indexing']);
     assert.match(unread.body, /could not read 206 sessions: claude-code fb779ee1: database or disk is full\./);
     // Nothing to say: read through; a run going (its own line); off; a hook's run of a few sessions that failed one.
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 1799, run: done }), null);

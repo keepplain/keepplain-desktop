@@ -2761,6 +2761,49 @@ input.text:disabled {
     resize: vertical;
     font: inherit;
 }
+/* "Try it on a text" by the words to hide (Дополнение 21): the text as the check leaves it, what it found. */
+.set-try-open {
+    display: inline-block;
+    margin-top: var(--s3);
+}
+.set-try {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    margin-top: var(--s4);
+    padding-top: var(--s4);
+    border-top: 1px solid var(--line);
+}
+.set-try textarea.text {
+    min-height: 88px;
+    resize: vertical;
+    font: inherit;
+}
+.set-try .row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    flex-wrap: wrap;
+}
+.set-try-out {
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12.5px/1.5 var(--mono);
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.set-try-found {
+    margin: 0;
+    padding-left: var(--s5);
+}
+.set-rules-now {
+    margin-top: var(--s1);
+}
 
 /* The app's own window over the page (parts/modal.js). */
 .modal-back {

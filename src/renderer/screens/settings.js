@@ -3,20 +3,21 @@
 // computer in one list (settings-view.js outgoingRows: each row's switch is the one of its own screen), words to hide,
 // prices, storage, the app and its updates, and disconnecting with what it does and does not. Each setting says when it
 // applies, as the program reads it. Its state is state.settings.
-import { alertHtml, esc, plural } from '../lib/html.js';
-import { call, connectedAgents, freshWizard, friendly, loadStatus, render, siteHost, state, toast, updateLine } from '../core.js';
+import { ago, alertHtml, esc, plural } from '../lib/html.js';
+import { call, connectedAgents, freshWizard, friendly, loadStatus, render, serve, siteHost, state, toast, updateLine } from '../core.js';
+import { serves } from '../parts/local-index.js';
 import { shareSwitchHtml } from '../limits.js';
 import { loadPrices, pricesNow, pricesSettingsHtml } from '../parts/prices.js';
 import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { SEND_MODES, modeOf } from '../send-words.js';
-import { APPLIES, SECTIONS, disconnectWords, outgoingRows, splitWords } from '../settings-view.js';
+import { APPLIES, SECTIONS, disconnectWords, outgoingRows, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
 import { ensureLimitsStatus } from './limits.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
 
-state.settings = { busy: null, input: '', at: null, on: 'sending' };
+state.settings = { busy: null, input: '', at: null, on: 'sending', rules: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
 const set = state.settings;
 
 /** The choices the program takes from here (`keepplain auto` off, on, team); "When you push" is set in a terminal. */
@@ -62,6 +63,7 @@ function inSessionsHtml(st) {
         <h2>In your sessions</h2>
         <div class="setting mt-s"><div class="grow"><strong>Get my rules from ${esc(siteHost())}</strong>
             <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none are fetched; the ones you accepted stay in Memory. No code is sent to pick them.</div>
+            ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
             <label class="switch"><input type="checkbox" aria-label="Get my rules from the site" data-action="rules" ${st.rules ? 'checked' : ''} ${set.busy ? 'disabled' : ''}><span></span></label></div>
@@ -118,8 +120,49 @@ function wordsHtml(st) {
         <div class="words-add"><label class="sr" for="word-input">Words to hide</label>
             <textarea id="word-input" class="text" rows="2" data-action="word-input" placeholder="Add words: one per line, or several with commas" ${set.busy === 'words' ? 'disabled' : ''} spellcheck="false">${esc(set.input)}</textarea>
             <button class="btn" data-action="add-words" ${set.busy === 'words' || !more ? 'disabled' : ''}>${set.busy === 'words' ? '<span class="spinner"></span> ' : ''}${more > 1 ? `Add ${more}` : 'Add'}</button></div>
+        ${trialHtml()}
         ${applies('words')}
     </div>`;
+}
+
+/**
+ * "Try it on a text": a text pasted here, as the privacy check a session gets leaves it (privacy.check: the secrets,
+ * these words, the user name, home folders), and what it found by kind, never a value. Nothing is written or sent.
+ */
+function trialHtml() {
+    if (!serves('privacy.check')) return '';
+    const t = set.trial;
+    if (!t.open) return '<button class="link small set-try-open" data-action="try-open">Try it on a text</button>';
+    const r = t.result;
+
+    return `<div class="set-try">
+        <label class="field-label" for="try-input">Try it on a text</label>
+        <textarea id="try-input" class="text" rows="4" data-action="try-input" placeholder="Paste a text to see what the check hides in it" spellcheck="false">${esc(t.text)}</textarea>
+        <div class="row"><button class="btn sm" data-action="try-check" ${t.busy || !t.text.trim() ? 'disabled' : ''}>${t.busy ? '<span class="spinner"></span> ' : ''}Check it</button><span class="small muted">Checked on this computer: nothing is written, kept or sent.</span></div>
+        ${t.error ? alertHtml('bad', t.error) : ''}
+        ${r ? `<pre class="set-try-out">${esc(r.text)}</pre><ul class="small set-try-found">${trialLines(r).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
+    </div>`;
+}
+
+/** The text tried, through the privacy check the program runs on a session (privacy.check). */
+async function tryText() {
+    const t = set.trial;
+    if (t.busy || !t.text.trim()) return;
+    Object.assign(t, { busy: true, error: null });
+    render();
+    const r = await serve('privacy.check', { text: t.text.slice(0, 200_000) });
+    Object.assign(t, { busy: false, result: r.ok ? r.result : null, error: r.ok ? null : r.error || 'KeepPlain did not answer.' });
+    render();
+}
+
+/** What the site's rules brought, as the last fetch kept it (rules.status). */
+async function loadRules() {
+    if (!serves('rules.status')) return;
+    const r = await serve('rules.status');
+    if (r.ok) {
+        set.rules = r.result;
+        render();
+    }
 }
 
 function aboutHtml(st) {
@@ -215,6 +258,7 @@ registerScreen({
         loadUsage().then(() => (state.usage.open ? loadPreview() : null));
         loadPrices();
         ensureLimitsStatus();
+        loadRules();
         if (set.at) {
             const at = set.at;
             set.at = null;
@@ -233,13 +277,24 @@ registerScreen({
             disconnect: () => disconnect(),
             'check-updates': () => checkUpdates(),
             'set-inbox': () => openInbox(),
+            'try-open': () => {
+                set.trial.open = true;
+                render();
+                document.getElementById('try-input')?.focus();
+            },
+            'try-check': () => tryText(),
         },
         change: {
             auto: (el) => setting('auto', () => call('setAuto', { mode: el.value, agents: connectedAgents().map((a) => a.id) }), 'Saved'),
-            rules: (el) => setting('rules', () => call('setRules', { on: el.checked }), el.checked ? 'Rules from the site: on' : 'Rules from the site: off'),
+            rules: (el) => setting('rules', () => call('setRules', { on: el.checked }), el.checked ? 'Rules from the site: on' : 'Rules from the site: off').then(() => loadRules()),
             nudge: (el) => setting('nudge', () => call('setNudge', { on: el.checked }), 'Saved'),
         },
         input: {
+            'try-input': (el) => {
+                set.trial.text = el.value;
+                const b = document.querySelector('[data-action="try-check"]');
+                if (b && !set.trial.busy) b.disabled = !el.value.trim();
+            },
             'word-input': (el) => {
                 set.input = el.value;
                 // The button's count follows what is typed, without drawing the field again.
