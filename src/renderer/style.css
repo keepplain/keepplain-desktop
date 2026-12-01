@@ -2698,6 +2698,143 @@ input.text:disabled {
     background: var(--fg);
     opacity: 0.35;
 }
+/* Дополнение 18: a window the plan has not, one quiet line; the main figure; the estimate's quality. */
+.lm-absent {
+    align-self: end;
+    margin: 0;
+}
+.lm-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s4);
+}
+.lm-quality {
+    font-size: var(--fs-sm);
+    padding: 2px var(--s2);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    color: var(--muted);
+}
+.lm-quality.good {
+    color: var(--ok);
+    border-color: color-mix(in srgb, var(--ok) 35%, var(--line));
+}
+.lm-quality.early {
+    color: var(--warn);
+    border-color: var(--warn-line);
+}
+.lm-main {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--s3) var(--s8);
+    margin-top: var(--s4);
+}
+.lm-huge {
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+.lm-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    padding-bottom: 2px;
+    color: var(--muted);
+}
+.lm-side strong {
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+}
+/* A weight's distance from its list price: 1.00 in the middle, cheaper to the left, dearer to the right (each step
+   twice the last); its spread under it; too little to tell: grey, no bar. */
+.lm-part-head {
+    display: grid;
+    grid-template-columns: 120px minmax(80px, 1fr) 170px;
+    gap: var(--s3);
+    margin-bottom: var(--s1);
+}
+.lm-part-head > span:first-child {
+    grid-column: 1 / 3;
+}
+.lm-scale {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+}
+.lm-dev {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 0;
+}
+.lm-dev::after {
+    content: '';
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    left: 50%;
+    width: 1px;
+    background: var(--fg);
+    opacity: 0.35;
+}
+.lm-dev.none {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--sunken);
+}
+.lm-dev-bar,
+.lm-dev-spread {
+    display: flex;
+    background: var(--sunken);
+    border-radius: 4px;
+}
+.lm-dev-bar {
+    height: 8px;
+}
+.lm-dev-spread {
+    height: 3px;
+    background: none;
+}
+.lm-dev-bar > span,
+.lm-dev-spread > span {
+    flex: 0 1 0;
+}
+.lm-dev-bar.more > .fill {
+    background: var(--warn);
+    border-radius: 0 4px 4px 0;
+}
+.lm-dev-bar.less > .fill {
+    background: var(--info);
+    border-radius: 4px 0 0 4px;
+}
+.lm-dev-spread > .fill {
+    background: var(--line-strong);
+    border-radius: 2px;
+}
+.lm-weight.thin > span:first-child {
+    color: var(--muted);
+}
+.lm-words {
+    margin-top: var(--s2);
+    color: var(--fg);
+}
+.lm-how {
+    margin-top: var(--s4);
+}
+.lm-how-list {
+    margin: var(--s2) 0 0;
+    padding-left: var(--s5);
+}
+.lm-how-list li + li {
+    margin-top: var(--s1);
+}
 
 /* ================================================================ narrower and wider windows */
 

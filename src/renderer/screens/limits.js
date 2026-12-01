@@ -6,7 +6,7 @@ import { call, friendly, render, state, toast } from '../core.js';
 import { registerScreen } from '../shell.js';
 
 /** `keepplain limits status --json`, then `limits fit --json` (it reads the transcripts). */
-state.limits = { agent: 'claude', status: null, fit: null, loading: false, fitting: false, error: null, busy: false };
+state.limits = { agent: 'claude', status: null, fit: null, loading: false, fitting: false, error: null, busy: false, how: {} };
 
 const NEWER_CLI = 'This needs a newer KeepPlain command line. Restart the app after it updates, or run keepplain update.';
 const limitsError = (r) => (/Unknown command "limits"|keepplain limits install \| status|share \[on/.test(r.error ?? '') ? NEWER_CLI : friendly(r.error, r.code));
@@ -90,14 +90,14 @@ function viewLimits() {
     const since = st.first ? new Date(st.first).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' }) : null;
     const none = codex ? 'No Codex session of the last four weeks on this computer has its limits yet: work in Codex for a while.' : 'No samples yet: use Claude Code for a while.';
     let body = `${l.error ? alertHtml('bad', l.error) : ''}<div class="card"><div class="row"><div class="grow"><h2 class="m0">${esc(planName(l.agent, st.plan))}</h2>
-        <p class="small muted m0">${st.samples ? `${plural(st.samples, 'sample')} since ${esc(since)}${codex ? ', from your Codex sessions' : ''}` : none}</p></div></div>${nowHtml(st)}</div>`;
+        <p class="small muted m0">${st.samples ? `${plural(st.samples, 'sample')} since ${esc(since)}${codex ? ', from your Codex sessions' : ''}` : none}</p></div></div>${nowHtml(st, Date.now(), l.fit)}</div>`;
     if (l.fitting && !l.fit) body += `<div class="card row"><span class="spinner"></span><span class="small muted">Reading your ${codex ? 'Codex sessions' : 'Claude Code transcripts'}…</span></div>`;
     else if (l.fit) {
-        body += windowHtml('Weekly window', l.fit.seven_day, l.agent) + windowHtml('Five-hour window', l.fit.five_hour, l.agent);
+        // Each window the plan has: what it is worth, how good the estimate is, the weights; how, a click away (with
+        // the models that have no list price: their tokens count for nothing).
+        const card = (title, w, id) => windowHtml(title, w, l.agent, { open: Boolean(l.how[id]), id, unpriced: l.fit.unpriced });
+        body += card('Weekly window', l.fit.seven_day, 'seven_day') + card('Five-hour window', l.fit.five_hour, 'five_hour');
         if (l.fit.fiveHourWindowsPerWeek) body += `<p class="small muted">A week holds about <strong>${l.fit.fiveHourWindowsPerWeek.toFixed(1)}</strong> five-hour windows of the same work.</p>`;
-        // Answers of models without a list price count for nothing: say which, so a cheap-looking percent is explained.
-        const unpriced = Object.entries(l.fit.unpriced ?? {});
-        if (unpriced.length) body += `<p class="small muted">No list price for ${unpriced.map(([m, n]) => `${esc(m)} (${plural(n, 'answer')})`).join(', ')}: their tokens count for nothing here.</p>`;
     }
     body += shareHtml(st, { site: state.status?.site ?? 'https://keepplain.com', signedIn: Boolean(state.status?.signed_in), busy: l.busy });
     body += `<p class="small faint">${codex ? 'OpenAI API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (ChatGPT, Codex cloud, another computer) is left out as noise.' : 'Claude API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (claude.ai, another computer) is left out as noise.'}</p>`;
@@ -117,6 +117,11 @@ registerScreen({
             'limits-install': () => installLimits(),
             'limits-reload': () => loadLimits(),
             'limits-agent': (el) => pickLimitsAgent(el.dataset.agent),
+            'limits-how': (el) => {
+                const l = state.limits;
+                l.how[el.dataset.id] = !l.how[el.dataset.id];
+                render();
+            },
         },
         change: { 'limits-share': (el) => shareLimits(el.checked) },
     },

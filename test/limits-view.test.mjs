@@ -41,33 +41,41 @@ test('now: both windows with their bars, a dash for a window not seen', () => {
     const html = nowHtml({ week: [41.3, NOW / 1000 + 86400 * 2], fiveHour: null }, NOW);
     assert.match(html, /41\.3%/);
     assert.match(html, /data-grow="41\.3"/);
-    assert.match(html, /resets in 2 days/);
+    assert.match(html, /59% left · Resets in 2 days/);
     assert.match(html, /Five hours<\/div><div class="lm-big faint">—/);
+    // A window the plan has not (the fit found none): one quiet line, no block.
+    const none = nowHtml({ week: [3, NOW / 1000 + 86400 * 7], fiveHour: null }, NOW, { five_hour: { enough: false, absent: true } });
+    assert.match(none, /<p class="small faint lm-absent">No five-hour window on this plan<\/p>/);
+    assert.doesNotMatch(none, /Five hours<\/div>/);
 });
 
 test('a fitted window: what a percent is worth, the weights, thin ones marked, unknown names left out', () => {
     const html = windowHtml('Weekly window', fitted);
-    assert.match(html, /\$11\.84/);
-    assert.match(html, /\$1,184/);
-    assert.match(html, /2\.5M/);
-    assert.match(html, /Cache reads<\/span><span class="lm-track"><span data-grow="0\.480">/);
-    assert.match(html, /lm-track thin"><span data-grow="0.000">/);
-    assert.match(html, /too little to tell/);
+    // The whole window first, at list prices, estimated; 1% and its tokens beside it.
+    assert.match(html, /The whole window<\/div><div class="lm-huge">≈ \$1,184<\/div><div class="small faint">at API list prices, estimated<\/div>/);
+    assert.match(html, /1% ≈ <strong>\$11\.84<\/strong>/);
+    assert.match(html, /1% ≈ <strong>2\.5M<\/strong> tokens at your mix/);
+    assert.doesNotMatch(html, /saved|worth it|you save/i, 'not a bill and not a saving');
+    assert.match(html, /Cache reads<\/span>\s*<span class="lm-dev"/);
+    assert.match(html, /lm-weight thin"><span>[^<]+<\/span><span class="lm-dev none" aria-hidden="true"><\/span><span class="small faint">too little to tell<\/span>/);
     assert.match(html, /Opus/);
     assert.doesNotMatch(html, /<fable>/);
-    assert.match(html, /Left out: 2 with no work on this computer/);
+    // How it is calculated: a click away.
+    assert.doesNotMatch(html, /Left out:/);
+    assert.match(windowHtml('Weekly window', fitted, 'claude', { open: true }), /Left out: 2 with no work on this computer/);
 });
 
 test('a fit of few steps gives no weights and says from how many steps they come', () => {
     const html = windowHtml('Weekly window', { ...fitted, kept: 4, weightSteps: 12, kinds: null, families: null });
     assert.match(html, /\$11\.84/);
-    assert.match(html, /show from 12 steps \(4 so far\)/);
+    assert.match(windowHtml('Weekly window', { ...fitted, kept: 4, weightSteps: 12, kinds: null, families: null }, 'claude', { open: true }), /show from 12 steps \(4 so far\)/);
     assert.doesNotMatch(html, /Cache reads/);
 });
 
 test('a window without enough steps says so', () => {
-    assert.match(windowHtml('Five-hour window', { enough: false, intervals: 2 }), /Not enough yet: 2 step\(s\)/);
-    assert.match(windowHtml('Five-hour window', { enough: false, intervals: 0, absent: true }), /None: Claude Code got no such window/);
+    assert.match(windowHtml('Five-hour window', { enough: false, intervals: 2 }), /Estimate: not enough data<\/span><\/div><p class="small muted m0 mt-s">2 of the steps it needs so far/);
+    // A window the plan has not is said once, by the windows now (nowHtml): no card of its own.
+    assert.equal(windowHtml('Five-hour window', { enough: false, intervals: 0, absent: true }), '');
 });
 
 test('sharing: the switch, its state and the two pages; off without a sign-in', () => {
@@ -87,14 +95,14 @@ test('Codex: its plans, its model families and its name where a window is missin
     assert.equal(planName('codex', 'self_serve_business_prolite'), 'self serve business prolite');
     assert.equal(planName('claude', 'max_20x'), 'Max 20x');
     assert.equal(planName('claude', null), 'Plan unknown');
-    assert.match(windowHtml('Five-hour window', { enough: false, absent: true }, 'codex'), /None: Codex got no such window/);
+    assert.match(windowHtml('Five-hour window', { enough: false, intervals: 1 }, 'codex'), /ordinary work in Codex/);
     const html = windowHtml('Weekly window', { ...fitted, families: { error: 0.05, weights: { sol: { relative: 1, low: 0.9, high: 1.1, share: 0.6, thin: false }, terra: { relative: 0.5, low: 0.4, high: 0.6, share: 0.4, thin: false } } } }, 'codex');
     assert.match(html, /Sol<\/span>/);
     assert.match(html, /Terra<\/span>/);
 });
 
 test('a window says how many stale samples were left out, and takes a fall without a reset time as a reset', () => {
-    const html = windowHtml('Weekly window', { ...fitted, falls: 1, stale: 3 });
+    const html = windowHtml('Weekly window', { ...fitted, falls: 1, stale: 3 }, 'claude', { open: true });
     assert.match(html, /fell 1 time\(s\) where no reset time came with it/);
     assert.match(html, /3 sample\(s\) lower than one before them were left out/);
     assert.doesNotMatch(html, /may roll/);

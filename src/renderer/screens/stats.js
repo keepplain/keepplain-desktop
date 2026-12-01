@@ -1,15 +1,18 @@
-// Statistics: the tokens the agents spent on this computer and what they would cost at the API's list prices, for a
-// period (7, 30, 90 days, all time, in this computer's days), by day, model, agent and project, each list narrowing the
-// rest; the kinds of tokens; each model's price; where the price table is from, checking it now, and the switch that
-// lets the program ask the site at all. Through `keepplain serve`: stats.usage, stats.prices (and its notification).
-// Words and figures: ../stats-view.js. Its state is state.stats.
+// Statistics: the tokens the agents spent on this computer and their API equivalent (the same tokens at the API's list
+// prices: estimated, never what the person paid), for a period (7, 30, 90 days, all time, in this computer's days).
+// First the main figures, then the days, then the kinds of tokens and the tables by model, agent and project (sorted by
+// a click on a column; a model's price a click away; an agent or a project to its sessions); what the figures could not
+// know and where the prices are from, below. Through `keepplain serve`: stats.usage, stats.prices (parts/prices.js).
+// Words and figures: ../stats-view.js (Дополнение 18). Its state is state.stats.
 import { addIcons, agentName, esc, icon, mark, AGENTS, LOCALE } from '../lib/html.js';
-import { render, serve, state, toast } from '../core.js';
+import { render, serve, state } from '../core.js';
 import { projectLabel } from '../memory.js';
-import { indexNote, newerHtml } from '../parts/local-index.js';
+import { newerHtml } from '../parts/local-index.js';
+import { loadPrices, onPricesChanged, pricesLineHtml } from '../parts/prices.js';
 import { indexState } from '../setup.js';
 import { registerScreen } from '../shell.js';
-import { PERIODS, allNotes, checkedText, costOf, dayIn, familyNote, familyOf, fillDays, kinds, localZone, longModels, money, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
+import { COST_WORDS, PERIODS, allNotes, barShare, costOf, costShare, dayIn, familyNote, familyOf, fillDays, kinds, localZone, longModels, money, niceScale, noteText, priceRows, quietLine, recountText, sessionsPeriod, sortRows, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
+import { openSessionsWith } from './sessions.js';
 import './stats.css';
 
 addIcons({
@@ -34,15 +37,12 @@ state.stats = {
     loading: false,
     /** Why the screen cannot show: {kind: noindex | old | failed, text}. */
     problem: null,
-    /** stats.prices's answer ({prices, online, url, asking}); "Check now" out; its outcome; the switch being set. */
-    prices: null,
-    checking: false,
-    checked: null,
-    switching: false,
     /** The days drawn by cost or by tokens; the models whose price is open; every project shown. */
     metric: 'usd',
     open: {},
     allProjects: false,
+    /** Each table's sort: {key: name | tokens | cost, dir}; none: as the program gives it (the most tokens first). */
+    sort: { models: null, agents: null, projects: null },
 };
 const sx = state.stats;
 const here = () => state.view === 'stats';
@@ -64,31 +64,16 @@ async function load({ quiet = false } = {}) {
     if (r.ok) {
         sx.usage = r.result;
         sx.problem = null;
-        if (r.result.prices && sx.prices) sx.prices = { ...sx.prices, prices: r.result.prices };
     } else sx.problem = problemOf(r);
-    render();
-}
-
-async function loadPrices() {
-    const r = await serve('stats.prices', {});
-    if (r.ok) sx.prices = r.result;
     render();
 }
 
 /* ---------- what the program says unasked ---------- */
 
+// Another table, or where it is from changed: the costs are read again.
+onPricesChanged(() => (here() ? load({ quiet: true }) : (sx.at = 0)));
 window.ct.onServe?.(({ method, params } = {}) => {
-    if (method === 'stats.prices') {
-        // Another table, or where it is from changed, or the person's "Check now" was answered: the costs are read again.
-        if (sx.prices) sx.prices = { ...sx.prices, prices: params?.prices ?? sx.prices.prices };
-        if (sx.checking) {
-            sx.checking = false;
-            sx.checked = checkedText(params, { locale: LOCALE });
-        }
-        if (here()) load({ quiet: true });
-        else sx.at = 0;
-        render();
-    } else if (method === 'index.finished') {
+    if (method === 'index.finished') {
         if (params?.run?.scope === 'sessions' && !here()) return;
         if (here()) load({ quiet: true });
         else sx.at = 0;
@@ -107,41 +92,9 @@ function narrow(kind, id, label) {
     load();
 }
 
-async function checkNow() {
-    if (sx.checking) return;
-    sx.checking = true;
-    sx.checked = null;
-    render();
-    const r = await serve('stats.prices', { refresh: true });
-    if (!r.ok) {
-        sx.checking = false;
-        sx.checked = { kind: 'warn', text: `Could not ask: ${r.error}` };
-    } else {
-        sx.prices = r.result;
-        // Not asked (asking is off, or no site): no notification follows.
-        if (!r.result.asking) {
-            sx.checking = false;
-            sx.checked = { kind: 'warn', text: r.result.online ? 'There is no site to ask.' : 'Asking the site is off: switch it on to check.' };
-        }
-    }
-    render();
-}
-
-async function setOnline(on) {
-    if (sx.switching) return;
-    sx.switching = true;
-    render();
-    const r = await serve('stats.prices', { online: on });
-    sx.switching = false;
-    if (r.ok) {
-        sx.prices = r.result;
-        sx.checked = null;
-        toast(on ? 'KeepPlain may ask its site for prices' : 'KeepPlain no longer asks its site for prices');
-        load({ quiet: true });
-    } else {
-        toast(r.code === -32001 ? 'This window was started from an agent’s environment: the switch is yours to set in KeepPlain opened on its own.' : `Could not set it: ${r.error}`, 'bad');
-    }
-    render();
+/** Sessions, with the period on screen (or a day) and what is chosen: an agent, a project. */
+function toSessions({ day = null, agent = sx.agent, project = sx.project } = {}) {
+    openSessionsWith({ ...sessionsPeriod(sx.period, { day }), agent: agent ?? 'all', project: project ?? null });
 }
 
 /* ---------- HTML ---------- */
@@ -149,99 +102,149 @@ async function setOnline(on) {
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 const projectName = (p) => (p ? projectLabel(p) : 'No project');
 const periodWords = () => (sx.period === 'all' ? 'all the time the index has' : `the last ${PERIODS.find((p) => p.id === sx.period)?.label}`);
+const pct = (share) => (share === null ? '—' : `${(share * 100).toFixed(share > 0 && share < 0.01 ? 2 : 1)}%`);
 
 function costHtml(spend, cls = '') {
     const c = costOf(spend);
     return c.text === 'No price' ? `<span class="stx-noprice ${cls}" title="${esc(c.note)}">No price</span>` : `<span class="${cls}">${esc(c.text)}${c.incomplete ? `<span class="stx-plus" title="${esc(c.note)}">+</span>` : ''}</span>`;
 }
 
+/** The title and the period, one line. */
 function headHtml() {
-    return `<header class="page-head"><div class="grow"><h1>Statistics</h1><p class="sub">The tokens your agents spent on this computer, and what they would cost bought from the API. Read from the sessions in the index; none of it is sent.</p></div></header>
-        <div class="banner warn stx-listprice" role="note"><span class="dot">${icon('alert', 'sm')}</span><div class="grow"><strong>API list prices, not what you paid</strong>
-            <p class="small m0">Each cost here is the provider’s list price for these tokens. On a subscription (Claude Max, ChatGPT Plus or Pro, Cursor) you pay the plan, whatever the same tokens would cost from the API.</p></div></div>`;
+    return `<header class="page-head"><div class="grow"><h1>Statistics</h1><p class="sub">The tokens your agents spent on this computer, from the sessions in the index. None of it is sent.</p></div>
+        <div class="head-actions">${sx.loading ? '<span class="spinner" aria-label="Reading"></span>' : ''}<div class="pills" role="group" aria-label="Period">${PERIODS.map((p) => `<button id="stx-period-${p.id}" class="${sx.period === p.id ? 'on' : ''}" data-action="stx-period" data-id="${p.id}" aria-pressed="${sx.period === p.id}">${p.label}</button>`).join('')}</div></div></header>`;
 }
 
-function toolbarHtml() {
+/** What the figures are narrowed to, each with its way back. */
+function chipsHtml() {
     const chips = [['model', 'Model'], ['agent', 'Agent'], ['project', 'Project']]
         .filter(([k]) => sx[k])
         .map(([k, word]) => `<span class="chip stx-chip">${word}: ${esc(sx.labels[k] ?? sx[k])}<button class="stx-x" id="stx-clear-${k}" data-action="stx-clear" data-part="${k}" aria-label="Show every ${word.toLowerCase()} again">${icon('x', 'sm')}</button></span>`)
         .join('');
 
-    return `<div class="toolbar stx-bar">
-        <div class="pills" role="group" aria-label="Period">${PERIODS.map((p) => `<button id="stx-period-${p.id}" class="${sx.period === p.id ? 'on' : ''}" data-action="stx-period" data-id="${p.id}" aria-pressed="${sx.period === p.id}">${p.label}</button>`).join('')}</div>
-        ${chips ? `<div class="stx-chips">${chips}</div>` : ''}
-        ${sx.loading ? '<span class="spinner" aria-label="Reading"></span>' : ''}
-    </div>`;
+    return chips ? `<div class="stx-chips">${chips}</div>` : '';
 }
 
+/** The main figures: the API equivalent (estimated), the tokens, the sessions; one quiet line of what is not in them. */
 function totalsHtml(u) {
     const t = u.total;
-    const c = costOf(t);
     const s = Number(u.sessions) === 1 ? 'session' : 'sessions';
     const days = sx.period === 'all' ? `${s}, on ${n(u.days.length)} day${u.days.length === 1 ? '' : 's'}` : `${s} in ${periodWords()}`;
+    const quiet = quietLine(t, { going: indexState(state.local.status) === 'going' });
+    const recount = recountText(u.recount_waiting);
+    const going = indexState(state.local.status) === 'going' || state.local.busy === 'run';
+    const sub = subagentsPart(t);
 
     return `<section class="card stx-totals" aria-label="In the period">
         <div class="stats">
-            <div class="stat stx-cost"><strong>${costHtml(t)}</strong><span>at API list prices</span></div>
+            <div class="stat stx-cost" title="${esc(COST_WORDS.hint)}"><strong>${costHtml(t)}</strong><span>${esc(COST_WORDS.label)} <span class="badge">${esc(COST_WORDS.badge)}</span></span></div>
             <div class="stat"><strong title="${esc(tokensFull(t.tokens))}">${esc(tokens(t.tokens))}</strong><span>tokens</span></div>
             <div class="stat"><strong>${n(u.sessions)}</strong><span>${esc(days)}</span></div>
         </div>
-        ${subsHtml(t)}
-        ${c.incomplete ? `<p class="small warn-text stx-incomplete">${icon('alert', 'sm')} Incomplete: ${esc(c.note)}. Their tokens are counted; their cost is not guessed.</p>` : ''}
+        ${quiet ? `<p class="small muted stx-quiet">${esc(quiet)}</p>` : ''}
+        ${sub ? `<p class="small muted stx-quiet" title="${esc(tokensFull(sub.tokens))}">Of these, ${esc(tokens(sub.tokens))} tokens${sub.cost ? ` (${esc(sub.cost)})` : ''} were spent by subagents of Claude Code sessions, counted in the session that ran them.</p>` : ''}
+        ${recount ? `<p class="small muted stx-quiet" title="${esc(recount)}">${n(u.recount_waiting)} sessions wait to be counted again at the price table’s long-prompt threshold. ${going ? '<button class="link" data-action="ix-toggle">See how far it is</button>' : `<button class="link" id="stx-recount" data-action="ix-run" ${state.local.busy ? 'disabled' : ''}>Count them again</button>`}</p>` : ''}
     </section>`;
 }
 
 /**
- * "Of which subagents": the tokens and cost the subagents of Claude Code sessions spent (the Agent tool, workflows),
- * counted with the session that ran them; said once in full under the totals, and as a short line under each model.
+ * The days: a bar each on an axis of 4 even steps, its figures in a tooltip, the empty days in their places. A day too
+ * small to see at the scale is drawn at the least height (stats-view.js barShare), its tooltip says so; a click opens
+ * its sessions.
  */
-function subsHtml(spend, { short = false } = {}) {
-    const s = subagentsPart(spend);
-    if (!s) return '';
-    const pct = `${(s.share * 100).toFixed(s.share < 0.01 ? 2 : 1)}%`;
-    const what = `${esc(tokens(s.tokens))} tokens${s.cost ? ` (${esc(s.cost)})` : ''}`;
-    if (short) return `<p class="small muted m0 stx-subs" title="${esc(tokensFull(s.tokens))}">${icon('users', 'sm')}Of which subagents: ${what}, ${pct}</p>`;
-
-    return `<p class="small muted stx-subs" title="${esc(tokensFull(s.tokens))}">${icon('users', 'sm')}<span>Of these, ${what}, ${pct} of the tokens, were spent by subagents: the calls your Claude Code sessions made through their subagents (the Agent tool, workflows). They are counted in the session that ran them.</span></p>`;
-}
-
-function kindsHtml(u) {
-    const t = u.total;
-    const rows = kinds(t);
-    const long = Number(t.long_tokens ?? 0);
-    const whose = longModels(u.models);
-
-    return `<section class="card stx-kinds" aria-labelledby="stx-h-kinds"><h2 id="stx-h-kinds">Kinds of tokens</h2>
-        <div class="stx-rows">${rows.map((r) => `<div class="stx-row" title="${esc(r.hint)}"><span class="stx-name"><span class="stx-dot stx-k-${r.id}" aria-hidden="true"></span>${esc(r.label)}</span><span class="stx-num" title="${esc(tokensFull(r.value))}">${esc(tokens(r.value))}</span><span class="stx-pct small muted">${(r.share * 100).toFixed(r.share < 0.01 && r.share > 0 ? 2 : 1)}%</span>
-            <span class="stx-mini" aria-hidden="true"><span data-grow="${r.share.toFixed(5)}"></span><span data-grow="${(1 - r.share).toFixed(5)}"></span></span></div>`).join('')}</div>
-        <p class="small muted m0 mt-s">${long ? `${esc(tokens(long))} of these tokens (${esc(tokensFull(long))}) were in calls whose prompt was over the model’s long-prompt threshold${whose.length ? `: ${esc(whose.join(', '))}` : ''}. Those calls are priced at the higher rates, their output too.` : 'No call was priced at a model’s higher long-prompt rates.'}</p>
-    </section>`;
-}
-
 function daysHtml(u) {
     const first = sx.period === 'all' ? null : u.period?.since ? dayIn(new Date(u.period.since), u.period.tz ?? localZone()) : null;
     const days = fillDays(u.days, { first, last: sx.period === 'all' ? null : dayIn(new Date(), u.period?.tz ?? localZone()) });
     if (!days.length) return '';
     const byCost = sx.metric === 'usd';
     const value = (d) => Number(byCost ? d.usd ?? 0 : d.tokens ?? 0);
-    const max = Math.max(...days.map(value), 0);
-    const top = days.reduce((a, d) => (value(d) > value(a) ? d : a), days[0]);
+    const scale = niceScale(Math.max(...days.map(value), 0));
+    const tick = (v) => (byCost ? `$${v >= 1000 ? `${(v / 1000).toLocaleString('en-US')}K` : v.toLocaleString('en-US')}` : tokens(v));
     const dateWords = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
     const bars = days.map((d) => {
-        const share = max ? value(d) / max : 0;
+        const b = barShare(value(d), scale.top);
         const cost = d.usd === null ? 'no price' : money(d.usd ?? 0);
         const part = Number(d.unpriced ?? 0) ? ` (without ${tokens(d.unpriced)} tokens of no price)` : '';
-        return `<span class="stx-day${d.empty ? ' stx-none' : ''}" title="${esc(d.empty ? `${dateWords(d.date)}: no tokens` : `${dateWords(d.date)}: ${cost}${part}, ${tokens(d.tokens)} tokens`)}"><span data-grow="${(1 - share).toFixed(4)}"></span><span class="stx-fill" data-grow="${share.toFixed(4)}"></span></span>`;
+        const tip = d.empty ? `${dateWords(d.date)} · no tokens` : `${dateWords(d.date)} · ${cost}${part} · ${tokens(d.tokens)} tokens${b.raised ? ' · too small to see at this scale: drawn at the least height' : ''}`;
+        return `<button type="button" class="stx-day${d.empty ? ' stx-none' : ''}${b.raised ? ' raised' : ''}" data-action="stx-day" data-date="${esc(d.date)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${d.empty ? ' disabled' : ''}><span data-grow="${(1 - b.share).toFixed(4)}"></span><span class="stx-fill" data-grow="${b.share.toFixed(4)}"></span></button>`;
     }).join('');
     const label = (d) => new Date(`${d.date}T12:00:00`).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
     const mid = days[Math.floor(days.length / 2)];
 
     return `<section class="card stx-days-card" aria-labelledby="stx-h-days"><div class="card-head"><h2 id="stx-h-days" class="grow">By day</h2>
             <div class="pills sm" role="group" aria-label="Draw the days by"><button id="stx-metric-usd" class="${byCost ? 'on' : ''}" data-action="stx-metric" data-id="usd" aria-pressed="${byCost}">Cost</button><button id="stx-metric-tokens" class="${byCost ? '' : 'on'}" data-action="stx-metric" data-id="tokens" aria-pressed="${!byCost}">Tokens</button></div></div>
-        <div class="stx-chart" role="img" aria-label="${esc(`${days.length} days; the most on ${dateWords(top.date)}: ${byCost ? money(top.usd ?? 0) : `${tokens(top.tokens)} tokens`}`)}">${bars}</div>
+        <div class="stx-plot">
+            <div class="stx-y small faint" aria-hidden="true">${scale.ticks.map((v, i) => `<span class="y${i}">${esc(tick(v))}</span>`).join('')}</div>
+            <div class="stx-chart" role="group" aria-label="${esc(`${days.length} days by ${byCost ? 'API equivalent' : 'tokens'}`)}">
+                <div class="stx-lines" aria-hidden="true"><i class="y1"></i><i class="y2"></i><i class="y3"></i><i class="y4"></i></div>
+                ${bars}
+                <div class="stx-tip small" role="tooltip" hidden></div>
+            </div>
+        </div>
         <div class="stx-axis small faint"><span>${esc(label(days[0]))}</span>${days.length > 2 ? `<span>${esc(label(mid))}</span>` : ''}<span>${esc(label(days.at(-1)))}</span></div>
-        <p class="small muted m0">The most: ${esc(byCost ? money(top.usd ?? 0) ?? '' : `${tokens(top.tokens)} tokens`)} on ${esc(dateWords(top.date))}. Days are this computer’s (${esc(u.period?.tz ?? localZone())}).</p>
+        <p class="small faint m0">Days are this computer’s (${esc(u.period?.tz ?? localZone())}). A day opens its sessions.</p>
     </section>`;
+}
+
+/** The kinds of tokens, as shares of the tokens (not of the cost: cache reads are many and cheap). */
+function kindsHtml(u) {
+    const t = u.total;
+    const rows = kinds(t);
+    const long = Number(t.long_tokens ?? 0);
+    const whose = longModels(u.models);
+
+    return `<section class="card stx-kinds" aria-labelledby="stx-h-kinds"><div class="card-head"><h2 id="stx-h-kinds" class="grow">Kinds of tokens</h2><span class="small muted">Share of the tokens</span></div>
+        <div class="stx-rows">${rows.map((r) => `<div class="stx-row" title="${esc(r.hint)}"><span class="stx-name"><span class="stx-dot stx-k-${r.id}" aria-hidden="true"></span>${esc(r.label)}</span><span class="stx-num" title="${esc(tokensFull(r.value))}">${esc(tokens(r.value))}</span><span class="stx-pct small muted">${pct(r.share)}</span>
+            <span class="stx-mini" aria-hidden="true"><span data-grow="${r.share.toFixed(5)}"></span><span data-grow="${(1 - r.share).toFixed(5)}"></span></span></div>`).join('')}</div>
+        <p class="small faint m0 mt-s">A share of the tokens is not a share of the cost: cache reads are most of the tokens and the cheapest kind. ${long ? `${esc(tokens(long))} tokens were in calls over a model’s long-prompt threshold${whose.length ? ` (${esc(whose.join(', '))})` : ''}, priced at its higher rates.` : ''}</p>
+    </section>`;
+}
+
+/** A table's head: its columns, each a button that sorts by it (again: the other way). */
+function headRow(table, cols) {
+    const s = sx.sort[table];
+    const th = ([key, label, cls = '']) => {
+        if (!key) return `<span class="${cls}">${label}</span>`;
+        const on = s?.key === key;
+        return `<button type="button" class="stx-th ${cls}${on ? ' on' : ''}" data-action="stx-sort" data-table="${table}" data-key="${key}" aria-sort="${on ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" title="Sort by ${label.toLowerCase()}">${label}${on ? (s.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
+    };
+
+    return `<div class="stx-tr stx-thead" role="row">${cols.map(th).join('')}</div>`;
+}
+
+/** A row's figures: tokens, API equivalent, its part of the period's cost with a thin bar. */
+function figuresHtml(row, total) {
+    const share = costShare(row, total);
+
+    return `<span class="stx-num" title="${esc(tokensFull(row.tokens))}">${esc(tokens(row.tokens))}</span><span class="stx-usd">${costHtml(row)}</span>
+        <span class="stx-share"><span class="stx-mini" aria-hidden="true"><span data-grow="${(share ?? 0).toFixed(5)}"></span><span data-grow="${(1 - (share ?? 0)).toFixed(5)}"></span></span><span class="small muted">${pct(share)}</span></span>`;
+}
+
+const COLS = (first) => [['name', first, 'stx-c-name'], ['tokens', 'Tokens', 'stx-c-num'], ['cost', 'Cost', 'stx-c-num'], [null, 'Share of cost', 'stx-c-share'], [null, '', 'stx-c-act']];
+
+function modelsHtml(u) {
+    const rows = sortRows(u.models, sx.sort.models?.key, sx.sort.models?.dir, (m) => m.name ?? m.model).map((m) => {
+        const open = Boolean(sx.open[m.model]);
+        const family = familyNote(m);
+        const entry = familyOf(m);
+        const on = sx.model === m.model;
+        return `<div class="stx-item${on ? ' on' : ''}">
+            <div class="stx-tr" role="row">
+                <button class="stx-name stx-pick stx-c-name" data-action="stx-model" data-id="${esc(m.model)}" data-label="${esc(m.name ?? m.model)}" aria-pressed="${on}" title="${on ? 'Show every model again' : `Only ${esc(m.name ?? m.model)}: every figure narrowed to it`}"><span>${esc(m.name ?? m.model)}</span>${entry ? `<span class="badge warn stx-family" title="${esc(family)}">Priced as ${esc(entry)}</span>` : ''}</button>
+                ${figuresHtml(m, u.total)}
+                <button class="btn ghost xs stx-c-act stx-pricebtn" data-action="stx-price" data-id="${esc(m.model)}" aria-expanded="${open}" aria-label="The price of ${esc(m.name ?? m.model)}">Price${icon('chevron', 'sm')}</button>
+            </div>
+            ${open ? `<div class="stx-open"><p class="small faint m0 mono">${esc(m.model)}</p>${priceHtml(m)}${subLine(m)}${family ? `<p class="small muted m0">${esc(family)}</p>` : ''}${(m.notes ?? []).map((x) => `<p class="small muted m0">${esc(noteText(x))}</p>`).join('')}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    return `<section class="card stx-models stx-table" aria-labelledby="stx-h-models"><h2 id="stx-h-models">By model</h2>
+        ${rows ? `${headRow('models', COLS('Model'))}<div class="stx-list">${rows}</div>` : '<p class="muted small">No model spent tokens.</p>'}</section>`;
+}
+
+function subLine(spend) {
+    const s = subagentsPart(spend);
+    return s ? `<p class="small muted m0">Of which subagents: ${esc(tokens(s.tokens))} tokens${s.cost ? ` (${esc(s.cost)})` : ''}, ${pct(s.share)}</p>` : '';
 }
 
 function priceHtml(m) {
@@ -253,105 +256,50 @@ function priceHtml(m) {
         ${p.long ? `<p class="small muted m0">Above ${esc(n(p.long.above))} tokens of prompt (the whole call at these rates):</p>${table(p.long.rows)}` : '<p class="small faint m0">No long-prompt rates: one price at any length.</p>'}</div>`;
 }
 
-function modelsHtml(u) {
-    const all = Number(u.total.tokens) || 1;
-    const rows = u.models.map((m) => {
-        const open = Boolean(sx.open[m.model]);
-        const family = familyNote(m);
-        const entry = familyOf(m);
-        const share = Number(m.tokens) / all;
-        const on = sx.model === m.model;
-        return `<div class="stx-item${on ? ' on' : ''}">
-            <div class="stx-row">
-                <button class="stx-name stx-pick" data-action="stx-model" data-id="${esc(m.model)}" data-label="${esc(m.name ?? m.model)}" aria-pressed="${on}" title="${on ? 'Show every model again' : `Only ${esc(m.name ?? m.model)}: every figure narrowed to it`}"><span>${esc(m.name ?? m.model)}</span>${m.name && m.name !== m.model ? `<span class="mono faint small">${esc(m.model)}</span>` : ''}${entry ? `<span class="badge warn stx-family" title="${esc(family)}">Priced as ${esc(entry)}</span>` : ''}</button>
-                <span class="stx-num" title="${esc(tokensFull(m.tokens))}">${esc(tokens(m.tokens))}</span>
-                <span class="stx-usd">${costHtml(m)}</span>
-                <button class="btn ghost sm stx-pricebtn" data-action="stx-price" data-id="${esc(m.model)}" aria-expanded="${open}" aria-label="The price of ${esc(m.name ?? m.model)}">Price${icon('chevron', 'sm')}</button>
-                <span class="stx-mini" aria-hidden="true"><span data-grow="${share.toFixed(5)}"></span><span data-grow="${(1 - share).toFixed(5)}"></span></span>
-            </div>
-            ${subsHtml(m, { short: true })}
-            ${family ? `<p class="small warn-text m0">${icon('alert', 'sm')} ${esc(family)}</p>` : ''}
-            ${(m.notes ?? []).map((x) => `<p class="small warn-text m0">${icon('alert', 'sm')} ${esc(noteText(x))}</p>`).join('')}
-            ${open ? priceHtml(m) : ''}
-        </div>`;
-    }).join('');
-
-    return `<section class="card stx-models" aria-labelledby="stx-h-models"><div class="card-head"><h2 id="stx-h-models" class="grow">By model</h2><span class="small muted">Tokens · cost · its price</span></div>
-        <div class="stx-list">${rows || '<p class="muted small">No model spent tokens.</p>'}</div></section>`;
-}
-
 function agentsHtml(u) {
-    const all = Number(u.total.tokens) || 1;
-    const rows = u.agents.map((a) => {
-        const share = Number(a.tokens) / all;
+    const rows = sortRows(u.agents, sx.sort.agents?.key, sx.sort.agents?.dir, (a) => a.agent_name || agentName(a.agent)).map((a) => {
+        const name = a.agent_name || agentName(a.agent);
         const on = sx.agent === a.agent;
-        return `<div class="stx-row${on ? ' on' : ''}"><button class="stx-name stx-pick" data-action="stx-agent" data-id="${esc(a.agent)}" data-label="${esc(a.agent_name || agentName(a.agent))}" aria-pressed="${on}">${AGENTS[a.agent] ? mark(a.agent, 'xs') : ''}<span>${esc(a.agent_name || agentName(a.agent))}</span></button>
-            <span class="stx-num" title="${esc(tokensFull(a.tokens))}">${esc(tokens(a.tokens))}</span><span class="stx-usd">${costHtml(a)}</span>
-            <span class="stx-mini" aria-hidden="true"><span data-grow="${share.toFixed(5)}"></span><span data-grow="${(1 - share).toFixed(5)}"></span></span></div>`;
+        return `<div class="stx-tr${on ? ' on' : ''}" role="row"><button class="stx-name stx-pick stx-c-name" data-action="stx-agent-sessions" data-id="${esc(a.agent)}" title="${esc(name)}’s sessions of the period">${AGENTS[a.agent] ? mark(a.agent, 'xs') : ''}<span>${esc(name)}</span></button>
+            ${figuresHtml(a, u.total)}
+            <button class="btn ghost xs stx-c-act" data-action="stx-agent" data-id="${esc(a.agent)}" data-label="${esc(name)}" aria-pressed="${on}" title="${on ? 'Every agent again' : `Every figure here narrowed to ${esc(name)}`}">${on ? 'All agents' : 'Only this'}</button></div>`;
     }).join('');
     const w = u.without_tokens;
     const without = w?.sessions
-        ? `<p class="small muted m0 mt-s">${n(w.sessions)} session${w.sessions === 1 ? '' : 's'} of the period have no token counts: ${esc(w.agents.map((a) => `${a.agent_name || agentName(a.agent)} ${n(a.sessions)}`).join(', '))}. Cursor’s files never carry them; another agent’s session gives none when no model answered in it.</p>`
+        ? `<p class="small faint m0 mt-s">${n(w.sessions)} session${w.sessions === 1 ? '' : 's'} of the period have no token counts: ${esc(w.agents.map((a) => `${a.agent_name || agentName(a.agent)} ${n(a.sessions)}`).join(', '))}. Cursor’s files never carry them; another agent’s session gives none when no model answered in it.</p>`
         : '';
 
-    return `<section class="card stx-agents" aria-labelledby="stx-h-agents"><h2 id="stx-h-agents">By agent</h2><div class="stx-list">${rows || '<p class="muted small">No agent spent tokens.</p>'}</div>${without}</section>`;
+    return `<section class="card stx-agents stx-table" aria-labelledby="stx-h-agents"><h2 id="stx-h-agents">By agent</h2>
+        ${rows ? `${headRow('agents', COLS('Agent'))}<div class="stx-list">${rows}</div>` : '<p class="muted small">No agent spent tokens.</p>'}${without}</section>`;
 }
 
 function projectsHtml(u) {
-    const all = Number(u.total.tokens) || 1;
-    const list = sx.allProjects ? u.projects : u.projects.slice(0, TOP_PROJECTS);
+    const sorted = sortRows(u.projects, sx.sort.projects?.key, sx.sort.projects?.dir, (p) => projectName(p.project));
+    const list = sx.allProjects ? sorted : sorted.slice(0, TOP_PROJECTS);
     const rows = list.map((p) => {
         const key = p.project?.key ?? '';
-        const share = Number(p.tokens) / all;
-        const on = sx.project === key && key;
-        return `<div class="stx-row${on ? ' on' : ''}" title="${esc(p.project?.root ?? '')}">${key ? `<button class="stx-name stx-pick" data-action="stx-project" data-id="${esc(key)}" data-label="${esc(projectName(p.project))}" aria-pressed="${Boolean(on)}">` : '<span class="stx-name">'}<span>${esc(projectName(p.project))}</span>${key ? '</button>' : '</span>'}
-            <span class="stx-num" title="${esc(tokensFull(p.tokens))}">${esc(tokens(p.tokens))}</span><span class="stx-usd">${costHtml(p)}</span>
-            <span class="stx-mini" aria-hidden="true"><span data-grow="${share.toFixed(5)}"></span><span data-grow="${(1 - share).toFixed(5)}"></span></span></div>`;
+        const name = projectName(p.project);
+        const on = Boolean(key) && sx.project === key;
+        return `<div class="stx-tr${on ? ' on' : ''}" role="row" title="${esc(p.project?.root ?? '')}">${key ? `<button class="stx-name stx-pick stx-c-name" data-action="stx-project-sessions" data-id="${esc(key)}" title="${esc(name)}’s sessions of the period">` : '<span class="stx-name stx-c-name">'}<span>${esc(name)}</span>${key ? '</button>' : '</span>'}
+            ${figuresHtml(p, u.total)}
+            ${key ? `<button class="btn ghost xs stx-c-act" data-action="stx-project" data-id="${esc(key)}" data-label="${esc(name)}" aria-pressed="${on}" title="${on ? 'Every project again' : `Every figure here narrowed to ${esc(name)}`}">${on ? 'All projects' : 'Only this'}</button>` : '<span class="stx-c-act"></span>'}</div>`;
     }).join('');
     const more = u.projects.length > TOP_PROJECTS
-        ? `<button class="link stx-more" id="stx-all-projects" data-action="stx-all-projects" aria-expanded="${sx.allProjects}">${sx.allProjects ? `Show the ${TOP_PROJECTS} biggest` : `All ${n(u.projects.length)} projects`}</button>`
+        ? `<button class="link stx-more" id="stx-all-projects" data-action="stx-all-projects" aria-expanded="${sx.allProjects}">${sx.allProjects ? `Show the first ${TOP_PROJECTS}` : `All ${n(u.projects.length)} projects`}</button>`
         : '';
 
-    return `<section class="card stx-projects" aria-labelledby="stx-h-projects"><h2 id="stx-h-projects">By project</h2>
-        <div class="stx-list${sx.allProjects ? ' stx-scroll' : ''}" ${sx.allProjects ? 'data-scroll tabindex="0" aria-label="Every project"' : ''}>${rows || '<p class="muted small">No project spent tokens.</p>'}</div>${more}</section>`;
+    return `<section class="card stx-projects stx-table" aria-labelledby="stx-h-projects"><h2 id="stx-h-projects">By project</h2>
+        ${rows ? `${headRow('projects', COLS('Project'))}<div class="stx-list${sx.allProjects ? ' stx-scroll' : ''}" ${sx.allProjects ? 'data-scroll tabindex="0" aria-label="Every project"' : ''}>${rows}</div>` : '<p class="muted small">No project spent tokens.</p>'}${more}</section>`;
 }
 
-function sourceHtml() {
-    const p = sx.prices?.prices ?? sx.usage?.prices;
-    if (!p) return '';
-    const s = sourceText(p, { locale: LOCALE, url: sx.prices?.url });
-    const online = sx.prices ? sx.prices.online : p.online;
-    const url = sx.prices?.url;
-    const refused = state.local.hello?.allowed === false;
-    const checked = sx.checked ? `<div class="notice ${sx.checked.kind === 'ok' ? 'ok' : 'warn'}" role="status">${icon(sx.checked.kind === 'ok' ? 'check' : 'alert', 'sm')}<div class="grow">${esc(sx.checked.text)}</div></div>` : '';
-
-    return `<section class="card stx-source" aria-labelledby="stx-h-source">
-        <div class="card-head"><div class="grow"><h2 id="stx-h-source">${icon(s.kind === 'site' ? 'check' : 'alert', 'sm')}${esc(s.title)}</h2><p class="small muted">${esc(s.detail)}</p></div>
-            <button class="btn sm" id="stx-check" data-action="stx-check" ${sx.checking || !online ? 'disabled' : ''}>${sx.checking ? '<span class="spinner"></span> Checking…' : 'Check now'}</button></div>
-        ${checked}
-        <div class="setting stx-online"><div class="grow"><strong>Ask KeepPlain’s site for prices</strong>
-            <div class="small muted">Every three hours, and when you press Check now, the program asks ${url ? `<span class="mono">${esc(url)}</span>` : 'the site'} for the table: a plain GET with no token, nothing about you or your sessions. The site sees only your computer’s address. Off, the costs use the table last saved, or the program’s own.${refused ? ' This window was started from an agent’s environment: the switch is yours to set in KeepPlain opened on its own.' : ''}</div></div>
-            <label class="switch"><input type="checkbox" id="stx-online" aria-label="Ask KeepPlain’s site for prices" data-action="stx-online" ${online ? 'checked' : ''} ${sx.switching || refused ? 'disabled' : ''}><span></span></label></div>
-    </section>`;
-}
-
+/** What the figures could not know: quiet, below the tables. */
 function notesHtml(u) {
     const notes = allNotes(u).map(noteText);
     const family = u.models.filter((m) => familyOf(m));
     if (family.length) notes.push(`${family.map((m) => m.name ?? m.model).join(', ')} ${family.length === 1 ? 'is' : 'are'} priced as ${family.length === 1 ? 'its' : 'their'} family: the table has no price of ${family.length === 1 ? 'its' : 'their'} own, and the real one may differ.`);
     if (!notes.length) return '';
 
-    return `<div class="notice warn stx-notes" role="note">${icon('alert', 'sm')}<div class="grow"><strong>What these figures could not know</strong><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>`;
-}
-
-/** Sessions counted at an old long-prompt threshold (stats.usage.recount_waiting): what it means, and the run that counts them again. */
-function recountHtml(u) {
-    const text = recountText(u.recount_waiting);
-    if (!text) return '';
-    const going = indexState(state.local.status) === 'going' || state.local.busy === 'run';
-
-    return `<div class="banner warn stx-recount" role="status"><span class="dot">${icon('refresh', 'sm')}</span><div class="grow"><strong>Some costs wait to be counted again</strong><p class="small m0">${esc(text)}</p></div>
-        ${going ? '<button class="btn" data-action="ix-toggle">See how far it is</button>' : `<button class="btn" id="stx-recount" data-action="ix-run" ${state.local.busy ? 'disabled' : ''}>Count them again</button>`}</div>`;
+    return `<div class="stx-notes small muted"><p class="m0"><strong>What these figures could not know</strong></p><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
 }
 
 function problemHtml() {
@@ -373,31 +321,60 @@ function problemHtml() {
 
 function viewStats() {
     const going = indexState(state.local.status) === 'going';
-    const note = indexNote('Partial data: the figures grow until indexing is done.');
-    if (sx.problem) return `<div class="page stx-page">${headHtml()}${note}${problemHtml()}</div>`;
+    if (sx.problem) return `<div class="page stx-page">${headHtml()}${problemHtml()}</div>`;
     const u = sx.usage;
-    if (!u) return `<div class="page stx-page">${headHtml()}${note}${toolbarHtml()}<div class="stats">${'<div class="stat skeleton"></div>'.repeat(3)}</div></div>`;
+    if (!u) return `<div class="page stx-page">${headHtml()}<div class="stats">${'<div class="stat skeleton"></div>'.repeat(3)}</div></div>`;
     if (!Number(u.total.tokens)) {
         const narrowed = sx.model || sx.agent || sx.project;
-        return `<div class="page stx-page">${headHtml()}${note}${toolbarHtml()}
+        return `<div class="page stx-page">${headHtml()}${chipsHtml()}
             <div class="empty-state">${icon('chart')}<h2>No tokens in ${esc(periodWords())}${narrowed ? ' for what is chosen' : ''}</h2>
             <p class="muted">${going ? 'Indexing is reading your sessions: their tokens show up as it goes.' : 'No session of the index spent tokens then.'}</p>
             ${sx.period !== 'all' ? '<button class="btn" id="stx-show-all" data-action="stx-period" data-id="all">Show all time</button>' : ''}</div>
             ${u.without_tokens?.sessions ? `<p class="small muted">${n(u.without_tokens.sessions)} sessions of the period have no token counts (${esc(u.without_tokens.agents.map((a) => `${a.agent_name} ${n(a.sessions)}`).join(', '))}).</p>` : ''}
-            ${sourceHtml()}</div>`;
+            ${pricesLineHtml(u.prices)}</div>`;
     }
 
-    return `<div class="page stx-page">${headHtml()}${note}${toolbarHtml()}
+    return `<div class="page stx-page">${headHtml()}${chipsHtml()}
         ${totalsHtml(u)}
-        ${recountHtml(u)}
-        ${notesHtml(u)}
         ${daysHtml(u)}
         <div class="stx-grid">${kindsHtml(u)}${agentsHtml(u)}</div>
         ${modelsHtml(u)}
         ${projectsHtml(u)}
-        ${sourceHtml()}
+        ${notesHtml(u)}
+        ${pricesLineHtml(u.prices)}
         <p class="small faint">Counted the way keepplain.com counts a session’s tokens; read in ${n(u.ms)} ms.</p>
     </div>`;
+}
+
+/* ---------- the chart's tooltip ---------- */
+
+/** The tooltip of the bar under the pointer or the keys: its day's figures, placed over it inside the chart. */
+function showTip(bar) {
+    const chart = bar?.closest('.stx-chart');
+    const tip = chart?.querySelector('.stx-tip');
+    if (!tip) return;
+    tip.textContent = bar.dataset.tip;
+    tip.hidden = false;
+    const c = chart.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    const left = Math.max(0, Math.min(c.width - tip.offsetWidth, b.left - c.left + b.width / 2 - tip.offsetWidth / 2));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(0, b.top - c.top + b.height * (1 - Number(bar.lastElementChild?.dataset.grow ?? 0)) - tip.offsetHeight - 6)}px`;
+}
+const hideTip = (el) => {
+    const tip = el?.closest?.('.stx-chart')?.querySelector('.stx-tip');
+    if (tip) tip.hidden = true;
+};
+for (const type of ['mouseover', 'focusin']) {
+    document.addEventListener(type, (e) => {
+        const bar = e.target.closest?.('.stx-day');
+        if (bar) showTip(bar);
+    });
+}
+for (const type of ['mouseout', 'focusout']) {
+    document.addEventListener(type, (e) => {
+        if (e.target.closest?.('.stx-day') && !e.relatedTarget?.closest?.('.stx-day')) hideTip(e.target);
+    });
 }
 
 /* ---------- the screen ---------- */
@@ -420,6 +397,17 @@ registerScreen({
             'stx-model': (el) => narrow('model', el.dataset.id, el.dataset.label),
             'stx-agent': (el) => narrow('agent', el.dataset.id, el.dataset.label),
             'stx-project': (el) => narrow('project', el.dataset.id, el.dataset.label),
+            'stx-agent-sessions': (el) => toSessions({ agent: el.dataset.id }),
+            'stx-project-sessions': (el) => toSessions({ project: el.dataset.id }),
+            'stx-day': (el) => toSessions({ day: el.dataset.date }),
+            'stx-sort': (el) => {
+                const { table, key } = el.dataset;
+                const now = sx.sort[table];
+                // Names from A, figures from the most; the same column again: the other way.
+                const dir = now?.key === key ? (now.dir === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc';
+                sx.sort[table] = { key, dir };
+                render();
+            },
             'stx-clear': (el) => {
                 sx[el.dataset.part] = null;
                 load();
@@ -436,14 +424,10 @@ registerScreen({
                 sx.allProjects = !sx.allProjects;
                 render();
             },
-            'stx-check': () => checkNow(),
             'stx-retry': () => {
                 sx.problem = null;
                 load();
             },
-        },
-        change: {
-            'stx-online': (el) => setOnline(el.checked),
         },
     },
 });

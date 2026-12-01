@@ -39,7 +39,9 @@ test('an index run: one line at the bottom of the sidebar, with a thin bar; its 
     assert.match(ix, /export function indexNote\(what\) \{[^}]*note-line info/);
     // Only the screens whose figures a run changes say so; the others, nothing.
     for (const f of ['screens/search.js', 'screens/tasks.js', 'screens/session.js', 'screens/memory.js']) assert.doesNotMatch(read(f), /indexNote\(/, f);
-    assert.match(read('screens/stats.js'), /indexNote\('Partial data: /);
+    // Statistics says it in its one quiet line by the figures (Дополнение 18), no plaque.
+    assert.match(read('screens/stats.js'), /const quiet = quietLine\(t, \{ going: indexState\(state\.local\.status\) === 'going' \}\);/);
+    assert.doesNotMatch(read('screens/stats.js'), /indexNote\(/);
     assert.match(read('screens/storage.js'), /indexNote\('Sizes change while indexing; clearing opens once it is done\.'\)/);
     assert.match(read('screens/sessions.js'), /indexNote\('The list fills in as indexing reads your sessions\.'\)/);
 });

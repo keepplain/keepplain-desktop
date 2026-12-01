@@ -10,18 +10,18 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { NOTES, costOf, familyNote, familyOf, fillDays, kinds, longModels, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, usageParams } from '../src/renderer/stats-view.js';
+import { COST_WORDS, NOTES, costOf, familyNote, familyOf, fillDays, kinds, longModels, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, usageParams } from '../src/renderer/stats-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const spend = (over) => ({ input: 0, cache_write: 0, cache_read: 0, output: 0, tokens: 0, cache_write_5m: 0, cache_write_1h: 0, long_tokens: 0, usd: 0, unpriced: 0, notes: [], ...over });
 
-test('the screen says on sight that these are API list prices, not what was paid', () => {
+test('the cost is named what it is: the API equivalent, estimated, at list prices and not what was paid (Дополнение 18)', () => {
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'stats.js'), 'utf8');
-    const head = screen.slice(screen.indexOf('function headHtml'), screen.indexOf('function toolbarHtml'));
-    assert.match(head, /API list prices, not what you paid/);
-    assert.match(head, /On a subscription .* you pay the plan/);
-    // Above everything else: in the head, drawn in every state (the figures, the empty period, a problem).
-    for (const at of ['return `<div class="page stx-page">${headHtml()}', 'stx-page">${headHtml()}${note}${problemHtml()}']) assert.ok(screen.includes(at), at);
+    assert.deepEqual(COST_WORDS, { label: 'API equivalent', badge: 'estimated', hint: 'At API list prices, not what you paid' });
+    // By the main figure, in its words and its tooltip; no plaque above the screen.
+    const totals = screen.slice(screen.indexOf('function totalsHtml'), screen.indexOf('function daysHtml'));
+    assert.match(totals, /<div class="stat stx-cost" title="\$\{esc\(COST_WORDS\.hint\)\}"><strong>\$\{costHtml\(t\)\}<\/strong><span>\$\{esc\(COST_WORDS\.label\)\} <span class="badge">\$\{esc\(COST_WORDS\.badge\)\}<\/span>/);
+    assert.doesNotMatch(screen, /stx-listprice|banner warn/);
 });
 
 test('a model without a price is "No price", never $0 or a guess; a total missing some says so, with how many tokens', () => {
@@ -101,7 +101,8 @@ test('where the price table is from is said for each source, and why it is not t
     assert.match(own.title, /the program’s own table of 28 Nov 2026/);
     assert.match(own.detail, /^127\.0\.0\.1:9 did not answer on .*: the site answered 503\. The costs use the table that came with KeepPlain/);
     // What leaves for it is told beside the switch: a GET with no token, nothing of the person, the address alone.
-    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'stats.js'), 'utf8');
+    // In Settings now (Дополнение 18): parts/prices.js.
+    const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'parts', 'prices.js'), 'utf8');
     assert.match(screen, /a plain GET with no token, nothing about you or your sessions\. The site sees only your computer’s address\./);
 });
 

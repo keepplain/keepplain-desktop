@@ -17,7 +17,7 @@ import { distinctNames } from '../projects.js';
 import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, startedWords, treeAt, visibleRows } from '../session-tree.js';
 import { followRun, indexState } from '../setup.js';
 import { NO_FILTERS, PERIODS, bestTitle, filtersOn, listParams } from '../sessions-view.js';
-import { registerScreen } from '../shell.js';
+import { go, registerScreen } from '../shell.js';
 import { openConfirm } from './confirm.js';
 import { openSession } from './session.js';
 import './sessions.css';
@@ -367,6 +367,15 @@ function keysButton() {
     const keys = [['J K', 'or ↑ ↓ between sessions'], ['→ ←', 'unfold, fold the sessions it started'], ['Enter', 'open the session'], ['/', 'find by name'], ['Esc', 'close'], ['Ctrl K', 'search inside every session'], ['?', 'these keys']];
 
     return `<span class="keys-at"><button class="btn ghost icon sm" type="button" data-action="ix-keys" title="Keys (?)" aria-label="Keys" aria-expanded="${ix.keys}">?</button>${ix.keys ? `<div class="keys-pop" role="dialog" aria-label="Keys"><div class="keys">${keys.map(([k, w]) => `<span>${k.split(' ').map((x) => `<span class="kbd">${esc(x)}</span>`).join('')} ${esc(w)}</span>`).join('')}</div></div>` : ''}</span>`;
+}
+
+/**
+ * Sessions from another screen (Statistics: a day, an agent, a project) with these filters, every other one off, from
+ * the list's top; what the person chose before is not kept.
+ */
+export function openSessionsWith(filters = {}) {
+    Object.assign(ix, NO_FILTERS, filters, { list: null, menu: null, keys: false, scroll: 0, back: null });
+    go('sessions');
 }
 
 /** The list read again for other filters of the program's own, from its top. */

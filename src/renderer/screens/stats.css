@@ -330,3 +330,222 @@ dl.stx-price dd {
         justify-self: start;
     }
 }
+
+/* ---------------------------------------------------------------- Дополнение 18 */
+
+/* The quiet lines by the main figures. */
+.stx-quiet {
+    margin: var(--s2) 0 0;
+}
+.stx-quiet + .stx-quiet {
+    margin-top: var(--s1);
+}
+.stx-cost > span .badge {
+    margin-left: 4px;
+    vertical-align: 1px;
+}
+
+/* The days on an axis of 4 even steps: the figures on the left, a quiet line across at each. */
+.stx-plot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--s2);
+    margin: var(--s3) 0 var(--s1);
+}
+.stx-y {
+    position: relative;
+    min-width: 44px;
+    height: 160px;
+    font-variant-numeric: tabular-nums;
+}
+.stx-y > span {
+    position: absolute;
+    right: 0;
+    transform: translateY(50%);
+    white-space: nowrap;
+    line-height: 1;
+}
+.stx-y .y0 { bottom: 0; }
+.stx-y .y1 { bottom: 25%; }
+.stx-y .y2 { bottom: 50%; }
+.stx-y .y3 { bottom: 75%; }
+.stx-y .y4 { bottom: 100%; }
+.stx-plot .stx-chart {
+    position: relative;
+    margin: 0;
+}
+.stx-lines {
+    position: absolute;
+    inset: 0 0 1px;
+    pointer-events: none;
+}
+.stx-lines > i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px dashed var(--line);
+}
+.stx-lines .y1 { bottom: 25%; }
+.stx-lines .y2 { bottom: 50%; }
+.stx-lines .y3 { bottom: 75%; }
+.stx-lines .y4 { bottom: 100%; }
+.stx-plot .stx-day {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+}
+.stx-plot .stx-day:disabled {
+    cursor: default;
+}
+.stx-plot .stx-day:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+.stx-plot .stx-day:hover:not(:disabled),
+.stx-plot .stx-day:focus-visible {
+    background: var(--sunken);
+}
+.stx-day.raised .stx-fill {
+    opacity: 0.7;
+}
+.stx-plot + .stx-axis {
+    padding-left: calc(44px + var(--s2));
+}
+.stx-tip {
+    position: absolute;
+    z-index: 5;
+    max-width: 280px;
+    padding: var(--s1) var(--s2);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+    color: var(--fg);
+    pointer-events: none;
+}
+.stx-tip[hidden] {
+    display: none;
+}
+
+/* The tables: a name, the tokens, the cost, its share of the cost, an action; the head sorts. */
+.stx-table h2 {
+    margin-bottom: var(--s2);
+}
+.stx-tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px 96px 120px 92px;
+    align-items: center;
+    column-gap: var(--s3);
+    padding: 6px 0;
+    font-size: 13px;
+}
+.stx-thead {
+    padding: 0 0 var(--s1);
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.stx-th {
+    all: unset;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+    white-space: nowrap;
+}
+.stx-th:hover,
+.stx-th.on {
+    color: var(--fg);
+}
+.stx-th:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.stx-thead .stx-c-num,
+.stx-thead .stx-c-share {
+    text-align: right;
+}
+.stx-list > .stx-tr + .stx-tr {
+    border-top: 1px solid var(--line);
+}
+.stx-tr.on {
+    background: var(--accent-soft);
+}
+.stx-share {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--s2);
+    text-align: right;
+}
+.stx-share .stx-mini {
+    grid-column: auto;
+    margin-top: 0;
+}
+.stx-share .small {
+    min-width: 40px;
+    font-variant-numeric: tabular-nums;
+}
+.stx-c-act {
+    justify-self: end;
+}
+.stx-open {
+    padding: 0 0 var(--s2);
+}
+.stx-open > p + p,
+.stx-open > p + .stx-price-box,
+.stx-open > .stx-price-box + p {
+    margin-top: var(--s1);
+}
+.stx-models .stx-item {
+    padding: 0;
+}
+/* Narrow: the share's bar goes, its figure stays. */
+@media (max-width: 1100px) {
+    .stx-tr {
+        grid-template-columns: minmax(0, 1fr) 64px 88px 56px 84px;
+    }
+    .stx-share .stx-mini {
+        display: none;
+    }
+}
+
+/* A table in a half-width card (By agent): the share's figure without its bar, the name keeps its room. */
+.stx-grid .stx-tr {
+    grid-template-columns: minmax(0, 1fr) 60px 84px 52px auto;
+    column-gap: var(--s2);
+}
+.stx-grid .stx-share .stx-mini {
+    display: none;
+}
+.stx-prices {
+    margin-bottom: var(--s2);
+}
+/* What the figures could not know; where the prices are from: quiet, at the foot. */
+.stx-notes {
+    margin: var(--s2) 0 var(--s4);
+}
+.stx-notes ul {
+    margin: var(--s1) 0 0;
+    padding-left: var(--s5);
+}
+.stx-prices > p {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+}
+.stx-prices > p .i {
+    color: var(--faint);
+}
+.stx-prices-more {
+    margin-top: var(--s2);
+    padding: var(--s3) var(--s4);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+}
+.stx-prices-more .notice {
+    margin-top: var(--s2);
+}

@@ -266,3 +266,111 @@ export function fillDays(days, { first = null, last = null } = {}) {
 
     return out;
 }
+
+/* ---------- Дополнение 18: the cost's name, the quiet line, the chart's scale, the tables, the prices' state ---------- */
+
+/** What the cost is: the same tokens bought from the API, at its list prices, never what the person paid. */
+export const COST_WORDS = { label: 'API equivalent', badge: 'estimated', hint: 'At API list prices, not what you paid' };
+
+/**
+ * The one quiet line by the main figures, or null: the figures still grow while indexing goes on; tokens of models the
+ * price table has no price for are counted, but not in the cost.
+ */
+export function quietLine(total, { going = false } = {}) {
+    const unpriced = Number(total?.unpriced ?? 0);
+    const parts = [
+        ...(going ? ['Partial data: indexing goes on'] : []),
+        ...(unpriced ? [`${tokens(unpriced)} tokens of models with no price are not in the cost`] : []),
+    ];
+
+    return parts.length ? parts.join(' · ') : null;
+}
+
+/**
+ * The chart's scale for its highest day: a top of 4 even steps of a round size (1, 2, 2.5 or 5 times a power of ten),
+ * the lines across at each step. {top, ticks: [0, step, 2 step, 3 step, top]}.
+ */
+export function niceScale(max) {
+    const m = Math.max(0, Number(max) || 0);
+    if (!m) return { top: 1, ticks: [0, 0.25, 0.5, 0.75, 1] };
+    const raw = m / 4;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map((k) => k * power).find((x) => x >= raw - 1e-9);
+
+    return { top: step * 4, ticks: [0, 1, 2, 3, 4].map((k) => Math.round(step * k * 1e6) / 1e6) };
+}
+
+/**
+ * A day's bar as a share of the chart's top. A day that spent anything, but too little to see at this scale, is drawn
+ * at MIN_BAR of the height (raised: said in its tooltip); a day of none has no bar. The scale itself is not changed.
+ */
+export const MIN_BAR = 0.02;
+export function barShare(value, top) {
+    const v = Math.max(0, Number(value) || 0);
+    if (!v || !top) return { share: 0, raised: false };
+    const share = Math.min(1, v / top);
+
+    return share < MIN_BAR ? { share: MIN_BAR, raised: true } : { share, raised: false };
+}
+
+/** A list's rows (models, agents, projects) sorted by a column: name, tokens, cost (no price last), or as given. */
+export function sortRows(rows, key = null, dir = 'desc', nameOf = (r) => r.name ?? '') {
+    if (!key) return [...rows];
+    const sign = dir === 'asc' ? 1 : -1;
+    const cost = (r) => (r.usd === null || r.usd === undefined ? -Infinity : Number(r.usd));
+    const by = {
+        name: (a, b) => String(nameOf(a)).localeCompare(String(nameOf(b))) * sign,
+        tokens: (a, b) => (Number(a.tokens ?? 0) - Number(b.tokens ?? 0)) * sign,
+        cost: (a, b) => {
+            const x = cost(a);
+            const y = cost(b);
+            if (x === y) return 0;
+            // No price stays last, whichever way.
+            if (x === -Infinity) return 1;
+            if (y === -Infinity) return -1;
+            return (x - y) * sign;
+        },
+    }[key];
+
+    return by ? [...rows].sort(by) : [...rows];
+}
+
+/** A row's part of the period's cost (0 to 1), or null when it has no price or the period none. */
+export function costShare(row, total) {
+    const all = Number(total?.usd ?? 0);
+    if (row?.usd === null || row?.usd === undefined || !all) return null;
+
+    return Number(row.usd) / all;
+}
+
+/**
+ * Where the prices are from, in one line for the person (no address, no answer's code: those are in its details):
+ * {kind: site | saved | built_in, line}.
+ */
+export function priceStatus(prices, { locale = 'en-GB' } = {}) {
+    const p = prices ?? {};
+    const of = p.version ? `Prices as of ${dateOf(p.version, locale)}` : 'Prices of an unknown date';
+    if (p.from === 'site') return { kind: 'site', line: `${of} · checked ${when(p.checked_at ?? p.fetched_at, locale) ?? 'just now'}` };
+    const failed = Boolean(p.failed || p.failed_at);
+    const table = p.from === 'saved' ? 'using the saved table' : 'using the table that came with KeepPlain';
+    const why = p.online === false ? 'asking the site is off' : failed ? 'the price service did not answer' : p.from === 'saved' ? 'not checked since' : 'the site not asked yet';
+
+    return { kind: p.from === 'saved' ? 'saved' : 'built_in', line: `${of} · ${why}, ${table}` };
+}
+
+/**
+ * The Sessions list's period for one of Statistics' periods (Sessions offers 7 and 30 days; 90 days is its dates), or
+ * a day ("YYYY-MM-DD") as that day alone: {period, from, to}.
+ */
+export function sessionsPeriod(period, { day = null, now = new Date() } = {}) {
+    if (day) return { period: 'range', from: day, to: day };
+    if (period === '7') return { period: '7d', from: '', to: '' };
+    if (period === '30') return { period: '30d', from: '', to: '' };
+    if (period === '90') {
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 89);
+        const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return { period: 'range', from: ymd(start), to: ymd(now) };
+    }
+
+    return { period: 'any', from: '', to: '' };
+}

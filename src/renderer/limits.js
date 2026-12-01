@@ -44,52 +44,123 @@ export function meterLevel(percent) {
 }
 const LEVEL_WORDS = { warn: '<span class="badge warn">Close to the limit</span>', bad: '<span class="badge danger">At the limit</span>' };
 
-/** The two windows now, from the last sample: [percent, resets_at]. */
-export function nowHtml(status, now = Date.now()) {
-    const one = (title, w) =>
-        `<div class="lm-now"><div class="small muted">${title}</div>${
-            w ? `<div class="lm-big">${esc(w[0])}%${LEVEL_WORDS[meterLevel(w[0])] ?? ''}</div><div class="lm-meter${meterLevel(w[0]) ? ` ${meterLevel(w[0])}` : ''}"><span data-grow="${Math.min(100, Math.max(0, w[0]))}"></span><span data-grow="${Math.max(0, 100 - w[0])}"></span></div><div class="small faint">${esc(resetsIn(w[1], now))}</div>` : '<div class="lm-big faint">—</div>'
-        }</div>`;
+/**
+ * The windows now, from the last sample ([percent, resets_at]): the percent, its bar coloured by the thresholds, what is
+ * left and when it resets. A window the plan has not (the fit found none: absent) is one quiet line.
+ */
+export function nowHtml(status, now = Date.now(), fit = null) {
+    const one = (title, w, absent, none) => {
+        if (absent) return `<p class="small faint lm-absent">${none}</p>`;
+        if (!w) return `<div class="lm-now"><div class="small muted">${title}</div><div class="lm-big faint">—</div></div>`;
+        const level = meterLevel(w[0]);
+        const left = Math.max(0, 100 - Number(w[0]));
+        const resets = resetsIn(w[1], now);
+        return `<div class="lm-now"><div class="small muted">${title}</div><div class="lm-big">${esc(w[0])}%${LEVEL_WORDS[level] ?? ''}</div><div class="lm-meter${level ? ` ${level}` : ''}"><span data-grow="${Math.min(100, Math.max(0, w[0]))}"></span><span data-grow="${left}"></span></div><div class="small muted">${esc(`${Math.round(left)}% left`)}${resets ? ` · ${esc(resets.charAt(0).toUpperCase() + resets.slice(1))}` : ''}</div></div>`;
+    };
 
-    return `<div class="lm-grid">${one('This week', status.week)}${one('Five hours', status.fiveHour)}</div>`;
+    return `<div class="lm-grid">${one('This week', status.week, fit?.seven_day?.absent && !status.week, 'No weekly window on this plan')}${one('Five hours', status.fiveHour, fit?.five_hour?.absent && !status.fiveHour, 'No five-hour window on this plan')}</div>`;
 }
 
-/** A weight's bar on a track where 1.00 (counted as priced) is the middle and 2.00 the end. */
-function weightRow(label, v) {
-    const w = v.thin ? 0 : Math.min(2, Math.max(0.02, v.relative));
+/**
+ * How good the estimate is, by the fit's own figures: not enough data (no fit yet); early, with fewer steps than
+ * QUALITY.steps or a typical miss above QUALITY.miss; good. {word, miss}: miss, the typical miss (0 to 1) or null.
+ */
+export const QUALITY = { steps: 24, miss: 0.3 };
+export function quality(w) {
+    if (!w?.enough) return { word: 'not enough data', miss: null };
+    const miss = Number(w.m0?.error);
+    const good = Number(w.kept) >= QUALITY.steps && Number.isFinite(miss) && miss <= QUALITY.miss;
 
-    return `<div class="lm-weight"><span>${esc(label)}</span><span class="lm-track${v.thin ? ' thin' : ''}"><span data-grow="${w.toFixed(3)}"></span><span data-grow="${(2 - w).toFixed(3)}"></span><i></i></span><span class="mono small">${v.thin ? '—' : v.relative.toFixed(2)} <span class="faint">${v.thin ? 'too little to tell' : `${pct(v.share)} of spend`}</span></span></div>`;
+    return { word: good ? 'good' : 'early', miss: Number.isFinite(miss) ? miss : null };
+}
+
+/**
+ * A weight's place on the chart: the list price (1.00) in the middle, a quarter of it at the left end, four times it at
+ * the right (each step twice the one before: 0.5 as far left as 2 is right). 0 to 1.
+ */
+export const weightPlace = (r) => {
+    const v = Number(r);
+    if (!Number.isFinite(v) || v <= 0) return 0;
+
+    return (Math.min(2, Math.max(-2, Math.log2(v))) + 2) / 4;
+};
+
+/**
+ * A weight in words, where it is told apart from the list price (its spread does not reach 1.00): "Fable counts about
+ * 1.9× its list price against this limit". Thin (too little of the spend to tell) or as priced: null.
+ */
+export function weightWords(label, v, first = true) {
+    if (!v || v.thin || !Number.isFinite(v.relative)) return null;
+    if (!(Number(v.low) > 1 || Number(v.high) < 1)) return null;
+    const times = v.relative >= 10 ? Math.round(v.relative) : Number(v.relative.toFixed(1));
+
+    // "Cache reads count … their", "Output counts … its".
+    const many = /s$/.test(label);
+
+    return first ? `${label} ${many ? 'count' : 'counts'} about ${times}× ${many ? 'their' : 'its'} list price against this limit` : `${label} about ${times}×`;
+}
+
+/** One weight: its bar from the middle (1.00) toward cheaper or dearer, its spread under it, its figure; thin: grey. */
+function weightRow(label, v) {
+    if (v.thin) return `<div class="lm-weight thin"><span>${esc(label)}</span><span class="lm-dev none" aria-hidden="true"></span><span class="small faint">too little to tell</span></div>`;
+    const at = weightPlace(v.relative);
+    const lo = weightPlace(v.low);
+    const hi = weightPlace(v.high);
+    const from = Math.min(at, 0.5);
+    const to = Math.max(at, 0.5);
+    const g = (x) => Math.max(0, x).toFixed(4);
+    const cheaper = v.relative < 1;
+
+    return `<div class="lm-weight"><span>${esc(label)}</span>
+        <span class="lm-dev" role="img" aria-label="${esc(`${label}: ${v.relative.toFixed(2)} of its list price, from ${Number(v.low).toFixed(2)} to ${Number(v.high).toFixed(2)}`)}">
+            <span class="lm-dev-bar ${cheaper ? 'less' : 'more'}"><span data-grow="${g(from)}"></span><span class="fill" data-grow="${g(to - from)}"></span><span data-grow="${g(1 - to)}"></span></span>
+            <span class="lm-dev-spread"><span data-grow="${g(lo)}"></span><span class="fill" data-grow="${g(hi - lo)}"></span><span data-grow="${g(1 - hi)}"></span></span>
+        </span>
+        <span class="mono small">${v.relative.toFixed(2)} <span class="faint">${Number(v.low).toFixed(2)}–${Number(v.high).toFixed(2)}</span></span></div>`;
 }
 
 function partHtml(title, part, names) {
     if (!part) return '';
-    const rows = Object.entries(names)
-        .filter(([id]) => part.weights[id])
-        .map(([id, label]) => weightRow(label, part.weights[id]));
+    const shown = Object.entries(names).filter(([id]) => part.weights[id]);
+    const words = shown.map(([id, label]) => [label, part.weights[id]]).filter(([label, v]) => weightWords(label, v)).map(([label, v], i) => weightWords(label, v, i === 0));
 
-    return `<div class="lm-part"><div class="small muted">${title} against list price · 1.00 = counted as priced</div>${rows.join('')}</div>`;
+    return `<div class="lm-part"><div class="lm-part-head small muted"><span>${title}</span><span class="lm-scale faint" aria-hidden="true"><span>cheaper</span><span>list price</span><span>dearer</span></span></div>
+        ${shown.map(([id, label]) => weightRow(label, part.weights[id])).join('')}
+        ${words.length ? `<p class="small m0 lm-words">${esc(words.join(', '))}.</p>` : ''}</div>`;
 }
 
-/** One window's fit (fit.mjs analyze): what a percent is worth, how well it fits, and the weights. */
-export function windowHtml(title, w, agent = 'claude') {
+/**
+ * One window's fit (fit.mjs analyze): the whole window and 1% at API list prices, estimated; how good the estimate is;
+ * the weights; how it is calculated, a click away (open). Not a bill and not a saving: no word says so.
+ */
+export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w', unpriced = {} } = {}) {
     const name = AGENT_NAMES[agent] ?? AGENT_NAMES.claude;
-    if (w?.absent) return `<div class="card"><h2>${title}</h2><p class="small muted m0">None: ${name} got no such window for this account, so your plan has none now.</p></div>`;
+    if (w?.absent) return '';
+    const q = quality(w);
+    const badge = `<span class="lm-quality ${q.word === 'good' ? 'good' : q.word === 'early' ? 'early' : 'none'}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(pct(q.miss))}`}</span>`;
     if (!w?.enough) {
-        return `<div class="card"><h2>${title}</h2><p class="small muted m0">Not enough yet: ${esc(w?.intervals ?? 0)} step(s) of the size needed. It takes a few days of ordinary work in ${name}.</p></div>`;
+        return `<div class="card"><div class="lm-head"><h2 class="m0">${title}</h2>${badge}</div><p class="small muted m0 mt-s">${esc(w?.intervals ?? 0)} of the steps it needs so far. It takes a few days of ordinary work in ${name}.</p></div>`;
     }
-    const stat = (label, value, sub = '') => `<div><div class="small muted">${label}</div><div class="lm-big">${value}</div>${sub ? `<div class="small faint">${sub}</div>` : ''}</div>`;
+    const left = Object.entries(unpriced ?? {});
+    const how = `<ul class="small muted lm-how-list">
+        <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. A rise of the percent is a step; ${esc(w.kept)} steps were fitted, ${esc(w.risen.toFixed(1))}% in all.</li>
+        <li>1% is the API list price of the tokens a step of 1% took: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(pct(w.m0.error))}.</li>
+        <li>Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
+        ${w.weightSteps && w.kept < w.weightSteps ? `<li>Models and kinds of tokens show from ${esc(w.weightSteps)} steps (${esc(w.kept)} so far): fewer fit noise.</li>` : ''}
+        <li>${left.length ? `No list price for ${left.map(([m, n]) => `${esc(m)} (${esc(n)} answers)`).join(', ')}: their tokens count for nothing here.` : 'Every model has a list price, from the same table as Statistics.'}</li>
+        <li>Estimate: good from ${QUALITY.steps} steps with a typical miss of ${Math.round(QUALITY.miss * 100)}% or less; early below that.</li>
+    </ul>`;
 
-    return `<div class="card"><h2>${title}</h2>
-        <div class="lm-grid four">
-            ${stat('1% is worth', money(w.m0.dollarsPerPercent), `${money(w.m0.low)} to ${money(w.m0.high)}`)}
-            ${stat('The whole window', money(w.m0.dollarsPerPercent * 100), 'at API list price')}
-            ${stat('1% in tokens', tokens(w.tokensPerPercent), 'at your mix')}
-            ${stat('Typical miss', pct(w.m0.error), `${esc(w.kept)} steps, ${esc(w.risen.toFixed(1))}%`)}
+    return `<div class="card lm-window"><div class="lm-head"><h2 class="m0">${title}</h2>${badge}</div>
+        <div class="lm-main">
+            <div class="lm-whole"><div class="small muted">The whole window</div><div class="lm-huge">≈ ${esc(money(w.m0.dollarsPerPercent * 100))}</div><div class="small faint">at API list prices, estimated</div></div>
+            <div class="lm-side"><div>1% ≈ <strong>${esc(money(w.m0.dollarsPerPercent))}</strong> <span class="faint">(${esc(money(w.m0.low))}–${esc(money(w.m0.high))})</span></div>
+                <div>1% ≈ <strong>${esc(tokens(w.tokensPerPercent))}</strong> tokens at your mix</div></div>
         </div>
-        ${w.weightSteps && w.kept < w.weightSteps ? `<p class="small muted mt-s m0">Token kinds and models show from ${esc(w.weightSteps)} steps (${esc(w.kept)} so far): fewer fit noise.</p>` : ''}
-        ${partHtml('Token kinds', w.kinds, KINDS)}
-        ${partHtml('Models', w.families, MODELS)}
-        <p class="small faint m0 mt-s">Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</p>
+        ${partHtml('Models against their list price', w.families, MODELS)}
+        ${partHtml('Kinds of tokens against their list price', w.kinds, KINDS)}
+        <button class="link small lm-how" type="button" data-action="limits-how" data-id="${esc(id)}" aria-expanded="${open}">How this is calculated</button>
+        ${open ? how : ''}
     </div>`;
 }
 

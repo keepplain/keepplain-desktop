@@ -1,9 +1,10 @@
-// Settings: when to send, rules and the sharing suggestion, the space KeepPlain takes here (its page: screens/storage.js),
+// Settings: when to send, rules and the sharing suggestion, asking the site for prices (parts/prices.js), the space KeepPlain takes here (its page: screens/storage.js),
 // words to hide, the app's version and updates, and disconnecting this computer. Its state is state.settings.
 import { alertHtml, esc } from '../lib/html.js';
 import { call, connectedAgents, freshWizard, friendly, loadStatus, render, siteHost, state, toast, updateLine } from '../core.js';
 import { registerScreen } from '../shell.js';
 import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
+import { loadPrices, pricesSettingsHtml } from '../parts/prices.js';
 import { loadStorage, storageCard } from './storage.js';
 
 state.settings = { busy: null, input: '' };
@@ -56,6 +57,8 @@ function viewSettings() {
         </div>
 
         ${usageSettingsHtml()}
+
+        ${pricesSettingsHtml()}
 
         ${storageCard()}
 
@@ -132,6 +135,7 @@ registerScreen({
     enter: () => {
         loadStorage({ quiet: true });
         loadUsage().then(() => (state.usage.open ? loadPreview() : null));
+        loadPrices();
     },
     actions: {
         click: {
