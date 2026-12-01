@@ -40,8 +40,14 @@ test('each setting once, its own switch, and in its own words what goes while it
     assert.match(goesWith.sessions('keepplain.com'), /^With your sign-in, to your private drafts on keepplain\.com, or your team’s space/);
     assert.match(goesWith.rules('keepplain.com'), /the kinds of project \(stacks\), the repository’s GitHub owner and the names of the team rule blocks in its \.keepplain\/uses\.json\. No code\./);
     // Дополнение 25: a short line for each, never promising less than the whole (what no switch stops is in it).
-    assert.match(goesShort.rules('keepplain.com'), /asked for even with this off; only signing out stops that/);
-    assert.match(goesShort.team('keepplain.com'), /every repository you work in goes to keepplain\.com, a team’s or not/);
+    // Дополнение 27, the program's step 17: rules off asks nothing (a team's rules too); the team mode decides here.
+    assert.match(goesShort.rules('keepplain.com'), /Off, nothing asks the site for rules by itself\./);
+    assert.doesNotMatch(goesShort.rules('keepplain.com') + goesWith.teamRules('keepplain.com'), /even with this off|Only signing out stops|Not stopped by this switch/);
+    assert.match(goesWith.teamRules('keepplain.com'), /This switch stops that too: off, a team’s block in the repository’s files works as written, and you are not told when the team changes it\./);
+    assert.match(goesWith.rules('keepplain.com'), /only in a git repository or a folder of a known kind of project, at most once an hour for each folder .* and an hour after a failure/);
+    assert.match(goesShort.team('keepplain.com'), /^Decided on this computer: the list of your teams is asked of keepplain\.com at most once an hour, and nothing about a repository of no team’s leaves\.$/);
+    assert.doesNotMatch(goesWith.team('keepplain.com'), /GitHub address|a team’s or not|every 5 minutes/);
+    assert.match(goesWith.team('keepplain.com'), /A team waiting for your consent gets nothing until you agree\./);
     assert.match(goesShort.usage('keepplain.com'), /with your account/);
     assert.match(exactHtml({ id: 'x', short: 'S', full: '<p>F</p>' }), /^<p class="small muted m0 set-short">S <button class="link small set-exact-btn" type="button" data-action="exact-toggle" data-id="x" aria-expanded="false" aria-controls="exact-x">What exactly goes<\/button><\/p>$/);
     assert.match(exactHtml({ id: 'x', short: 'S', full: '<p>F</p>', open: true }), /<div class="small muted set-exact" id="exact-x"><p>F<\/p><\/div>$/);
@@ -55,7 +61,11 @@ test('also over the network: only what has no setting, a line each, with no stat
     const lines = networkLines({ site: 'keepplain.com', signedIn: true });
     assert.deepEqual(lines.map((l) => l.id), ['account', 'library', 'limits', 'updates', 'terminal']);
     for (const l of lines) assert.deepEqual(Object.keys(l).filter((k) => !['id', 'what', 'text', 'short', 'link'].includes(k)), [], `${l.id}: no state, no control`);
-    assert.match(lines.find((l) => l.id === 'library').short, /signed in or not; no switch stops it/);
+    assert.match(lines.find((l) => l.id === 'library').short, /^The list of the library tools is asked for at keepplain\.com\/mcp at most once a day, signed in or not; no switch stops it/);
+    assert.doesNotMatch(lines.find((l) => l.id === 'library').text, /At every start/);
+    // The plan limits' numbers carry no tier, and nothing goes with nothing recorded (step 17, row 14).
+    assert.doesNotMatch(lines.find((l) => l.id === 'limits').text, /tier/);
+    assert.match(lines.find((l) => l.id === 'limits').text, /with nothing recorded, nothing goes/);
     assert.match(lines.find((l) => l.id === 'updates').text, /^The app asks GitHub for its own releases/);
     assert.deepEqual(lines.find((l) => l.id === 'limits').link, { view: 'limits', label: 'Plan limits' });
     assert.match(networkLines({ signedIn: false })[0].text, /signed out: nothing that needs your account goes/);
@@ -89,9 +99,10 @@ test('disconnecting says what happens and what stays, as disable and logout do i
     assert.match(w.happens.join(' '), /taken out of every agent: its plugin, hooks and tools, and the git hooks/);
     assert.match(w.happens.join(' '), /signed out on this computer\. The sign-in stays valid on keepplain\.com until you remove it there/);
     assert.match(w.stays.join(' '), /the index of your sessions, the memory, the snapshots, your settings and the plan limits’ samples/);
-    // disable leaves the plan limits' status line (the program's step 15): said as it is, by what is known of it.
-    assert.match(disconnectWords('keepplain.com', { limits: true }).happens.join(' '), /Plan limits records: it is not taken out: it goes on recording in Claude Code’s status line/);
-    assert.match(w.happens.join(' '), /If Plan limits records, it is not taken out/);
+    // disable takes out the plan limits' recording too (the program's step 17), by what is known of it.
+    assert.match(disconnectWords('keepplain.com', { limits: true }).happens.join(' '), /Plan limits records: it stops recording: your own status line in Claude Code is put back, and the samples stay\. Connecting again does not start it; Plan limits does\./);
+    assert.match(w.happens.join(' '), /If Plan limits records, it stops recording/);
+    assert.doesNotMatch(w.happens.join(' '), /goes on recording|limits uninstall/);
     assert.doesNotMatch(disconnectWords('keepplain.com', { limits: false }).happens.join(' '), /Plan limits/);
     assert.match(w.stays.join(' '), /your drafts and Builds/);
     assert.match(read('screens/settings.js'), /openModal\(\{\s*id: 'disconnect'/);

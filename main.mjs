@@ -13,7 +13,7 @@ import { createApi } from './src/main/api.mjs';
 import { SCHEME, createLinks } from './src/main/link.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
-import { blameOpened, cloudAnswer, usageAnswer } from './src/main/prefs.mjs';
+import { WINDOW_BACKGROUND, blameOpened, cloudAnswer, theme, themeAtStart, usageAnswer } from './src/main/prefs.mjs';
 import { createServeClient } from './src/main/serve.mjs';
 import { createUpdater } from './src/main/updater.mjs';
 
@@ -150,8 +150,8 @@ function createWindow() {
         minWidth: 760,
         minHeight: 520,
         title: 'KeepPlain',
-        // The page's own background, so the window does not flash while it loads.
-        backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f0e0c' : '#f1ede6',
+        // The page's own background in the theme set before it (themeAtStart), so the window does not flash while it loads.
+        backgroundColor: WINDOW_BACKGROUND[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
         // macOS: the traffic lights sit on the page's sidebar, as in the system's own apps.
         ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } } : {}),
         show: false,
@@ -200,6 +200,7 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
     }
     if (method === 'cloudAnswer' || method === 'setCloudAnswer') return cloudAnswer(method, params, { read: readSettings, write: writeSettings });
     if (method === 'usageAnswer' || method === 'setUsageAnswer') return usageAnswer(method, params, { read: readSettings, write: writeSettings });
+    if (method === 'theme' || method === 'setTheme') return theme(method, params, { read: readSettings, write: writeSettings, nativeTheme });
     if (method === 'blameOpened' || method === 'setBlameOpened') return blameOpened(method, params, { read: readSettings, write: writeSettings, exists: existsSync });
     if (method === 'open') return openLink(params?.url);
     if (method === 'linkReady') return links.ready();
@@ -251,6 +252,10 @@ app.whenReady().then(() => {
     // (it would take the address from the installed app, in the person's own system settings). macOS and Linux also
     // have it from the build (package.json, build.protocols).
     if (app.isPackaged && !app.isDefaultProtocolClient(SCHEME)) app.setAsDefaultProtocolClient(SCHEME);
+    // The kept theme before the window, so it opens in it; a change (Settings, or the system's own while it is followed)
+    // gives the window the page's background of the theme now.
+    themeAtStart({ read: readSettings, nativeTheme });
+    nativeTheme.on('updated', () => mainWindow && !mainWindow.isDestroyed() && mainWindow.setBackgroundColor(WINDOW_BACKGROUND[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']));
     mainWindow = createWindow();
     updater.schedule();
     // A second start gives its command line here and quits: an address in it opens Blame, else the window comes forward.

@@ -65,17 +65,35 @@ export function nowHtml(status, now = Date.now(), fit = null) {
 }
 
 /**
- * How good the estimate is, by the fit's own figures: not enough data (no fit yet); early, with fewer steps than
- * QUALITY.steps or a typical miss above QUALITY.miss; good. {word, miss}: miss, the typical miss (0 to 1) or null.
+ * How good the estimate is, by the fit's own figures (Дополнение 26, the owner's thresholds; the one place of them):
+ * good, from QUALITY.steps steps with a typical miss below QUALITY.good; rough, as many steps with a miss from
+ * QUALITY.good to QUALITY.rough; early, fewer steps, a wider miss or none known; not enough data with no fit yet.
+ * {word, miss}: miss, the typical miss (0 to 1) or null.
  */
-export const QUALITY = { steps: 24, miss: 0.3 };
+export const QUALITY = { steps: 24, good: 0.15, rough: 0.35 };
 export function quality(w) {
     if (!w?.enough) return { word: 'not enough data', miss: null };
-    const miss = Number(w.m0?.error);
-    const good = Number(w.kept) >= QUALITY.steps && Number.isFinite(miss) && miss <= QUALITY.miss;
+    const m = Number(w.m0?.error);
+    const miss = Number.isFinite(m) ? m : null;
+    const enoughSteps = Number(w.kept) >= QUALITY.steps;
+    const word = !enoughSteps || miss === null || miss > QUALITY.rough ? 'early' : miss < QUALITY.good ? 'good' : 'rough';
 
-    return { word: good ? 'good' : 'early', miss: Number.isFinite(miss) ? miss : null };
+    return { word, miss };
 }
+
+/** The typical miss beside the word: whole percents, a tenth where the whole one would land on a threshold. */
+export function missText(miss) {
+    const whole = Math.round(miss * 100);
+    const edge = [QUALITY.good, QUALITY.rough].some((t) => whole === Math.round(t * 100)) && Math.abs(miss * 100 - whole) > 1e-9;
+
+    return edge ? `${(miss * 100).toFixed(1)}%` : `${whole}%`;
+}
+
+/** How the word is given, one line of "How this is calculated". */
+export const qualityLine = () => {
+    const p = (v) => `${Math.round(v * 100)}%`;
+    return `Estimate: good from ${QUALITY.steps} steps with a typical miss below ${p(QUALITY.good)}; rough with a miss from ${p(QUALITY.good)} to ${p(QUALITY.rough)}; early with fewer steps or a wider miss.`;
+};
 
 /**
  * A weight's place on the chart: the list price (1.00) in the middle, a quarter of it at the left end, four times it at
@@ -195,17 +213,17 @@ export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w',
         return `<div class="card"><div class="lm-head"><h2 class="m0">${title}</h2><span class="lm-quality none">No estimate yet</span></div><p class="small muted m0 mt-s">${esc(notEnoughWords(w, name, unpriced))}</p></div>`;
     }
     const q = quality(w);
-    const badge = `<span class="lm-quality ${q.word === 'good' ? 'good' : 'early'}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(pct(q.miss))}`}</span>`;
+    const badge = `<span class="lm-quality ${q.word}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(missText(q.miss))}`}</span>`;
     const left = Object.entries(unpriced ?? {});
     const how = `<ul class="small muted lm-how-list">
         <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. A rise of the percent is a step; ${esc(w.kept)} steps were fitted, ${esc(w.risen.toFixed(1))}% in all.</li>
-        <li>The typical 1% is the middle of your steps’ prices, each step counted by its dollars: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(pct(w.m0.error))}.</li>
+        <li>The typical 1% is the middle of your steps’ prices, each step counted by its dollars: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(missText(w.m0.error))}.</li>
         <li>With models the plan weighs differently, a typical step’s price is not the price of the whole mix; the weights of the models below explain the difference.</li>
         <li>When the steps that hold most of your dollars and the steps that are most of the steps say different prices, beyond what resampling either one can explain, both are shown and none is picked.</li>
         <li>Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off${w.unpricedSteps ? `, ${esc(w.unpricedSteps)} with work only by models without a list price` : ''}.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
         ${w.weightSteps && w.kept < w.weightSteps ? `<li>Models and kinds of tokens show from ${esc(w.weightSteps)} steps (${esc(w.kept)} so far): fewer fit noise.</li>` : ''}
         <li>${left.length ? `No list price for ${left.map(([m, n]) => `${esc(m)} (${esc(n)} answers)`).join(', ')}: their tokens count for nothing here.` : 'Every model has a list price, from the same table as Statistics.'}</li>
-        <li>Estimate: good from ${QUALITY.steps} steps with a typical miss of ${Math.round(QUALITY.miss * 100)}% or less; early below that.</li>
+        <li>${esc(qualityLine())}</li>
     </ul>`;
     const hundred = 'A hundred typical 1% steps at this price. Not a sum of what you spent: your own steps cost more or less than the typical one.';
 
@@ -239,7 +257,7 @@ export function shareHtml(status, { site, signedIn, busy, open = false }) {
     const when = s.sentAt ? `Last sent ${momentText(s.sentAt)}.` : 'Nothing sent yet.';
     const mine = s.url ?? `${site}/limits/mine`;
     // Дополнение 25: one short line, the whole a click away (open: state.exactOpen['limits-share']).
-    const full = '<p class="m0">With your sign-in, to your account: the plan and its tier, the agent’s version, how many samples and answers, their dates, and the fitted numbers of each window. A window without one answer sends no number. Never a session. The recording starts the sending, so it goes while you work, not only while the app runs.</p>';
+    const full = '<p class="m0">With your sign-in, to your account: the plan, the agent’s version, how many samples and answers, their dates, and the fitted numbers of each window. A window without one answer sends no number; with nothing recorded, nothing is sent. Never a session. The recording starts the sending, so it goes while you work, not only while the app runs.</p>';
 
     return `<div class="card">
         <div class="setting"><div class="grow"><strong>Send my numbers to KeepPlain once a day</strong>

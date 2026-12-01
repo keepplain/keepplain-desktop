@@ -105,6 +105,9 @@ export function typicalAnswers() {
         blameOpened: raw([]),
         // The files opened in Blame, kept by the app: the list after adding one.
         setBlameOpened: (p) => raw(p?.add ? [p.add] : []),
+        // The app's theme as main.mjs keeps it (src/main/prefs.mjs theme): what is set, or null for what is not a theme.
+        theme: raw('system'),
+        setTheme: (p) => raw(['system', 'light', 'dark'].includes(p?.theme) ? p.theme : null),
         linkReady: raw(null),
         linkPeek: raw(null),
         'usage.count': {},

@@ -18,7 +18,7 @@ test('what was recorded, then the fit of it: the windows drawn with what a perce
     assert.deepEqual(app.calls('limitsFit').at(-1), { agent: 'claude' });
     const st = result('limitsStatus');
     assert.match(app.text('.main'), new RegExp(`${st.samples.toLocaleString('en-US')} samples since`));
-    assert.match(app.text('.main'), /Weekly window Estimate: good/);
+    assert.match(app.text('.main'), /Weekly window Estimate: rough · typical miss 23%/);
     assert.match(app.text('.main'), /The whole window, 100 such ≈ \$/);
     app.close();
 });
@@ -46,13 +46,36 @@ test('one answer: a typical 1% with its spread, the window as a hundred such and
     assert.match(card, new RegExp(`A typical 1% of your work ≈ ${usd(w.m0.dollarsPerPercent)} at API list prices · 90% between ${usd(w.m0.low)} and ${usd(w.m0.high)}`));
     assert.match(card, new RegExp(`The whole window, 100 such ≈ ${usd(w.m0.dollarsPerPercent * 100)}`));
     assert.match(card, /Not a sum of what you spent/);
-    assert.match(card, /Estimate: (good|early)/);
+    assert.match(card, /Estimate: rough · typical miss 23%/, 'a 23% miss over 312 steps: rough');
     assert.ok(app.$$('.lm-weight').length > 0, 'the weights, with an answer');
     // The price of the work together is for checking, never shown.
     assert.doesNotMatch(card, new RegExp(usd(w.m0.sumsDollarsPerPercent)));
     await app.click('[data-action="limits-how"][data-id="seven_day"]');
     assert.match(weekly(app), /The typical 1% is the middle of your steps’ prices, each step counted by its dollars/);
     assert.match(weekly(app), /both are shown and none is picked/);
+    app.close();
+});
+
+// Дополнение 26: the word by the owner's thresholds, its class with it, the miss beside it; the line of how, open.
+test('the quality word at its thresholds: good, rough, early, each with its miss and its look', async () => {
+    const at = async (error, kept) => {
+        const fit = structuredClone(FITS.answer);
+        Object.assign(fit.seven_day, { kept, m0: { ...fit.seven_day.m0, error } });
+        const app = await limitsWith(fit);
+        const badge = app.$('.main .lm-quality');
+        const seen = { cls: badge.className, text: app.text(badge) };
+        app.close();
+        return seen;
+    };
+    assert.deepEqual(await at(0.149, 312), { cls: 'lm-quality good', text: 'Estimate: good · typical miss 14.9%' });
+    assert.deepEqual(await at(0.15, 312), { cls: 'lm-quality rough', text: 'Estimate: rough · typical miss 15%' });
+    assert.deepEqual(await at(0.35, 312), { cls: 'lm-quality rough', text: 'Estimate: rough · typical miss 35%' });
+    assert.deepEqual(await at(0.351, 312), { cls: 'lm-quality early', text: 'Estimate: early · typical miss 35.1%' });
+    assert.deepEqual(await at(0.1, 23), { cls: 'lm-quality early', text: 'Estimate: early · typical miss 10%' });
+    assert.deepEqual(await at(0.1, 24), { cls: 'lm-quality good', text: 'Estimate: good · typical miss 10%' });
+    const app = await limitsWith(FITS.answer);
+    await app.click('[data-action="limits-how"][data-id="seven_day"]');
+    assert.match(weekly(app), /Estimate: good from 24 steps with a typical miss below 15%; rough with a miss from 15% to 35%; early with fewer steps or a wider miss\./);
     app.close();
 });
 

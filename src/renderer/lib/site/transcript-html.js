@@ -1,6 +1,6 @@
 // Generated from the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`. Do not edit here: change the
 // site's file and sync again. The sha256 of everything below this header:
-// sha256:439fb8a3ffa7e88efc5b16edb765c15443f0e7de675518ad7ffa18a931a34711
+// sha256:170161400741dc15a925ffdf0fa40e7b4a792e62022994ed5d56322b4d61a8e2
 
 /** AgentSafety::HIDDEN. */
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
@@ -943,7 +943,72 @@ function workflowBlock(run, context, resumed = false) {
     const at = context?.subagents ? context.subagents.workflows.findIndex((w) => w.id === run) + 1 : 0;
     return `<details class="kt-tool kt-sa kt-wf"${at ? ` id="kt-r-${at}"` : ''}>${summary}<div class="kt-sa-list">${list || `<div class="kt-sa-gone">${text('Its agents are not in this file.')}</div>`}</div></details>`;
 }
-/** A prompt's first line, for the session's title and the list of its prompts. */
+/**
+ * What a prompt is about in one line: transcriptTurns.ts promptLine, its rule and its words, copied here because the
+ * desktop app takes this file alone (a test holds the copy to the original). For the session's title and the list of
+ * its prompts; a prompt with none of the person's words in it (a frame with no request) keeps its first line.
+ */
+export function promptLine(text) {
+    const { said, quote } = personLines(text);
+    for (const line of said) {
+        const named = saying(line);
+        if (named)
+            return named;
+    }
+    return (said[0] ?? quote[0] ?? '').replace(/\s+/g, ' ');
+}
+const CODEX_FRAMES = ['# Context from my IDE setup', '# Files mentioned by the user', '# Files pasted by the user'];
+const CODEX_REQUEST = ['## My request for Codex:', '## My request:'];
+const BRIEF_HEAD = /^# Handoff from [^\n]+\n/;
+const REPLY_MARK = /^<!--[\s\S]*?-->$/;
+const MENTIONS = /^(?:@(?:"[^"\n]+"|\S+)\s*)+$/;
+function personRequest(text) {
+    if (CODEX_FRAMES.some((frame) => text.startsWith(frame))) {
+        const [at, heading] = CODEX_REQUEST.map((h) => [text.lastIndexOf(h), h]).reduce((a, b) => (b[0] > a[0] ? b : a));
+        text = at < 0 ? '' : text.slice(at + heading.length);
+    }
+    if (text.startsWith('# AGENTS.md instructions')) {
+        const at = text.indexOf('</INSTRUCTIONS>');
+        text = at < 0 ? '' : text.slice(at + '</INSTRUCTIONS>'.length);
+    }
+    return text.replace(/^(?:\s*<(environment_context|user_instructions)>[\s\S]*?<\/\1>)+/u, '');
+}
+function briefTask(text) {
+    const s = text.replace(/\r\n/g, '\n');
+    if (!BRIEF_HEAD.test(s))
+        return null;
+    const task = /\n## Task\n\n([\s\S]*?)(?:\n## |$)/.exec(s);
+    return task && task[1].trim() !== '(no prompt found in the session)' ? task[1].trim() : '';
+}
+function personLines(text) {
+    const said = [];
+    const quote = [];
+    let quoted = false;
+    for (const raw of (briefTask(text) ?? personRequest(text)).split('\n')) {
+        const trimmed = raw.trim();
+        if (REPLY_MARK.test(trimmed)) {
+            quoted = true;
+            continue;
+        }
+        if (quoted && trimmed.startsWith('>')) {
+            const line = trimmed.replace(/^>\s*/, '');
+            if (line)
+                quote.push(line);
+            continue;
+        }
+        quoted = false;
+        if (trimmed)
+            said.push(trimmed);
+    }
+    return { said, quote };
+}
+function saying(trimmed) {
+    const line = trimmed.replace(/\[[^\]\n]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!line || line.startsWith('/') || !/\s/.test(line) || /^(https?:\/\/|www\.)\S+$/i.test(line) || MENTIONS.test(line))
+        return null;
+    return line;
+}
+/** A text's first line, cut at `max` (a prompt's after promptLine, a message's, a report's). */
 function gist(value, max) {
     const line = (value.split('\n').find((l) => l.trim() !== '') ?? '').trim().replace(/`/g, '').replace(/\s+/g, ' ');
     return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line;
@@ -1070,10 +1135,10 @@ export function renderTranscriptHead(stats, meta, firstPrompt) {
     return `${html}<p class="kt-file">${title ? `<code>${text(meta.name)}</code> ` : ''}${redacted.length ? `${text(redacted.join(', '))} before this page was made.` : 'Checked for keys, tokens and addresses: none found.'}</p></header>`;
 }
 /**
- * The session's prompts as a list to jump by, each its first line, linked to #kt-p-<its number>; '' when there are too
- * few to need one. `prompts` is every prompt's text in order (isPrompt), as in the session, and among them, where they
- * came, the messages other sessions sent (isMessage, a TocMessage each): not numbered, linked to #kt-m-<n>, under
- * whose they are.
+ * The session's prompts as a list to jump by, each by what it is about in one line (promptLine), linked to #kt-p-<its
+ * number>; '' when there are too few to need one. `prompts` is every prompt's text in order (isPrompt), as in the
+ * session, and among them, where they came, the messages other sessions sent (isMessage, a TocMessage each): not
+ * numbered, by their first line, linked to #kt-m-<n>, under whose they are.
  */
 export function renderTranscriptToc(prompts, subagents) {
     const subs = subagents?.subagents.length ? subagentToc(subagents) : '';
@@ -1082,7 +1147,7 @@ export function renderTranscriptToc(prompts, subagents) {
     let number = 0;
     let messages = 0;
     const items = prompts.map((p) => typeof p === 'string'
-        ? `<li><a href="#kt-p-${++number}">${text(gist(p, 90))}</a></li>`
+        ? `<li><a href="#kt-p-${++number}">${text(gist(promptLine(p) || p, 90))}</a></li>`
         : `<li class="kt-toc-m"><a href="#kt-m-${++messages}"><span><span class="kt-from">${text(p.from ? `Session · ${p.from}` : 'Session')}</span>${text(gist(p.text, 90))}</span></a></li>`);
     return `<nav class="kt-toc"><p>Prompts</p><ol>${items.join('')}</ol>${subs}</nav>`;
 }
@@ -1120,7 +1185,8 @@ function subagentToc(subagents) {
 }
 /**
  * The session: what it was about and its numbers, its prompts as a list to jump by, then its turns in order. Its title
- * is the first prompt, or in a session another one ran, the first message it was sent, or a scheduled task's name.
+ * is what the first prompt is about (promptLine), or in a session another one ran, the first message it was sent, or a
+ * scheduled task's name.
  */
 export function renderTranscript(turns, meta, subagents) {
     const subs = subagents && (subagents.subagents.length || subagents.workflows.length) ? withReports(turns, subagents) : undefined;
@@ -1128,7 +1194,7 @@ export function renderTranscript(turns, meta, subagents) {
     const listed = turns.filter((t) => isPrompt(t) || isMessage(t));
     const toc = renderTranscriptToc(listed.map((t) => (isPrompt(t) ? t.text : { text: t.text, ...(t.origin?.name ? { from: t.origin.name } : {}) })), subs);
     const scheduled = turns.find((t) => t.role === 'user' && t.origin?.kind === 'scheduled');
-    const title = prompts[0]?.text ?? listed[0]?.text ?? (scheduled ? (scheduled.origin.name ? `Scheduled run · ${scheduled.origin.name}` : 'Scheduled run') : '');
+    const title = (prompts[0] ? promptLine(prompts[0].text) || prompts[0].text : null) ?? listed[0]?.text ?? (scheduled ? (scheduled.origin.name ? `Scheduled run · ${scheduled.origin.name}` : 'Scheduled run') : '');
     const head = renderTranscriptHead(transcriptStats(turns, subs?.subagents), meta, title);
     const drawn = renderTurns(turns, { agent: meta.agent, prompts: prompts.length, before: 0, ...(subs ? { subagents: subs } : {}) });
     // Those no call starts, as the reader found them (Subagents.unplaced).

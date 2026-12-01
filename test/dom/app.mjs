@@ -157,7 +157,7 @@ export const missing = () => fail('Method not found', -32601);
 export const withEvents = (result, events) => ({ [ANSWER]: 'events', result, events });
 
 /** The app's own methods (main.mjs) that answer a plain value, not {ok, result}. */
-const PLAIN = new Set(['init', 'updateState', 'checkUpdates', 'installUpdate', 'confirm', 'open', 'linkReady', 'linkPeek', 'cloudAnswer', 'setCloudAnswer', 'usageAnswer', 'setUsageAnswer', 'blameOpened', 'setBlameOpened', 'chooseFile', 'chooseFolder']);
+const PLAIN = new Set(['init', 'updateState', 'checkUpdates', 'installUpdate', 'confirm', 'open', 'linkReady', 'linkPeek', 'cloudAnswer', 'setCloudAnswer', 'usageAnswer', 'setUsageAnswer', 'blameOpened', 'setBlameOpened', 'theme', 'setTheme', 'chooseFile', 'chooseFolder']);
 
 const VIEW = { width: 1280, height: 900, item: 40 };
 

@@ -7,18 +7,31 @@ import { QUALITY, quality, weightPlace, weightWords, windowHtml } from '../src/r
 
 const w = (over = {}) => ({ enough: true, kept: 308, risen: 309, weightSteps: 12, m0: { dollarsPerPercent: 24.8765, low: 24.18, high: 25.6, error: 0.263 }, tokensPerPercent: 57_700_000, outside: 0, outliers: 2, ...over });
 
-test('the estimate in a word by its steps and its typical miss: good, early, not enough data', () => {
-    assert.deepEqual(QUALITY, { steps: 24, miss: 0.3 });
-    assert.deepEqual(quality(w()), { word: 'good', miss: 0.263 });
-    assert.equal(quality(w({ kept: 23 })).word, 'early', 'fewer steps than the threshold');
-    assert.equal(quality(w({ kept: 24 })).word, 'good', 'the threshold itself is good');
-    assert.equal(quality(w({ m0: { ...w().m0, error: 0.31 } })).word, 'early', 'a wider miss');
-    assert.equal(quality(w({ m0: { ...w().m0, error: 0.3 } })).word, 'good');
+// Дополнение 26, the owner's thresholds: good below a 15% miss, rough from 15% to 35%, both from 24 steps; early else.
+test('the estimate in a word by its steps and its typical miss: good, rough, early, not enough data', () => {
+    assert.deepEqual(QUALITY, { steps: 24, good: 0.15, rough: 0.35 });
+    const at = (error, kept = 308) => quality(w({ kept, m0: { ...w().m0, error } })).word;
+    assert.equal(at(0.149), 'good');
+    assert.equal(at(0.15), 'rough', '15% itself is rough');
+    assert.equal(at(0.35), 'rough', '35% itself is rough');
+    assert.equal(at(0.351), 'early');
+    assert.equal(at(0.23), 'rough');
+    assert.equal(at(0.1, 23), 'early', 'fewer steps than 24, however small the miss');
+    assert.equal(at(0.1, 24), 'good', '24 steps are enough');
+    assert.equal(at(0.23, 23), 'early');
+    assert.equal(at(0.23, 24), 'rough');
+    assert.equal(quality(w({ m0: { ...w().m0, error: undefined } })).word, 'early', 'no miss known');
+    assert.deepEqual(quality(w()), { word: 'rough', miss: 0.263 });
     assert.deepEqual(quality({ enough: false, intervals: 2 }), { word: 'not enough data', miss: null });
     assert.deepEqual(quality(null), { word: 'not enough data', miss: null });
-    const html = windowHtml('Weekly window', w());
-    assert.match(html, /<span class="lm-quality good">Estimate: good · typical miss 26%<\/span>/);
+    // The miss beside the word, never seeming to contradict it at a threshold.
+    assert.match(windowHtml('Weekly window', w()), /<span class="lm-quality rough">Estimate: rough · typical miss 26%<\/span>/);
+    assert.match(windowHtml('Weekly window', w({ m0: { ...w().m0, error: 0.149 } })), /<span class="lm-quality good">Estimate: good · typical miss 14\.9%<\/span>/);
+    assert.match(windowHtml('Weekly window', w({ m0: { ...w().m0, error: 0.351 } })), /<span class="lm-quality early">Estimate: early · typical miss 35\.1%<\/span>/);
+    assert.match(windowHtml('Weekly window', w({ m0: { ...w().m0, error: 0.15 } })), /Estimate: rough · typical miss 15%</);
     assert.match(windowHtml('Weekly window', w({ kept: 10 })), /<span class="lm-quality early">Estimate: early · typical miss 26%<\/span>/);
+    // The thresholds in one line of "How this is calculated", from the same place.
+    assert.match(windowHtml('Weekly window', w(), 'claude', { open: true }), /Estimate: good from 24 steps with a typical miss below 15%; rough with a miss from 15% to 35%; early with fewer steps or a wider miss\./);
 });
 
 test('a weight’s place: the list price in the middle, cheaper left, dearer right, 0.5 as far as 2', () => {

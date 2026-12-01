@@ -2885,6 +2885,11 @@ input.text:disabled {
     color: var(--ok);
     border-color: color-mix(in srgb, var(--ok) 35%, var(--line));
 }
+/* Rough: usable, said plainly; neither the good one's green nor the early one's warning. */
+.lm-quality.rough {
+    color: var(--fg);
+    border-color: var(--line-strong);
+}
 .lm-quality.early {
     color: var(--warn);
     border-color: var(--warn-line);

@@ -10,13 +10,13 @@ import { serves } from '../parts/local-index.js';
 import { loadPrices, pricesSettingsHtml } from '../parts/prices.js';
 import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { SEND_MODES, modeOf } from '../send-words.js';
-import { APPLIES, SECTIONS, disconnectWords, exactHtml, goesShort, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
+import { APPLIES, SECTIONS, THEME_CHOICES, disconnectWords, exactHtml, goesShort, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
 
-state.settings = { busy: null, input: '', at: null, rules: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
+state.settings = { busy: null, input: '', at: null, rules: null, theme: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
 const set = state.settings;
 
 /** The choices the program takes from here (`keepplain auto` off, on, team); "When you push" is set in a terminal. */
@@ -71,7 +71,7 @@ function inSessionsHtml(st) {
         <h2>In your sessions</h2>
         <div class="setting mt-s"><div class="grow"><strong>Get my rules from ${esc(siteHost())}</strong>
             <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none come at a session’s start; the ones you accepted stay in Memory.</div>
-            ${exact('rules', goesShort.rules(siteHost()), `<p class="m0">${esc(goesWith.rules(siteHost()))}</p><p class="m0 mt-s set-team-rules">${esc(goesWith.teamRules(siteHost()))}</p><p class="m0 mt-s">Off, the keepplain rules command in a terminal still asks the site when no rules are kept.</p>`)}
+            ${exact('rules', goesShort.rules(siteHost()), `<p class="m0">${esc(goesWith.rules(siteHost()))}</p><p class="m0 mt-s set-team-rules">${esc(goesWith.teamRules(siteHost()))}</p><p class="m0 mt-s">Off, keepplain rules --refresh in a terminal asks the site when you run it.</p>`)}
             ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
@@ -154,6 +154,32 @@ async function loadRules() {
     }
 }
 
+/** The app's theme, as the app keeps it (main.mjs theme): one row, three choices; undrawn until read. */
+function themeHtml() {
+    if (!set.theme) return '';
+
+    return `<div class="card" id="set-theme">
+        <div class="setting"><div class="grow"><h2>Theme</h2>${applies('theme')}</div>
+            <div class="pills" role="group" aria-label="Theme">${THEME_CHOICES.map((t) => `<button type="button" class="${set.theme === t.id ? 'on' : ''}" data-action="theme" data-id="${t.id}" aria-pressed="${set.theme === t.id}">${t.label}</button>`).join('')}</div></div>
+    </div>`;
+}
+
+async function loadTheme() {
+    const t = await call('theme');
+    if (t && t !== set.theme) {
+        set.theme = t;
+        render();
+    }
+}
+
+async function chooseTheme(id) {
+    const t = await call('setTheme', { theme: id });
+    if (!t) return toast('The theme was not saved.', 'bad');
+    set.theme = t;
+    render();
+    document.querySelector(`[data-action="theme"][data-id="${t}"]`)?.focus();
+}
+
 function aboutHtml(st) {
     return `<div class="card" id="set-about">
         <div class="setting"><div class="grow"><h2>KeepPlain ${esc(state.init?.app ?? '')}</h2>
@@ -178,7 +204,7 @@ function viewSettings() {
         <p class="eyebrow set-group">Reports and prices</p>
         <div class="set-list"><div id="set-usage">${usageSettingsHtml()}</div><div id="set-prices">${pricesSettingsHtml()}</div></div>
         <p class="eyebrow set-group">This computer</p>
-        <div class="set-list"><div id="set-storage">${storageCard()}</div>${networkHtml(st)}${aboutHtml(st)}
+        <div class="set-list">${themeHtml()}<div id="set-storage">${storageCard()}</div>${networkHtml(st)}${aboutHtml(st)}
             <div class="card" id="set-disconnect">
                 <div class="setting"><div class="grow"><h2>Disconnect this computer</h2>
                     <div class="small muted">Takes KeepPlain out of your agents and signs out here. What stays on this computer and on the site is said before anything happens.</div></div>
@@ -242,6 +268,7 @@ registerScreen({
         loadUsage().then(() => (state.usage.open ? loadPreview() : null));
         loadPrices();
         loadRules();
+        loadTheme();
         if (set.at) {
             const at = set.at;
             set.at = null;
@@ -266,6 +293,7 @@ registerScreen({
                 document.getElementById('try-input')?.focus();
             },
             'try-check': () => tryText(),
+            theme: (el) => chooseTheme(el.dataset.id),
         },
         change: {
             auto: (el) => setting('auto', () => call('setAuto', { mode: el.value, agents: connectedAgents().map((a) => a.id) }), 'Saved'),

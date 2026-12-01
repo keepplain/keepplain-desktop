@@ -45,6 +45,34 @@ export function usageAnswer(method, params, { read, write, now = () => new Date(
     return answerOf('usage', USAGE_ANSWERS, read, write, now)(method, params);
 }
 
+/**
+ * The app's theme (Дополнение 26), kept in settings.json (theme): the system's (the default), light or dark. It is
+ * Electron's nativeTheme.themeSource, so the page's prefers-color-scheme, the window's colour before the page and the
+ * system's own parts all follow it; set before the window is made, so a start shows no flash of the other theme.
+ *   theme('theme', {}, store)                 → 'system' | 'light' | 'dark' (anything else kept reads as 'system')
+ *   theme('setTheme', {theme}, store)         → the theme, kept and applied at once; null for what is not one
+ *   themeAtStart(store)                       → the kept theme, applied (main.mjs, before the window)
+ */
+export const THEMES = ['system', 'light', 'dark'];
+/** The page's own background in each (style.css --bg), the window's while the page loads or the theme changes. */
+export const WINDOW_BACKGROUND = { light: '#f3efe8', dark: '#12100e' };
+export const themeOf = (settings) => (THEMES.includes(settings?.theme) ? settings.theme : 'system');
+
+export function theme(method, params, { read, write, nativeTheme }) {
+    if (method === 'theme') return themeOf(read());
+    if (method !== 'setTheme' || !THEMES.includes(params?.theme)) return null;
+    write({ theme: params.theme });
+    nativeTheme.themeSource = params.theme;
+
+    return params.theme;
+}
+
+export function themeAtStart({ read, nativeTheme }) {
+    nativeTheme.themeSource = themeOf(read());
+
+    return nativeTheme.themeSource;
+}
+
 /** How many files Blame keeps as "Opened in Blame". */
 export const BLAME_OPENED_MAX = 20;
 const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/)/;

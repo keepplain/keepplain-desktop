@@ -3,7 +3,7 @@
 // said in words; Home's links landing where they say.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fail, openApp, words } from '../dom/app.mjs';
+import { fail, openApp, raw, words } from '../dom/app.mjs';
 import { result, typicalAnswers } from '../dom/answers.mjs';
 
 async function settings(answers = typicalAnswers()) {
@@ -90,25 +90,32 @@ async function openExact(app, id) {
     return app.text(`#exact-${id}`);
 }
 
-test('rules off: the short line says a team’s rules are still asked for; the whole a click away', async () => {
+// Дополнение 27: the program's step 17 took four caveats away; its table of what leaves, row by row.
+test('rules off: nothing asks the site, a team’s rules neither; the whole a click away', async () => {
     const answers = typicalAnswers();
     answers.status = { ...result('status'), rules: false };
     const app = await settings(answers);
     const card = app.text('#set-in-sessions');
-    assert.match(card, /Your stacks and the repository’s owner, to [^ ]+ at a session’s start\. A team’s rules named in a repository are asked for even with this off; only signing out stops that\./);
+    assert.match(card, /Your stacks, the repository’s owner and its team rule blocks, to [^ ]+ at a session’s start\. Off, nothing asks the site for rules by itself\./);
+    assert.doesNotMatch(card, /even with this off|only signing out/);
     assert.doesNotMatch(card, /\.keepplain\/uses\.json/, 'the whole is not on the page until asked for');
     const whole = await openExact(app, 'rules');
+    assert.match(whole, /only in a git repository or a folder of a known kind of project/);
     assert.match(whole, /the names of the team rule blocks in its \.keepplain\/uses\.json\. No code\./);
-    assert.match(whole, /Not stopped by this switch: in a repository whose \.keepplain\/uses\.json names a team’s rules, a session’s start asks [^ ]+ for them, with your sign-in, the team and the kind of project, at most every six hours\. Only signing out stops it\./);
+    assert.match(whole, /This switch stops that too: off, a team’s block in the repository’s files works as written, and you are not told when the team changes it\./);
+    assert.match(whole, /Off, keepplain rules --refresh in a terminal asks the site when you run it\./);
+    assert.doesNotMatch(whole, /Not stopped by this switch|still asks the site when no rules are kept/);
     app.close();
 });
 
-test('only your teams’ sessions: the short line says every repository’s address goes; the whole a click away', async () => {
+test('only your teams’ sessions: decided on this computer, no repository’s address; the whole a click away', async () => {
     const app = await settings();
     const team = app.$('input[data-action="auto"][value="team"]').closest('label');
-    assert.match(words(team), /other sessions stay here\. To tell a team’s repository, the GitHub address of every repository you work in goes to [^ ]+, a team’s or not\./);
+    assert.match(words(team), /other sessions stay here\. Decided on this computer: the list of your teams is asked of [^ ]+ at most once an hour, and nothing about a repository of no team’s leaves\./);
+    assert.doesNotMatch(words(team), /GitHub address|a team’s or not/);
     const whole = await openExact(app, 'sessions');
-    assert.match(whole, /with your sign-in and the repository’s GitHub address: every 5 minutes of work, at a session’s end and when it catches up on missed ones\. It asks for every repository, a team’s or not\./);
+    assert.match(whole, /the program asks [^ ]+ for that list with your sign-in, at most once an hour, and sends nothing about a repository\. A session of no team’s repository does not leave this computer, nor does anything about it\. A team waiting for your consent gets nothing until you agree\./);
+    assert.doesNotMatch(whole, /every 5 minutes|It asks for every repository/);
     app.close();
 });
 
@@ -124,17 +131,19 @@ test('the usage report: a short line with the account; what exactly goes, a list
     app.close();
 });
 
-test('also over the network: a short line each; the library tools asked for at every agent start, said in it', async () => {
+test('also over the network: a short line each; the library tools’ list at most once a day, said in it', async () => {
     const app = await settings();
     const list = app.text('#set-network');
-    assert.match(list, /At every agent start, the library tools are asked for at [^ ]+\/mcp, signed in or not; no switch stops it\./);
+    assert.match(list, /The list of the library tools is asked for at [^ ]+\/mcp at most once a day, signed in or not; no switch stops it\./);
+    assert.doesNotMatch(list, /At every agent start/);
     assert.match(list, /GitHub is asked for the app’s releases while it runs/);
     for (const id of ['account', 'library', 'limits', 'updates', 'terminal']) assert.ok(exactOf(app, `net-${id}`), id);
-    assert.match(await openExact(app, 'net-library'), /also when you are signed out; no switch stops it\. When your agent calls one of them/);
+    assert.match(await openExact(app, 'net-library'), /at most once a day and keeps it on this computer, with your sign-in, and also when you are signed out; no switch stops it\. When your agent calls one of them/);
+    assert.doesNotMatch(await openExact(app, 'net-limits'), /tier/);
     app.close();
 });
 
-test('Disconnect: the window says the plan limits’ recording is not taken out, when Plan limits records', async () => {
+test('Disconnect: the window says the plan limits’ recording stops and the status line comes back, when Plan limits records', async () => {
     const answers = typicalAnswers();
     answers.status = { ...result('status'), signed_in: true };
     const app = await settings(answers);
@@ -143,10 +152,38 @@ test('Disconnect: the window says the plan limits’ recording is not taken out,
     await app.go('settings');
     await app.click('[data-action="disconnect"]');
     const modal = app.text('.modal');
-    assert.match(modal, /Plan limits records: it is not taken out: it goes on recording in Claude Code’s status line after you disconnect\. Nothing of it is sent while you are signed out\. To stop it, run keepplain limits uninstall in a terminal/);
+    assert.match(modal, /Plan limits records: it stops recording: your own status line in Claude Code is put back, and the samples stay\. Connecting again does not start it; Plan limits does\./);
+    assert.doesNotMatch(modal, /goes on recording|keepplain limits uninstall/);
     assert.match(modal, /the usage reports, if they are on, and asking for prices/);
     await app.click('.modal [data-action="modal-cancel"]');
     assert.equal(app.calls('disconnect').length, 0, 'Cancel disconnects nothing');
+    app.close();
+});
+
+// Дополнение 26: the theme, one row of three in This computer; a choice asks the app for it and stays chosen.
+test('Theme: System, Light, Dark in This computer; a choice sends it, and is the one pressed on coming back', async () => {
+    const answers = typicalAnswers();
+    let kept = 'system';
+    answers.theme = () => raw(kept);
+    answers.setTheme = (p) => {
+        kept = p.theme;
+        return typicalAnswers().setTheme(p);
+    };
+    const app = await settings(answers);
+    const pressed = () => app.$$('#set-theme [data-action="theme"][aria-pressed="true"]').map((b) => b.dataset.id);
+    assert.deepEqual(app.$$('#set-theme [data-action="theme"]').map((b) => b.textContent), ['System', 'Light', 'Dark']);
+    assert.deepEqual(pressed(), ['system'], 'the system’s by default');
+    assert.match(app.text('#set-theme'), /Applies at once\./);
+    const groups = app.$$('.set-group').map((g) => g.textContent);
+    const list = app.$$('.set-list')[groups.indexOf('This computer')];
+    assert.ok(list.querySelector('#set-theme'), 'in This computer');
+    assert.equal(app.$$('[data-action="theme"]').length, 3, 'nowhere else');
+    await app.click('#set-theme [data-action="theme"][data-id="dark"]');
+    assert.deepEqual(app.calls('setTheme'), [{ theme: 'dark' }]);
+    assert.deepEqual(pressed(), ['dark']);
+    await app.go('home');
+    await app.go('settings');
+    assert.deepEqual(pressed(), ['dark'], 'still Dark, as the app keeps it');
     app.close();
 });
 
