@@ -319,7 +319,8 @@ dl.stx-price dd {
     background: var(--muted);
 }
 
-.stx-family {
+.stx-family,
+.stx-note-mark {
     margin-left: var(--s1);
     flex: none;
 }

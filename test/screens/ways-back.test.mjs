@@ -5,11 +5,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openApp, raw } from '../dom/app.mjs';
-import { paged, result, typicalAnswers } from '../dom/answers.mjs';
+import { paged, result, severalAgents, typicalAnswers } from '../dom/answers.mjs';
 
 /** The recorded session first in Sessions (sessions.get and its parts are of it). */
 function answers() {
-    const a = typicalAnswers();
+    const a = severalAgents(typicalAnswers());
     const got = result('sessions.get');
     const tree = structuredClone(result('sessions.list:tree'));
     tree.sessions = [{ ...got.session, nested: [] }, ...tree.sessions.filter((x) => x.id !== got.session.id)];

@@ -2,7 +2,8 @@
 // warning, nothing in it needs what the page's CSP forbids, and the installer carries the built page, not its sources
 // or source maps.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,27 @@ test('the page\'s CSP stays strict: its own files only, no inline script or styl
     assert.equal(csp, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'");
     assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/, 'no inline script');
     assert.doesNotMatch(html, /\sstyle=/, 'no inline style');
+});
+
+test('the fonts: Geist and Geist Mono 1.9.2 from this folder, Latin and Cyrillic, every weight the interface uses, their license beside them', () => {
+    const fonts = join(HERE, 'src', 'renderer', 'fonts');
+    // The package geist@1.9.2 (registry.npmjs.org/geist/-/geist-1.9.2.tgz), its dist/fonts files as they are.
+    const sha = (f) => createHash('sha256').update(readFileSync(join(fonts, f))).digest('hex');
+    assert.equal(sha('Geist-Variable.woff2'), '3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e');
+    assert.equal(sha('GeistMono-Variable.woff2'), '5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4');
+    assert.match(readFileSync(join(fonts, 'LICENSE-Geist.txt'), 'utf8'), /SIL Open Font License, Version 1\.1/);
+    assert.deepEqual(readdirSync(fonts).sort(), ['Geist-Variable.woff2', 'GeistMono-Variable.woff2', 'LICENSE-Geist.txt'], 'no other font left');
+    const css = readFileSync(join(HERE, 'src', 'renderer', 'style.css'), 'utf8');
+    const faces = [...css.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => m[1]);
+    assert.equal(faces.length, 2);
+    for (const [family, file] of [['Geist Sans', 'Geist-Variable.woff2'], ['Geist Mono', 'GeistMono-Variable.woff2']]) {
+        const face = faces.find((f) => f.includes(`'${family}'`));
+        assert.match(face, /font-weight: 100 900;/, `${family}: its range said`);
+        assert.match(face, new RegExp(`url\\('fonts/${file}'\\)`));
+    }
+    // Every weight the styles ask for is in the range.
+    const all = [...css.matchAll(/font-weight:\s*(\d+)|font:\s*(\d{3})\s/g)].map((m) => Number(m[1] ?? m[2]));
+    for (const w of all) assert.ok(w >= 100 && w <= 900, String(w));
 });
 
 test('the installer carries the built page and the main process, not the renderer\'s sources or maps', () => {

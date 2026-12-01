@@ -349,11 +349,22 @@ export function callsLine({ calls = 0, failed = 0 } = {}, stats = {}) {
  * those outside them, one number of the two and its title saying each; [] when it changed none.
  */
 export function filesFigure({ files = [], outside = [] } = {}) {
-    const inside = files.length;
-    const out = outside.length;
-    const all = inside + out;
-    if (!all) return [];
-    return [{ id: 'files', value: num(all), word: word(all, 'file changed', 'files changed'), title: `${num(all)} ${word(all, 'file changed', 'files changed')} — ${num(inside)} in its folders, ${num(out)} outside` }];
+    const f = filesCount(files.length, outside.length);
+    return f ? [{ id: 'files', value: num(f.all), word: f.word, title: f.title }] : [];
+}
+
+/**
+ * One count of the files a session changed, for its head (sessions.files: files and outside) and its row in Sessions
+ * (sessions.list: files_changed and files_outside, the same two by the program's one rule, schema 24; Дополнение 24,
+ * finding 5: the row said 28 and the head 74): {all, word, title} with the two said apart, or null when none.
+ */
+export function filesCount(inside, out) {
+    const i = Number(inside) || 0;
+    const o = Number(out) || 0;
+    const all = i + o;
+    if (!all) return null;
+    const w = word(all, 'file changed', 'files changed');
+    return { all, word: w, title: `${num(all)} ${w} — ${num(i)} in its folders, ${num(o)} outside` };
 }
 
 /** The ways to look at a session: all of it, the person's prompts alone, the agent's tool calls, the files it changed in order. */

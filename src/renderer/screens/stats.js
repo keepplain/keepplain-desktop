@@ -12,7 +12,7 @@ import { newerHtml } from '../parts/local-index.js';
 import { loadPrices, onPricesChanged, pricesLineHtml } from '../parts/prices.js';
 import { indexState } from '../setup.js';
 import { registerScreen } from '../shell.js';
-import { COST_WORDS, PERIODS, allNotes, barShare, costOf, costShare, dayIn, dayTip, familyNote, familyOf, fillDays, kindRows, localZone, longModels, money, niceScale, noteText, priceRows, quietLine, recountText, sessionsPeriod, sortRows, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
+import { COST_WORDS, PERIODS, allNotes, barShare, costOf, costShare, dayIn, dayTip, familyNote, familyOf, fillDays, kindRows, localZone, longModels, money, niceScale, noteMarks, noteText, priceRows, quietLine, recountText, sessionsPeriod, sortRows, subagentsPart, tokens, tokensFull, usageParams } from '../stats-view.js';
 import { openSessionsWith } from './sessions.js';
 import './stats.css';
 
@@ -240,11 +240,11 @@ function modelsHtml(u) {
         const on = sx.model === m.model;
         return `<div class="stx-item${on ? ' on' : ''}">
             <div class="stx-tr">
-                <button class="stx-name stx-pick stx-c-name" data-action="stx-model" data-id="${esc(m.model)}" data-label="${esc(m.name ?? m.model)}" aria-pressed="${on}" title="${on ? 'Show every model again' : `Only ${esc(m.name ?? m.model)}: every figure narrowed to it`}"><span>${esc(m.name ?? m.model)}</span>${entry ? `<span class="badge warn stx-family" title="${esc(family)}">Priced as ${esc(entry)}</span>` : ''}</button>
+                <button class="stx-name stx-pick stx-c-name" data-action="stx-model" data-id="${esc(m.model)}" data-label="${esc(m.name ?? m.model)}" aria-pressed="${on}" title="${on ? 'Show every model again' : `Only ${esc(m.name ?? m.model)}: every figure narrowed to it`}"><span>${esc(m.name ?? m.model)}</span>${entry ? `<span class="badge warn stx-family" title="${esc(family)}">Priced as ${esc(entry)}</span>` : ''}${noteMarks(m).map((x) => `<span class="badge stx-note-mark" title="${esc(x.text)}">${esc(x.label)}</span>`).join('')}</button>
                 ${figuresHtml(m, u.total)}
                 <button class="btn ghost xs stx-c-act stx-pricebtn" data-action="stx-price" data-id="${esc(m.model)}" aria-expanded="${open}" aria-label="The price of ${esc(m.name ?? m.model)}">Price${icon('chevron', 'sm')}</button>
             </div>
-            ${open ? `<div class="stx-open"><p class="small faint m0 mono">${esc(m.model)}</p>${priceHtml(m)}${subLine(m)}${family ? `<p class="small muted m0">${esc(family)}</p>` : ''}${(m.notes ?? []).map((x) => `<p class="small muted m0">${esc(noteText(x))}</p>`).join('')}</div>` : ''}
+            ${open ? `<div class="stx-open"><p class="small faint m0 mono">${esc(m.model)}</p>${priceHtml(m)}${subLine(m)}${family ? `<p class="small muted m0">${esc(family)}</p>` : ''}${(m.notes ?? []).filter((x) => !(family && x === 'priced_by_family')).map((x) => `<p class="small muted m0">${esc(noteText(x))}</p>`).join('')}</div>` : ''}
         </div>`;
     }).join('');
 
@@ -304,8 +304,14 @@ function projectsHtml(u) {
 
 /** What the figures could not know: quiet, below the tables. */
 function notesHtml(u) {
-    const notes = allNotes(u).map(noteText);
+    // The family said once, naming its models (the program's priced_by_family note says it without them).
     const family = u.models.filter((m) => familyOf(m));
+    // A note of models (fast mode, long prompts…) names them: "This model" alone says nothing below the tables.
+    const named = (note) => {
+        const of = u.models.filter((m) => (m.notes ?? []).includes(note)).map((m) => m.name ?? m.model);
+        return of.length ? `${of.join(', ')}: ${noteText(note)}` : noteText(note);
+    };
+    const notes = allNotes(u).filter((x) => !(family.length && x === 'priced_by_family')).map(named);
     if (family.length) notes.push(`${family.map((m) => m.name ?? m.model).join(', ')} ${family.length === 1 ? 'is' : 'are'} priced as ${family.length === 1 ? 'its' : 'their'} family: the table has no price of ${family.length === 1 ? 'its' : 'their'} own, and the real one may differ.`);
     if (!notes.length) return '';
 

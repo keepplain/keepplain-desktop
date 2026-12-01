@@ -105,7 +105,7 @@ function viewLimits() {
     else if (l.fit) {
         // Each window the plan has: what it is worth, how good the estimate is, the weights; how, a click away (with
         // the models that have no list price: their tokens count for nothing).
-        const card = (title, w, id) => windowHtml(title, w, l.agent, { open: Boolean(l.how[id]), id, unpriced: l.fit.unpriced });
+        const card = (title, w, id) => windowHtml(title, w, l.agent, { open: Boolean(l.how[id]), id, unpriced: l.fit.unpriced, share: Boolean(st.share?.on) });
         body += card('Weekly window', l.fit.seven_day, 'seven_day') + card('Five-hour window', l.fit.five_hour, 'five_hour');
         if (l.fit.fiveHourWindowsPerWeek) body += `<p class="small muted">A week holds about <strong>${l.fit.fiveHourWindowsPerWeek.toFixed(1)}</strong> five-hour windows of the same work.</p>`;
     }

@@ -3,7 +3,7 @@
 // said in words; Home's links landing where they say.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fail, openApp } from '../dom/app.mjs';
+import { fail, openApp, words } from '../dom/app.mjs';
 import { result, typicalAnswers } from '../dom/answers.mjs';
 
 async function settings(answers = typicalAnswers()) {
@@ -76,6 +76,49 @@ test('every setting once: one switch each, no menu of sections', async () => {
     assert.equal(app.$$('.main input[data-action="auto"][value="on"]').length, 1);
     assert.equal(app.has('.set-nav'), false);
     assert.equal(app.has('.main [data-action="limits-share"]'), false, 'the plan limits’ sending is on Plan limits');
+    app.close();
+});
+
+// Дополнение 24, finding 2: what leaves, as the program's table has it, said where the person decides.
+test('rules off: a team’s rules are still asked for, and the page says so beside the switch', async () => {
+    const answers = typicalAnswers();
+    answers.status = { ...result('status'), rules: false };
+    const app = await settings(answers);
+    const card = app.text('#set-in-sessions');
+    assert.match(card, /Off, they are not fetched at a session’s start/);
+    assert.match(card, /Not stopped by this switch: in a repository whose \.keepplain\/uses\.json names a team’s rules, a session’s start asks [^ ]+ for them, with your sign-in, the team and the kind of project, at most every six hours\. Only signing out stops it\./);
+    app.close();
+});
+
+test('only your teams’ sessions: the repository’s GitHub address goes to tell a team’s, for every repository', async () => {
+    const app = await settings();
+    const team = app.$('input[data-action="auto"][value="team"]').closest('label');
+    assert.match(words(team), /other sessions stay here\. To tell a team’s repository, the program asks [^ ]+, with your sign-in and the repository’s GitHub address: every 5 minutes of work, at a session’s end and when it catches up on missed ones\. It asks for every repository, a team’s or not\./);
+    app.close();
+});
+
+test('also over the network: the library tools asked for at every agent start, signed out too, with no switch', async () => {
+    const app = await settings();
+    const list = app.text('#set-network');
+    assert.match(list, /At every start of an agent with the index on, the program asks [^ ]+\/mcp for the list of the library tools, with your sign-in, and also when you are signed out; no switch stops it\./);
+    assert.match(list, /The app asks GitHub for its own releases/);
+    assert.doesNotMatch(list, /the app’s and the program’s releases/, 'the app asks for its own only');
+    app.close();
+});
+
+test('Disconnect: the window says the plan limits’ recording is not taken out, when Plan limits records', async () => {
+    const answers = typicalAnswers();
+    answers.status = { ...result('status'), signed_in: true };
+    const app = await settings(answers);
+    // Plan limits read once (it records here): the window says it as a fact.
+    await app.go('limits');
+    await app.go('settings');
+    await app.click('[data-action="disconnect"]');
+    const modal = app.text('.modal');
+    assert.match(modal, /Plan limits records: it is not taken out: it goes on recording in Claude Code’s status line after you disconnect\. Nothing of it is sent while you are signed out\. To stop it, run keepplain limits uninstall in a terminal/);
+    assert.match(modal, /the usage reports, if they are on, and asking for prices/);
+    await app.click('.modal [data-action="modal-cancel"]');
+    assert.equal(app.calls('disconnect').length, 0, 'Cancel disconnects nothing');
     app.close();
 });
 

@@ -1,6 +1,6 @@
 // Generated from the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`. Do not edit here: change the
 // site's file and sync again. The sha256 of everything below this header:
-// sha256:14a06bf0a9c6a3f8391c375d4fcfab1ef7236ab4b438e04251f3ff34a32ad8a0
+// sha256:439fb8a3ffa7e88efc5b16edb765c15443f0e7de675518ad7ffa18a931a34711
 
 /** AgentSafety::HIDDEN. */
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
@@ -362,9 +362,9 @@ function result(turn) {
 /** A run of calls longer than this is folded under one line that says what it was. */
 const FOLD_CALLS = 5;
 /**
- * The tool turns between two things said: each call with what answered it, files changed, commits. Calls made together
- * are answered in the order they were made (the server pairs them the same way, SessionTools): a result goes to the
- * oldest call still waiting. A file a call reports before it ran (a Codex patch) stays with the call before it.
+ * The tool turns between two things said: each call with what answered it, files changed, commits. A result goes to
+ * the call it names (its `of`, the call's id), else to the oldest call still waiting (pairCalls; the server pairs them
+ * the same way, SessionTools). A file a call reports before it ran (a Codex patch) stays with the call before it.
  * Given the whole run (transcriptBlocks): a part of one pairs and folds it differently.
  */
 export function renderTools(turns, context = null) {
@@ -435,24 +435,26 @@ export function renderTools(turns, context = null) {
     fold();
     return `<div class="kt-tools">${out}</div>`;
 }
-/** A run of tool turns as renderTools draws it: each call with what answered it, and what stands alone. */
+/**
+ * A run of tool turns as renderTools draws it: each call with what answered it (pairCalls), and what stands alone. A file
+ * a call reports before it ran (a Codex patch) stays with the call before it.
+ */
 function toolItems(turns) {
     const items = [];
-    const waiting = [];
+    const pairs = pairCalls(turns);
+    const calls = new Map();
     let last = null;
-    for (const turn of turns) {
+    turns.forEach((turn, i) => {
         if (turn.call) {
             last = { call: turn, results: [] };
             items.push(last);
-            // A call whose answer had nothing to read (no_output, transcriptTurns.ts turnsOf) waits for none.
-            if (!turn.flags.includes('no_output'))
-                waiting.push(last);
+            calls.set(i, last);
         }
         else if (turn.commit) {
             items.push({ alone: turn });
         }
         else if (turn.reply) {
-            const call = waiting.shift();
+            const call = calls.get(pairs.get(i) ?? -1);
             if (call)
                 call.results.push(turn);
             else
@@ -464,8 +466,36 @@ function toolItems(turns) {
         else {
             items.push({ alone: turn });
         }
-    }
+    });
     return items;
+}
+/**
+ * Which call each result answers: a copy of transcriptTurns.ts pairCalls (this file stands alone in the desktop app;
+ * tests/js/transcriptTurns.test.ts holds the two to the same). Within a run of tool turns, the waiting call a result's
+ * `of` names, else the first still waiting; a call flagged no_output waits for none.
+ */
+export function pairCalls(turns) {
+    const pairs = new Map();
+    const answered = (waiting, of) => {
+        const named = of === undefined ? -1 : waiting.findIndex((w) => turns[w].id === of);
+        return named >= 0 ? named : 0;
+    };
+    let waiting = [];
+    for (let i = 0; i < turns.length; i++) {
+        const turn = turns[i];
+        if (turn.role !== 'tool' || (i > 0 && turns[i - 1].role === 'tool' && !!turns[i - 1].rewound !== !!turn.rewound))
+            waiting = [];
+        if (turn.role !== 'tool')
+            continue;
+        if (turn.call) {
+            if (!turn.flags.includes('no_output'))
+                waiting.push(i);
+        }
+        else if (turn.reply && waiting.length) {
+            pairs.set(i, waiting.splice(answered(waiting, turn.of), 1)[0]);
+        }
+    }
+    return pairs;
 }
 /**
  * In one run of tool turns, which call starts what: a copy of transcriptTurns.ts spawnPlaces (this file stands alone in

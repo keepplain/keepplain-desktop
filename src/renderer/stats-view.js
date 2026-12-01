@@ -156,13 +156,26 @@ export function dayTip(d, { date, cost, part = '', tokensText, raised = false })
 
 /* ---------- notes ---------- */
 
-/** What a figure could not know, in words. */
+/**
+ * What a figure could not know, in words: the one dictionary of the screen, for every note stats.usage gives (the
+ * contract's Spend.notes; Дополнение 24: fast_unknown, fast_price_unknown and priced_by_family, new 1.12.2026).
+ */
 export const NOTES = {
     cache_ttl_unknown: 'Some cache was written without saying for how long: it is priced as five minutes, where an hour costs more.',
     long_context_unknown: 'This model costs more above a prompt length, but the agent’s counts do not say which calls passed it: all of them are priced at the lower rates.',
     long_threshold_changed: 'The price table moved this model’s long-prompt threshold, and the session’s file is gone, so it cannot be counted again: priced as it was counted.',
+    fast_unknown: 'This model costs more in fast mode, but the agent did not say which calls ran fast: all of them are priced at the normal rates.',
+    fast_price_unknown: 'Some calls ran in fast mode, but the price table has no fast price for this model: they are priced at the normal rates.',
+    priced_by_family: 'The price table has no price of its own for this model: it is priced as its family (“Priced as …” by its name), and its real price may differ.',
 };
 export const noteText = (note) => NOTES[note] ?? `KeepPlain notes: ${note}.`;
+
+/**
+ * The notes of a model said by its name, beside “Priced as …” (its title the note's words): what its cost could not
+ * know of fast mode. The family has its own mark (familyOf); the rest are said below the tables.
+ */
+export const NOTE_MARKS = { fast_unknown: 'Fast mode not said', fast_price_unknown: 'No fast price' };
+export const noteMarks = (model) => (model?.notes ?? []).filter((n) => NOTE_MARKS[n]).map((n) => ({ note: n, label: NOTE_MARKS[n], text: noteText(n) }));
 
 /** Every note of a Spend and the lists' Spends, once each. */
 export function allNotes(usage) {
@@ -205,8 +218,16 @@ export function familyNote(model) {
 
     return `The price table has no price of its own for ${model.price_key}: it is priced as its family, ${entry}. Its real price may differ.`;
 }
-/** The family's entry a model is priced by, or null when it has its own (or no price, or the program does not say). */
-export const familyOf = (model) => (model?.price && model.price_entry && model.price_key && model.price_entry !== model.price_key ? model.price_entry : null);
+/**
+ * The family's entry a model is priced by, or null when it has its own (or no price). The program says it (by_family,
+ * new 1.12.2026: a model's own key without its date is no family, though its price_entry differs from price_key); a
+ * program from before does not, and then an entry other than its key is taken for its family, as before.
+ */
+export const familyOf = (model) => {
+    if (!model?.price || !model.price_entry) return null;
+    if ('by_family' in model) return model.by_family ? model.price_entry : null;
+    return model.price_key && model.price_entry !== model.price_key ? model.price_entry : null;
+};
 
 /**
  * stats.usage's recount_waiting for the person, or '' when none waits: sessions counted at another long-prompt threshold

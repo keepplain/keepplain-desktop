@@ -27,6 +27,27 @@ async function session(answers = sessionAnswers()) {
 
 const mode = (app, id) => app.click(`[data-action="sv-mode"][data-mode="${id}"]`);
 
+test('one count of files: its row in Sessions and its head say the same number, in its folders and outside (finding 5)', async () => {
+    const answers = sessionAnswers();
+    const { files, outside } = result('sessions.files');
+    // The program's row (schema 24): files_changed in its folders, files_outside outside them, as sessions.files lists them.
+    const tree = structuredClone(result('sessions.list:tree'));
+    tree.sessions = [{ ...result('sessions.get').session, files_changed: files.length, files_outside: outside.length, nested: [] }, ...tree.sessions.filter((x) => x.id !== ID())];
+    answers['sessions.list'] = paged(tree, 'sessions');
+    const all = files.length + outside.length;
+    const title = `${all} files changed — ${files.length} in its folders, ${outside.length} outside`;
+    const app = await openApp({ answers });
+    await app.go('sessions');
+    const cell = app.$$(`.ix-row[data-id="${ID()}"] .meta > span`).find((e) => /files? changed/.test(e.textContent));
+    assert.equal(cell.textContent, `${all} files changed`);
+    assert.match(cell.title, new RegExp(`^${title}`));
+    await app.click(`.ix-row[data-id="${ID()}"] .ix-open`);
+    const head = app.$('.sv-files-btn');
+    assert.match(app.text(head), new RegExp(`^${all} files changed`));
+    assert.equal(head.title, title);
+    app.close();
+});
+
 test('a session opens from the list: read by its id, its name and its turns', async () => {
     const app = await session();
     assert.deepEqual(app.calls('sessions.get')[0], { id: ID() });

@@ -17,7 +17,8 @@ export const planName = (agent, plan) => PLANS[agent]?.[plan] ?? (plan ? plan.re
 const KINDS = { input: 'Uncached input', write: 'Cache writes', read: 'Cache reads', output: 'Output' };
 const MODELS = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', astra: 'Astra', sol: 'Sol', terra: 'Terra', luna: 'Luna', 'gpt-5': 'GPT-5' };
 
-export const money = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v >= 100 ? `$${Math.round(v).toLocaleString('en-US')}` : `$${v.toFixed(2)}`);
+// Under ten cents with three places: a reading of cents ($0.025) is not rounded to $0.03 against its spread.
+export const money = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v >= 100 ? `$${Math.round(v).toLocaleString('en-US')}` : `$${v.toFixed(v > 0 && v < 0.1 ? 3 : 2)}`);
 export const tokens = (v) => (!v ? '—' : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1e3)}K`);
 const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
 
@@ -130,49 +131,89 @@ function partHtml(title, part, names) {
         ${words.length ? `<p class="small m0 lm-words">${esc(words.join(', '))}.</p>` : ''}</div>`;
 }
 
-/**
- * Why a window has no estimate yet, in words (Дополнение 23, finding 8: "314 of the steps it needs so far" when none of
- * them could be used). Waits for the program's fit to say it: of a window not enough, its usable steps, how many it
- * needs, and why the others are not usable (why: few, elsewhere, unpriced). Not wired yet: windowHtml says what it said
- * until the program gives these.
- */
-export function notEnoughWords(w, name) {
-    const all = Number(w?.intervals ?? 0);
-    const usable = Number(w?.usable ?? 0);
-    const needed = Number(w?.needed ?? QUALITY.steps);
-    if (w?.why === 'elsewhere') return `None of its ${all.toLocaleString('en-US')} steps can be used yet: in each the plan was used elsewhere (claude.ai, another computer), not by ${name} on this computer. It needs ${needed} steps of work here.`;
-    if (w?.why === 'unpriced') return `Its ${usable.toLocaleString('en-US')} steps have no list price: the models used in them are not in the price table, so a percent cannot be priced. Statistics shows which.`;
+/** The steps a fit needs before it is tried (fit.mjs analyze: fewer than three is few). */
+export const FIT_STEPS = 3;
 
-    return `${usable.toLocaleString('en-US')} of the ${needed} steps it needs so far. It takes a few days of ordinary work in ${name}.`;
+const count = (n, one, many = `${one}s`) => `${Number(n ?? 0).toLocaleString('en-US')} ${Number(n) === 1 ? one : many}`;
+
+/** The models without a list price the fit names (report.unpriced: model → answers), in words. */
+const unpricedNames = (unpriced) => Object.keys(unpriced ?? {}).join(', ');
+
+/**
+ * Why a window has no answer yet (fit.mjs analyze, new 1.12.2026: reason, usable, outside, unpricedSteps; Дополнение 23,
+ * finding 8: "314 of the steps it needs so far" when none of them could be used), in words, with the usable steps
+ * (work on this computer, priced): few (fewer than three steps yet: more work fills it), outside (the percent rose by use
+ * elsewhere), unpriced (a list price for the models that ran here would make it; more work with them will not). A fit
+ * of a program from before (no reason): its steps, as before. ambiguous has its own card (ambiguousHtml).
+ */
+export function notEnoughWords(w, name, unpriced = {}) {
+    const usable = Number(w?.usable ?? 0);
+    const all = Number(w?.intervals ?? 0);
+    if (w?.reason === 'outside') {
+        const some = usable ? `Only ${usable.toLocaleString('en-US')} of its ${count(all, 'step')} of 1% had work in ${name} on this computer` : `None of its ${count(all, 'step')} of 1% had work in ${name} on this computer`;
+        return `${some}; a fit needs ${FIT_STEPS}. The percent rose by use elsewhere (claude.ai, another computer), and the estimate comes from work in ${name} here.`;
+    }
+    if (w?.reason === 'unpriced') {
+        const models = unpricedNames(unpriced);
+        return `${count(w.unpricedSteps, 'step')} of 1% had work here only by models without a list price${models ? ` (${models})` : ''}, and ${count(usable, 'step')} with priced work; a fit needs ${FIT_STEPS}. A price for those models would make the estimate; more work with them will not.`;
+    }
+    if (w?.reason === 'few') return `${count(usable, 'step')} of 1% with work here so far; a fit needs ${FIT_STEPS}. A few days of ordinary work in ${name} will give them.`;
+
+    return `${count(all, 'step')} of 1% so far. It takes a few days of ordinary work in ${name}.`;
 }
 
 /**
- * One window's fit (fit.mjs analyze): the whole window and 1% at API list prices, estimated; how good the estimate is;
- * the weights; how it is calculated, a click away (open). Not a bill and not a saving: no word says so.
+ * The steps hold two answers (reason ambiguous): each reading, by the dollars of the work here and step by step, with
+ * its spread and its steps; why there are two and what tells them apart. No one number, no quality, no weights.
  */
-export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w', unpriced = {} } = {}) {
+export function ambiguousHtml(w, name, { share = false } = {}) {
+    const r = w.readings ?? {};
+    const reading = (label, x) => (x
+        ? `<li><strong>${label}: 1% ≈ ${esc(money(x.dollarsPerPercent))}</strong> <span class="muted">(90%: ${esc(money(x.low))} to ${esc(money(x.high))}), from ${esc(count(x.steps, 'step'))} with ${esc(money(x.dollars))} of work</span></li>`
+        : '');
+
+    return `<ul class="lm-readings small">${reading('By the dollars of your work here', r.dollars)}${reading('By the steps', r.steps)}</ul>
+        <p class="small muted m0">Either most of the percent rose by use elsewhere (claude.ai, another computer) while you worked here, and then the first is right; or the plan counted much of your work here for little, and then the second. A few days of work in ${name} here, without using the plan elsewhere at the same time, will tell them apart.</p>
+        ${share ? '<p class="small faint m0 mt-s">Until there is one answer, your numbers go to the site without a price for this window.</p>' : ''}`;
+}
+
+/**
+ * One window's fit (fit.mjs analyze): what a typical 1% of the work costs at API list prices, and the window as a
+ * hundred such; how good the estimate is; the weights; how it is calculated, a click away (open). Without an answer:
+ * why (notEnoughWords), or both readings (ambiguousHtml); the quality word and the weights only with an answer. Not a
+ * bill and not a saving: no word says so.
+ */
+export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w', unpriced = {}, share = false } = {}) {
     const name = AGENT_NAMES[agent] ?? AGENT_NAMES.claude;
     if (w?.absent) return '';
-    const q = quality(w);
-    const badge = `<span class="lm-quality ${q.word === 'good' ? 'good' : q.word === 'early' ? 'early' : 'none'}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(pct(q.miss))}`}</span>`;
-    if (!w?.enough) {
-        return `<div class="card"><div class="lm-head"><h2 class="m0">${title}</h2>${badge}</div><p class="small muted m0 mt-s">${esc(w?.intervals ?? 0)} of the steps it needs so far. It takes a few days of ordinary work in ${name}.</p></div>`;
+    if (w?.reason === 'ambiguous') {
+        return `<div class="card lm-window lm-two"><div class="lm-head"><h2 class="m0">${title}</h2><span class="lm-quality none">No one answer yet</span></div>
+            <p class="small m0 mt-s">The steps say two things, and neither is picked.</p>${ambiguousHtml(w, name, { share })}</div>`;
     }
+    if (!w?.enough) {
+        return `<div class="card"><div class="lm-head"><h2 class="m0">${title}</h2><span class="lm-quality none">No estimate yet</span></div><p class="small muted m0 mt-s">${esc(notEnoughWords(w, name, unpriced))}</p></div>`;
+    }
+    const q = quality(w);
+    const badge = `<span class="lm-quality ${q.word === 'good' ? 'good' : 'early'}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(pct(q.miss))}`}</span>`;
     const left = Object.entries(unpriced ?? {});
     const how = `<ul class="small muted lm-how-list">
         <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. A rise of the percent is a step; ${esc(w.kept)} steps were fitted, ${esc(w.risen.toFixed(1))}% in all.</li>
-        <li>1% is the API list price of the tokens a step of 1% took: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(pct(w.m0.error))}.</li>
-        <li>Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
+        <li>The typical 1% is the middle of your steps’ prices, each step counted by its dollars: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(pct(w.m0.error))}.</li>
+        <li>With models the plan weighs differently, a typical step’s price is not the price of the whole mix; the weights of the models below explain the difference.</li>
+        <li>When the steps that hold most of your dollars and the steps that are most of the steps say different prices, beyond what resampling either one can explain, both are shown and none is picked.</li>
+        <li>Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off${w.unpricedSteps ? `, ${esc(w.unpricedSteps)} with work only by models without a list price` : ''}.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
         ${w.weightSteps && w.kept < w.weightSteps ? `<li>Models and kinds of tokens show from ${esc(w.weightSteps)} steps (${esc(w.kept)} so far): fewer fit noise.</li>` : ''}
         <li>${left.length ? `No list price for ${left.map(([m, n]) => `${esc(m)} (${esc(n)} answers)`).join(', ')}: their tokens count for nothing here.` : 'Every model has a list price, from the same table as Statistics.'}</li>
         <li>Estimate: good from ${QUALITY.steps} steps with a typical miss of ${Math.round(QUALITY.miss * 100)}% or less; early below that.</li>
     </ul>`;
+    const hundred = 'A hundred typical 1% steps at this price. Not a sum of what you spent: your own steps cost more or less than the typical one.';
 
     return `<div class="card lm-window"><div class="lm-head"><h2 class="m0">${title}</h2>${badge}</div>
         <div class="lm-main">
-            <div class="lm-whole"><div class="small muted">The whole window</div><div class="lm-huge">≈ ${esc(money(w.m0.dollarsPerPercent * 100))}</div><div class="small faint">at API list prices, estimated</div></div>
-            <div class="lm-side"><div>1% ≈ <strong>${esc(money(w.m0.dollarsPerPercent))}</strong> <span class="faint">(${esc(money(w.m0.low))}–${esc(money(w.m0.high))})</span></div>
-                <div>1% ≈ <strong>${esc(tokens(w.tokensPerPercent))}</strong> tokens at your mix</div></div>
+            <div class="lm-whole"><div class="small muted">A typical 1% of your work</div><div class="lm-huge">≈ ${esc(money(w.m0.dollarsPerPercent))}</div><div class="small faint">at API list prices · 90% between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))}</div></div>
+            <div class="lm-side"><div title="${esc(hundred)}">The whole window, 100 such ≈ <strong>${esc(money(w.m0.dollarsPerPercent * 100))}</strong></div>
+                <div class="small faint lm-hundred">${esc(hundred)}</div>
+                <div>A typical 1% ≈ <strong>${esc(tokens(w.tokensPerPercent))}</strong> tokens at your mix of models and kinds</div></div>
         </div>
         ${partHtml('Models against their list price', w.families, MODELS)}
         ${partHtml('Kinds of tokens against their list price', w.kinds, KINDS)}
@@ -199,7 +240,7 @@ export function shareHtml(status, { site, signedIn, busy }) {
 
     return `<div class="card">
         <div class="setting"><div class="grow"><strong>Send my numbers to KeepPlain once a day</strong>
-            <div class="small muted">Only the fitted numbers, the plan and their dates go to your account, never a session. ${signedIn ? esc(when) : 'Sign in from Home first.'}${s.on && s.error ? ` The last try failed: ${esc(s.error)}` : ''}</div></div>
+            <div class="small muted">With your sign-in, to your account: the plan and its tier, the agent’s version, how many samples and answers, their dates, and the fitted numbers of each window. A window without one answer sends no number. Never a session. The recording starts the sending, so it goes while you work, not only while the app runs. ${signedIn ? esc(when) : 'Sign in from Home first.'}${s.on && s.error ? ` The last try failed: ${esc(s.error)}` : ''}</div></div>
             ${shareSwitchHtml(status, { signedIn, busy })}</div>
         <div class="row small mt-s"><button class="link" data-action="open" data-url="${esc(mine)}">Your page on ${esc(new URL(site).host)}</button><button class="link" data-action="open" data-url="${esc(`${site}/limits`)}">Everyone's medians by plan</button></div>
     </div>`;

@@ -37,9 +37,9 @@ test('each setting once, its own switch, and in its own words what goes while it
     assert.match(settings, /import \{ loadPreview, loadUsage, usageSettingsHtml \} from '\.\.\/parts\/usage\.js';/);
     assert.doesNotMatch(settings, /set-nav|set-layout|outgoingRows|out-row/, 'no menu of sections, no list of the settings again');
     // What goes, in the setting's own description.
-    assert.match(goesWith.sessions('keepplain.com'), /^Goes to your private drafts on keepplain\.com, or your team’s space/);
+    assert.match(goesWith.sessions('keepplain.com'), /^With your sign-in, to your private drafts on keepplain\.com, or your team’s space/);
     assert.match(settings, /\$\{esc\(goesWith\.sessions\(siteHost\(\)\)\)\} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes<\/button>/);
-    assert.match(goesWith.rules('keepplain.com'), /the kinds of project \(stacks\) and the repository’s GitHub owner\. No code\./);
+    assert.match(goesWith.rules('keepplain.com'), /the kinds of project \(stacks\), the repository’s GitHub owner and the names of the team rule blocks in its \.keepplain\/uses\.json\. No code\./);
     assert.match(settings, /\$\{esc\(goesWith\.rules\(siteHost\(\)\)\)\}/);
     assert.match(read('parts/usage.js'), /<div class="small muted">\$\{esc\(goesWith\.usage\(siteHost\(\)\)\)\}<\/div>/);
     // The places a link elsewhere scrolls to.
@@ -50,9 +50,9 @@ test('each setting once, its own switch, and in its own words what goes while it
 
 test('also over the network: only what has no setting, a line each, with no state and no switch', () => {
     const lines = networkLines({ site: 'keepplain.com', signedIn: true });
-    assert.deepEqual(lines.map((l) => l.id), ['account', 'updates', 'limits', 'library', 'terminal']);
+    assert.deepEqual(lines.map((l) => l.id), ['account', 'library', 'limits', 'updates', 'terminal']);
     for (const l of lines) assert.deepEqual(Object.keys(l).filter((k) => !['id', 'what', 'text', 'link'].includes(k)), [], `${l.id}: no state, no control`);
-    assert.match(lines.find((l) => l.id === 'updates').text, /^GitHub/);
+    assert.match(lines.find((l) => l.id === 'updates').text, /^The app asks GitHub for its own releases/);
     assert.deepEqual(lines.find((l) => l.id === 'limits').link, { view: 'limits', label: 'Plan limits' });
     assert.match(networkLines({ signedIn: false })[0].text, /signed out: nothing that needs your account goes/);
     const settings = read('screens/settings.js');
@@ -84,7 +84,11 @@ test('disconnecting says what happens and what stays, as disable and logout do i
     const w = disconnectWords('keepplain.com');
     assert.match(w.happens.join(' '), /taken out of every agent: its plugin, hooks and tools, and the git hooks/);
     assert.match(w.happens.join(' '), /signed out on this computer\. The sign-in stays valid on keepplain\.com until you remove it there/);
-    assert.match(w.stays.join(' '), /the index of your sessions, the memory, the snapshots, your settings and the plan limits’ recording/);
+    assert.match(w.stays.join(' '), /the index of your sessions, the memory, the snapshots, your settings and the plan limits’ samples/);
+    // disable leaves the plan limits' status line (the program's step 15): said as it is, by what is known of it.
+    assert.match(disconnectWords('keepplain.com', { limits: true }).happens.join(' '), /Plan limits records: it is not taken out: it goes on recording in Claude Code’s status line/);
+    assert.match(w.happens.join(' '), /If Plan limits records, it is not taken out/);
+    assert.doesNotMatch(disconnectWords('keepplain.com', { limits: false }).happens.join(' '), /Plan limits/);
     assert.match(w.stays.join(' '), /your drafts and Builds/);
     assert.match(read('screens/settings.js'), /openModal\(\{\s*id: 'disconnect'/);
 });

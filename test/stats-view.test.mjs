@@ -41,7 +41,10 @@ test('a model without a price is "No price", never $0 or a guess; a total missin
 });
 
 test('the notes are said in words, an unknown one as it is', () => {
-    assert.deepEqual(Object.keys(NOTES).sort(), ['cache_ttl_unknown', 'long_context_unknown', 'long_threshold_changed']);
+    // Every note stats.usage gives (the contract's Spend.notes, with the three of 1.12.2026).
+    assert.deepEqual(Object.keys(NOTES).sort(), ['cache_ttl_unknown', 'fast_price_unknown', 'fast_unknown', 'long_context_unknown', 'long_threshold_changed', 'priced_by_family']);
+    assert.match(noteText('fast_unknown'), /did not say which calls ran fast: all of them are priced at the normal rates/);
+    assert.match(noteText('fast_price_unknown'), /no fast price for this model: they are priced at the normal rates/);
     assert.match(noteText('cache_ttl_unknown'), /without saying for how long: it is priced as five minutes/);
     assert.match(noteText('long_context_unknown'), /do not say which calls passed it: all of them are priced at the lower rates/);
     assert.match(noteText('long_threshold_changed'), /file is gone, so it cannot be counted again/);
@@ -63,6 +66,9 @@ test('a model shows its whole price, its long-prompt threshold and rates, and th
     assert.equal(familyNote({ ...opus, price_entry: 'claude-opus-4-8' }), '');
     assert.equal(familyNote({ ...opus, price_entry: undefined }), '');
     assert.equal(familyNote({ ...opus, price: null, price_entry: null }), '');
+    // The program says it (by_family, 1.12.2026): its own key without the date is no family, its word taken over the keys.
+    assert.equal(familyOf({ ...opus, by_family: true }), 'claude-opus-4');
+    assert.equal(familyOf({ model: 'claude-opus-5-5-20261101', price_key: 'claude-opus-5-5-20261101', price_entry: 'claude-opus-5-5', price: astra.price, by_family: false }), null);
     // The screen says it in the model's own row, not only in its price opened.
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'stats.js'), 'utf8');
     const row = screen.slice(screen.indexOf('function modelsHtml'), screen.indexOf('function agentsHtml'));
@@ -103,7 +109,9 @@ test('where the price table is from is said for each source, and why it is not t
     // What leaves for it is told beside the switch: a GET with no token, nothing of the person, the address alone.
     // In Settings now (Дополнение 18): parts/prices.js.
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'parts', 'prices.js'), 'utf8');
-    assert.match(screen, /a plain GET with no token, nothing about you or your sessions\. The site sees only your computer’s address\./);
+    // What the request carries, as the program's table has it (pricing.mjs: Accept, User-Agent keepplain/<version>, the
+    // validators of the table it has; no token).
+    assert.match(screen, /a plain GET with no sign-in, which carries only the program’s name and version and which table it already has\. The site also sees your computer’s address\./);
 });
 
 test('the kinds of tokens: cache written for five minutes, an hour and of no stated lifetime apart; read; output', () => {

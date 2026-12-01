@@ -26,10 +26,25 @@ const fitted = {
     families: { error: 0.06, weights: { opus: { relative: 1, low: 0.9, high: 1.1, share: 0.7, thin: false }, '<fable>': { relative: 1, share: 1, thin: false } } },
 };
 
-test('no estimate yet: three cases said apart — too few steps, all of them elsewhere, no price (finding 8, words ready)', () => {
-    assert.equal(notEnoughWords({ intervals: 9, usable: 9, needed: 24, why: 'few' }, 'Claude Code'), '9 of the 24 steps it needs so far. It takes a few days of ordinary work in Claude Code.');
-    assert.equal(notEnoughWords({ intervals: 314, usable: 0, needed: 24, why: 'elsewhere' }, 'Claude Code'), 'None of its 314 steps can be used yet: in each the plan was used elsewhere (claude.ai, another computer), not by Claude Code on this computer. It needs 24 steps of work here.');
-    assert.match(notEnoughWords({ intervals: 40, usable: 40, why: 'unpriced' }, 'Codex'), /^Its 40 steps have no list price/);
+test('no estimate yet: the program’s reason said apart, with the usable steps — few, elsewhere, no price (finding 8)', () => {
+    assert.equal(notEnoughWords({ reason: 'few', intervals: 2, usable: 2 }, 'Claude Code'), '2 steps of 1% with work here so far; a fit needs 3. A few days of ordinary work in Claude Code will give them.');
+    assert.equal(notEnoughWords({ reason: 'outside', intervals: 314, usable: 0, outside: 314 }, 'Claude Code'), 'None of its 314 steps of 1% had work in Claude Code on this computer; a fit needs 3. The percent rose by use elsewhere (claude.ai, another computer), and the estimate comes from work in Claude Code here.');
+    assert.match(notEnoughWords({ reason: 'outside', intervals: 40, usable: 2, outside: 38 }, 'Codex'), /^Only 2 of its 40 steps of 1% had work in Codex on this computer; a fit needs 3\./);
+    assert.equal(notEnoughWords({ reason: 'unpriced', intervals: 39, usable: 0, unpricedSteps: 39 }, 'Claude Code', { 'claude-zzz-9': 4000 }), '39 steps of 1% had work here only by models without a list price (claude-zzz-9), and 0 steps with priced work; a fit needs 3. A price for those models would make the estimate; more work with them will not.');
+    // A program from before the reasons: its steps, as it said.
+    assert.equal(notEnoughWords({ enough: false, intervals: 2 }, 'Claude Code'), '2 steps of 1% so far. It takes a few days of ordinary work in Claude Code.');
+});
+
+test('two answers, not one: both readings with their spread and steps, why two, what tells them apart; no quality, no weights', () => {
+    const w = { enough: false, reason: 'ambiguous', intervals: 89, usable: 89, readings: { dollars: { dollarsPerPercent: 23.83, low: 23.49, high: 24.16, steps: 28, dollars: 668.09 }, steps: { dollarsPerPercent: 0.0253, low: 0.0242, high: 0.0287, steps: 40, dollars: 0.95 } } };
+    const html = windowHtml('Weekly window', w, 'claude', { share: true });
+    assert.match(html, /No one answer yet/);
+    assert.match(html, /By the dollars of your work here: 1% ≈ \$23\.83<\/strong> <span class="muted">\(90%: \$23\.49 to \$24\.16\), from 28 steps with \$668 of work/);
+    assert.match(html, /By the steps: 1% ≈ \$0\.025<\/strong> <span class="muted">\(90%: \$0\.024 to \$0\.029\), from 40 steps with \$0\.95 of work/);
+    assert.match(html, /Either most of the percent rose by use elsewhere .* then the first is right; or the plan counted much of your work here for little, and then the second\. A few days of work in Claude Code here, without using the plan elsewhere at the same time, will tell them apart\./);
+    assert.match(html, /your numbers go to the site without a price for this window/);
+    assert.doesNotMatch(windowHtml('Weekly window', w, 'claude', { share: false }), /go to the site/, 'said only while sending is on');
+    assert.doesNotMatch(html, /Estimate:|lm-weight|100 such|A typical 1%/);
 });
 
 test('numbers: dollars, tokens and when a window resets', () => {
@@ -57,10 +72,11 @@ test('now: both windows with their bars, a dash for a window not seen', () => {
 
 test('a fitted window: what a percent is worth, the weights, thin ones marked, unknown names left out', () => {
     const html = windowHtml('Weekly window', fitted);
-    // The whole window first, at list prices, estimated; 1% and its tokens beside it.
-    assert.match(html, /The whole window<\/div><div class="lm-huge">≈ \$1,184<\/div><div class="small faint">at API list prices, estimated<\/div>/);
-    assert.match(html, /1% ≈ <strong>\$11\.84<\/strong>/);
-    assert.match(html, /1% ≈ <strong>2\.5M<\/strong> tokens at your mix/);
+    // A typical 1% first, at list prices, with its spread; the window as a hundred such, said what it is not; its tokens.
+    assert.match(html, /A typical 1% of your work<\/div><div class="lm-huge">≈ \$11\.84<\/div><div class="small faint">at API list prices · 90% between \$10\.90 and \$12\.70<\/div>/);
+    assert.match(html, /The whole window, 100 such ≈ <strong>\$1,184<\/strong>/);
+    assert.match(html, /A hundred typical 1% steps at this price\. Not a sum of what you spent: your own steps cost more or less than the typical one\./);
+    assert.match(html, /A typical 1% ≈ <strong>2\.5M<\/strong> tokens at your mix of models and kinds/);
     assert.doesNotMatch(html, /saved|worth it|you save/i, 'not a bill and not a saving');
     assert.match(html, /Cache reads<\/span>\s*<span class="lm-dev"/);
     assert.match(html, /lm-weight thin"><span>[^<]+<\/span><span class="lm-dev none" aria-hidden="true"><\/span><span class="small faint">too little to tell<\/span>/);
@@ -79,7 +95,9 @@ test('a fit of few steps gives no weights and says from how many steps they come
 });
 
 test('a window without enough steps says so', () => {
-    assert.match(windowHtml('Five-hour window', { enough: false, intervals: 2 }), /Estimate: not enough data<\/span><\/div><p class="small muted m0 mt-s">2 of the steps it needs so far/);
+    const few = windowHtml('Five-hour window', { enough: false, reason: 'few', intervals: 2, usable: 2 });
+    assert.match(few, /No estimate yet<\/span><\/div><p class="small muted m0 mt-s">2 steps of 1% with work here so far; a fit needs 3\./);
+    assert.doesNotMatch(few, /Estimate:/, 'a word of quality only with an answer');
     // A window the plan has not is said once, by the windows now (nowHtml): no card of its own.
     assert.equal(windowHtml('Five-hour window', { enough: false, intervals: 0, absent: true }), '');
 });

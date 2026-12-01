@@ -113,7 +113,7 @@ export function pricesSettingsHtml() {
         <h2>Prices of tokens</h2>
         <p class="small muted">Statistics and Plan limits price tokens at the providers’ API list prices, from one table.${status ? ` ${esc(status.line)}.` : ''}</p>
         <div class="setting"><div class="grow"><strong>Ask KeepPlain’s site for prices</strong>
-            <div class="small muted">Every three hours, and when you press Check now, the program asks ${url ? `<span class="mono">${esc(url)}</span>` : 'the site'} for the table: a plain GET with no token, nothing about you or your sessions. The site sees only your computer’s address. Off, the costs use the table last saved, or the program’s own.${refused ? ' This window was started from an agent’s environment: the switch is yours to set in KeepPlain opened on its own.' : ''}</div></div>
+            <div class="small muted">While the app runs (shortly after it starts, then every three hours, never more than once an hour) and when you press Check now, the program asks ${url ? `<span class="mono">${esc(url)}</span>` : 'the site'} for the table: a plain GET with no sign-in, which carries only the program’s name and version and which table it already has. The site also sees your computer’s address. Off, the costs use the table last saved, or the program’s own.${refused ? ' This window was started from an agent’s environment: the switch is yours to set in KeepPlain opened on its own.' : ''}</div></div>
             <label class="switch"><input type="checkbox" aria-label="Ask KeepPlain’s site for prices" data-action="prices-online" ${online ? 'checked' : ''} ${pr.switching || refused ? 'disabled' : ''}><span></span></label></div>
         ${checkedHtml()}
         <div class="row mt-s">${checkButton(online)}</div>

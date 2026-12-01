@@ -38,6 +38,28 @@ test('the sessions counted are said to be those with token counts, and the other
     app.close();
 });
 
+test('the cost notes of 1.12.2026: fast mode and the family said by the model’s name, in plain words, each once', async () => {
+    const answers = typicalAnswers();
+    const u = structuredClone(result('stats.usage'));
+    const [a, b] = u.models;
+    // As the program gives them: a model whose agent did not say the speed, another priced as its family.
+    // Its key has a date its table entry has not: by the keys a family, by the program's word (by_family) none.
+    Object.assign(a, { notes: ['fast_unknown'], by_family: false, price_key: `${a.price_entry ?? a.model}-20261101` });
+    Object.assign(b, { notes: ['priced_by_family'], by_family: true, price_entry: 'claude-opus-4', price_key: 'claude-opus-4-8' });
+    u.total.notes = ['fast_unknown', 'priced_by_family'];
+    answers['stats.usage'] = u;
+    const app = await stats(answers);
+    const row = (m) => app.$(`.stx-models [data-action="stx-model"][data-id="${m.model}"]`);
+    assert.match(app.text(row(a)), /Fast mode not said/);
+    assert.match(row(a).querySelector('.stx-note-mark').title, /did not say which calls ran fast: all of them are priced at the normal rates/);
+    assert.doesNotMatch(app.text(row(a)), /Priced as/, 'by_family false: no family, whatever its keys');
+    assert.match(app.text(row(b)), /Priced as claude-opus-4/);
+    const notes = app.text('.stx-notes');
+    assert.match(notes, new RegExp(`${(a.name ?? a.model).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: This model costs more in fast mode, but the agent did not say which calls ran fast`));
+    assert.equal(notes.split('priced as').length - 1, 1, 'the family said once, naming its model');
+    app.close();
+});
+
 test('a day’s bar is as tall as its cost: the costliest day the tallest, a day with nothing no fill', async () => {
     const app = await stats();
     const u = result('stats.usage');

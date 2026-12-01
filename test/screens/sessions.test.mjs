@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fail, openApp } from '../dom/app.mjs';
-import { paged, recordedAt, result, typicalAnswers } from '../dom/answers.mjs';
+import { paged, recordedAt, result, severalAgents, typicalAnswers } from '../dom/answers.mjs';
 import { bestTitle, periodRange } from '../../src/renderer/sessions-view.js';
 
 const NOW = recordedAt();
@@ -31,8 +31,22 @@ test('Sessions draws the program’s trees in their order, each named as bestTit
     assert.ok(shown.length >= 10, `rows drawn: ${shown.length}`);
     assert.deepEqual(shown.slice(0, 5), trees.slice(0, 5).map((x) => bestTitle(x).text));
     const first = app.text(app.$$('.ix-row')[0]);
-    if (trees[0].files_changed) assert.match(first, new RegExp(`${trees[0].files_changed} files? changed`));
+    const files = Number(trees[0].files_changed ?? 0) + Number(trees[0].files_outside ?? 0);
+    if (files) assert.match(first, new RegExp(`${files.toLocaleString('en-US')} files? changed`));
     if (trees[0].tokens) assert.match(first, / tokens/);
+    app.close();
+});
+
+test('a later page with no session but those already here: the reading stops, not asked again for ever', async () => {
+    const answers = typicalAnswers();
+    const tree = result('sessions.list:tree');
+    const first = tree.sessions.slice(0, 3);
+    // A program whose total says more, and whose next page brings back the same sessions.
+    answers['sessions.list'] = (p) => ({ ...tree, total: first.length + 5, sessions: p.offset ? first.slice(0, 2) : first });
+    const app = await sessions(answers);
+    const asked = app.calls('sessions.list').filter((p) => p.tree);
+    assert.ok(asked.length <= 3, `asked ${asked.length} times`);
+    assert.deepEqual(names(app), first.map((x) => bestTitle(x).text));
     app.close();
 });
 
@@ -47,7 +61,7 @@ test('a session with no name of its own is named by its first prompt, not shown 
 });
 
 test('each filter goes to the program: project, agent, period, order, words; Clear filters drops them all', async () => {
-    const app = await sessions();
+    const app = await sessions(severalAgents(typicalAnswers()));
     const project = result('sessions.projects').projects[1];
     await app.choose('[data-action="ix-project"]', project.key);
     assert.deepEqual(lastAsk(app), { project: project.key, tree: true });
@@ -80,7 +94,7 @@ test('a chosen period of dates: from and to as days, the last day whole', async 
 });
 
 test('nothing found for the filters: says so, and Clear filters is there', async () => {
-    const answers = typicalAnswers();
+    const answers = severalAgents(typicalAnswers());
     const app = await sessions(answers);
     answers['sessions.list'] = { sessions: [], total: 0, found: 0 };
     await app.choose('[data-action="ix-agent"]', 'pi');

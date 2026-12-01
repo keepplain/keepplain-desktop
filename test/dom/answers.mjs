@@ -59,6 +59,18 @@ function sessionOf(got, part) {
     return { 'sessions.get': { ...got, total, prompts }, 'sessions.turns': turnsOf };
 }
 
+/**
+ * The index with more than one agent's sessions (Sessions offers its agent filter then): the recorded agents and Cursor
+ * and Pi. The sandbox the answers are recorded in reads Claude Code's sessions alone.
+ */
+export function severalAgents(answers) {
+    const st = answers['index.status'];
+    const have = new Set(st.agents.map((a) => a.agent));
+    const more = [{ agent: 'cursor', agent_name: 'Cursor', sessions: 3 }, { agent: 'pi', agent_name: 'Pi', sessions: 2 }].filter((a) => !have.has(a.agent));
+    answers['index.status'] = { ...st, agents: [...st.agents, ...more] };
+    return answers;
+}
+
 export function typicalAnswers() {
     const out = {};
     for (const [method, a] of Object.entries(recordedAnswers())) out[method] = a.ok ? a.result : fail(a.error, a.code);

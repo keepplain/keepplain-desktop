@@ -7,41 +7,23 @@
    Inside .kt-doc (a session's turns, drawn by the site's code) none of the app's element rules apply: p, details,
    summary, pre and code there are the site's (lib/site/transcript.css). */
 
+/* Geist and Geist Mono 1.9.2, Vercel's own (the npm package geist@1.9.2, dist/fonts/geist-sans/Geist-Variable.woff2 and
+   dist/fonts/geist-mono/GeistMono-Variable.woff2; SIL Open Font License 1.1, fonts/LICENSE-Geist.txt): Latin and
+   Cyrillic, one variable file each, every weight from 100 to 900 (the interface uses 400 to 700, 550 and 650 among them).
+   Upright only, as before: an italic is the browser's slant of it. In the app's folder: nothing is fetched. */
 @font-face {
     font-family: 'Geist Sans';
-    font-weight: 400;
+    font-style: normal;
+    font-weight: 100 900;
     font-display: swap;
-    src: url('fonts/geist-sans-latin-400-normal.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Geist Sans';
-    font-weight: 500;
-    font-display: swap;
-    src: url('fonts/geist-sans-latin-500-normal.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Geist Sans';
-    font-weight: 600;
-    font-display: swap;
-    src: url('fonts/geist-sans-latin-600-normal.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Geist Sans';
-    font-weight: 700;
-    font-display: swap;
-    src: url('fonts/geist-sans-latin-700-normal.woff2') format('woff2');
+    src: url('fonts/Geist-Variable.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Geist Mono';
-    font-weight: 400;
+    font-style: normal;
+    font-weight: 100 900;
     font-display: swap;
-    src: url('fonts/geist-mono-latin-400-normal.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Geist Mono';
-    font-weight: 500;
-    font-display: swap;
-    src: url('fonts/geist-mono-latin-500-normal.woff2') format('woff2');
+    src: url('fonts/GeistMono-Variable.woff2') format('woff2');
 }
 
 /* ================================================================ tokens */
@@ -2916,6 +2898,18 @@ input.text:disabled {
 }
 .lm-side strong {
     color: var(--fg);
+    font-variant-numeric: tabular-nums;
+}
+.lm-hundred {
+    max-width: 46ch;
+}
+/* No one answer yet: the two readings, one a line, each with its spread and its steps. */
+.lm-readings {
+    margin: var(--s3) 0;
+    padding-left: var(--s5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
     font-variant-numeric: tabular-nums;
 }
 /* A weight's distance from its list price: 1.00 in the middle, cheaper to the left, dearer to the right (each step

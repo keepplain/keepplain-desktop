@@ -19,6 +19,7 @@ import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, st
 import { followRun, indexState, indexStateWords } from '../setup.js';
 import { NO_FILTERS, PERIODS, SORTS, bestTitle, filtersOn, listFresh, listParams, titleHint } from '../sessions-view.js';
 import { tokens } from '../stats-view.js';
+import { filesCount } from '../session-view.js';
 import { go, registerScreen } from '../shell.js';
 import { showKeys } from '../parts/shortcuts.js';
 import { openConfirm } from './confirm.js';
@@ -106,7 +107,11 @@ async function loadIndexed({ quiet = false } = {}) {
         }
         // A tree that got a session meanwhile moves the rest down by one: what came twice is kept once.
         const seen = new Set(into.list.map((x) => x.id));
-        into.list.push(...r.result.sessions.filter((x) => !seen.has(x.id)));
+        const added = r.result.sessions.filter((x) => !seen.has(x.id));
+        // A page with none but sessions already here would be asked for again at the same offset, for ever: the
+        // reading stops there, with what came.
+        if (!added.length) break;
+        into.list.push(...added);
         into.total = r.result.total;
         into.found = r.result.found ?? into.found;
         if (!again) render();
@@ -239,7 +244,8 @@ function rowHtml(row, size, day = null) {
         // A session last active on another day than its tree (a child, or the parent of a newer one): its day too.
         `<span class="when"${day && dayHeader(x.at) !== day ? ` title="${esc(momentText(x.at))}"` : ''}>${day && dayHeader(x.at) !== day ? `${esc(dayHeader(x.at))}, ` : ''}${esc(time(x.at))}</span>`,
         sizeOf(x),
-        ...(Number(x.files_changed) ? [`<span title="Files it changed, its subagents’ with them">${plural(Number(x.files_changed), 'file')} changed</span>`] : []),
+        // The same count as its head: in its folders and outside them (files_outside, schema 24), the two in the title.
+        ...((f) => (f ? [`<span title="${esc(`${f.title}; its subagents’ with them`)}">${esc(`${f.all.toLocaleString('en-US')} ${f.word}`)}</span>`] : []))(filesCount(x.files_changed, x.files_outside)),
         ...(Number(x.tokens) ? [`<span title="${esc(`${Number(x.tokens).toLocaleString('en-US')} tokens, its subagents’ with them`)}">${esc(tokens(x.tokens))} tokens</span>`] : []),
         ...(x.subagents ? [`<span title="Subagents it ran: their work is among its turns">${plural(x.subagents, 'subagent')}</span>`] : []),
         ...(x.task?.title && x.task.title !== what && x.task.title !== x.title ? [`<span class="ix-task">${esc(x.task.title)}</span>`] : []),

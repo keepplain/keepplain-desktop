@@ -33,12 +33,18 @@ export const APPLIES = {
 
 /**
  * What goes over the network with a setting on, said once, in that setting's own description (Дополнение 22: no second
- * list of the same settings). site: the site's host.
+ * list of the same settings). site: the site's host. Дополнение 24 (finding 2): each line is the program's table of what
+ * leaves (its step 15, by its code: what, when, where, what it carries, what turns it off), nothing it does not confirm;
+ * where the program's behaviour is in question and not changed yet, the words say it as it is.
  */
 export const goesWith = {
-    sessions: (site) => `Goes to your private drafts on ${site}, or your team’s space for a team’s repository: the session with secrets and your hidden words replaced first, its git changes and token counts.`,
-    rules: (site) => `To get them, the program sends ${site} the kinds of project (stacks) and the repository’s GitHub owner. No code.`,
-    usage: (site) => `Goes to ${site} once a day: which screens you opened and how often, the versions you run, your system, and when something broke. Never your sessions, code, file names or what you search for.`,
+    sessions: (site) => `With your sign-in, to your private drafts on ${site}, or your team’s space for a team’s repository: the session itself, with secrets and your hidden words replaced first; its title, the project’s folder name, its git details (remote, branch, commits with their subjects, how much changed), its token counts, the privacy check’s summary, and the task and earlier sessions it goes with.`,
+    // "Only your teams' sessions": how the program tells a team's repository (GET /api/v1/me?remote=).
+    team: (site) => `To tell a team’s repository, the program asks ${site}, with your sign-in and the repository’s GitHub address: every 5 minutes of work, at a session’s end and when it catches up on missed ones. It asks for every repository, a team’s or not.`,
+    rules: (site) => `To get them: at a session’s start, at most once an hour for each folder, the program asks ${site}, with your sign-in, the kinds of project (stacks), the repository’s GitHub owner and the names of the team rule blocks in its .keepplain/uses.json. No code.`,
+    // A team's rules: not this switch's (rules off does not stop them).
+    teamRules: (site) => `Not stopped by this switch: in a repository whose .keepplain/uses.json names a team’s rules, a session’s start asks ${site} for them, with your sign-in, the team and the kind of project, at most every six hours. Only signing out stops it.`,
+    usage: (site) => `Once a day, when a day you used KeepPlain is over, to ${site}, with your sign-in, so it is tied to your account: a random id of this install; the app’s and the program’s versions; your system, its version, the processor and the language; which screens and actions you used and how often; whether the index and sending are on, how many days sessions are kept and which agents are connected; rough sizes of your sessions, memory and tasks; whether the memory and rules hooks ran; and what broke.`,
 };
 
 /**
@@ -47,11 +53,11 @@ export const goesWith = {
  */
 export function networkLines({ site = 'keepplain.com', signedIn = true } = {}) {
     return [
-        { id: 'account', what: 'Your account', text: signedIn ? `Your sign-in goes to ${site} with each request that needs it; while the app runs, also the ids of the sessions you sent, to show what became of them (every six hours).` : `You are signed out: nothing that needs your account goes to ${site}.` },
-        { id: 'updates', what: 'Checking for updates', text: 'GitHub is asked for the app’s and the program’s releases, with only the app’s version: every six hours while the app runs; the program checks itself only when you run it in a terminal.' },
-        { id: 'limits', what: 'Your plan limits’ numbers', text: `Once a day to ${site}, only if you turn it on in Plan limits: your plan, dollars per percent and the weights, with their dates. Never a session.`, link: { view: 'limits', label: 'Plan limits' } },
-        { id: 'library', what: 'The library tools', text: `When your agent searches sessions other developers published: a short description of the task and the stack go to ${site}.` },
-        { id: 'terminal', what: 'Commands you run yourself', text: 'keepplain share, use and blame (blame only with the index off) send what each says, when you run them.' },
+        { id: 'account', what: 'Your account', text: signedIn ? `${site} is asked who you are, with your sign-in, when you sign in, turn sending on or prepare a session to send. While the app runs, also the ids of up to 500 sessions sent from here, to show what became of them: shortly after it starts, every six hours and a minute after a send.` : `You are signed out: nothing that needs your account goes to ${site}.` },
+        { id: 'library', what: 'The library tools', text: `At every start of an agent with the index on, the program asks ${site}/mcp for the list of the library tools, with your sign-in, and also when you are signed out; no switch stops it. When your agent calls one of them, its name and what your agent wrote into it go to ${site}. With the index off, your agent connects to ${site}/mcp itself at its start and with each tool call, and the work-memory tools (search_my_work and the others) are answered there, with what your agent asks.` },
+        { id: 'limits', what: 'Your plan limits’ numbers', text: `Once a day to ${site}, with your sign-in, only if you turn it on in Plan limits: the plan and its tier as the agent names it, the agent’s version, how many samples and answers, their dates, and for each window the fitted numbers (dollars and tokens per percent with their range, the weights of models and kinds, how many steps were used and left out). The recording starts it, so it goes while you work in Claude Code or Codex, not only while the app runs. Never a session.`, link: { view: 'limits', label: 'Plan limits' } },
+        { id: 'updates', what: 'Checking for updates', text: 'The app asks GitHub for its own releases when it starts and every six hours, with its version and no account. The program asks GitHub for its releases only when it is the single file you run in a terminal: after a command, at most once a day (KEEPPLAIN_NO_UPDATE_CHECK=1 stops it).' },
+        { id: 'terminal', what: 'Commands you run yourself', text: `keepplain login, share, use, import-past and blame (blame only with the index off) send what each says, when you run them. With share auto on (set in a terminal), each session’s start asks ${site} at most once an hour for each repository whether sessions wait to be shared, with the repository’s GitHub address.` },
     ];
 }
 
@@ -72,17 +78,23 @@ export function splitWords(text, have = []) {
 /**
  * What the person reads before disconnecting (the app's own window, Cancel first): what happens, and what stays, as
  * `keepplain disable --yes` (enable.mjs: every agent's plugin, hooks and tools, the git hooks it put in) and
- * `keepplain logout` (this computer's sign-in only) do it.
+ * `keepplain logout` (this computer's sign-in only) do it. disable leaves the plan limits' recording in Claude Code's
+ * status line (limits/cli.mjs; the program's step 15 names it and does not change it yet): said as it is. limits: whether
+ * Plan limits records (state.limits.status.installed): true, false, or null when not read.
  */
-export function disconnectWords(site = 'keepplain.com') {
+export function disconnectWords(site = 'keepplain.com', { limits = null } = {}) {
+    const recording = 'it is not taken out: it goes on recording in Claude Code’s status line after you disconnect. Nothing of it is sent while you are signed out. To stop it, run keepplain limits uninstall in a terminal: it puts your own status line back.';
+
     return {
         title: 'Disconnect this computer from KeepPlain?',
         happens: [
             'KeepPlain is taken out of every agent: its plugin, hooks and tools, and the git hooks it put in your repositories.',
+            ...(limits === false ? [] : [limits ? `Plan limits records: ${recording}` : `If Plan limits records, ${recording}`]),
             `You are signed out on this computer. The sign-in stays valid on ${site} until you remove it there (Settings → Agent plugins).`,
         ],
         stays: [
-            'On this computer: the index of your sessions, the memory, the snapshots, your settings and the plan limits’ recording. Connecting again uses them as they are.',
+            'On this computer: the index of your sessions, the memory, the snapshots, your settings and the plan limits’ samples. Connecting again uses them as they are.',
+            'While the app runs, what its settings send by themselves: the usage reports, if they are on, and asking for prices.',
             `On ${site}: your drafts and Builds.`,
             'Your agents’ own session files.',
         ],
@@ -96,7 +108,7 @@ export function disconnectWords(site = 'keepplain.com') {
  */
 export function rulesLine(rs, ago) {
     if (!rs) return '';
-    if (!rs.on) return rs.off_by === 'environment' ? 'Off by KEEPPLAIN_RULES=0 in the environment: the site is not asked.' : '';
+    if (!rs.on) return rs.off_by === 'environment' ? 'Off by KEEPPLAIN_RULES=0 in the environment: the site is not asked for your rules.' : '';
     const repos = Array.isArray(rs.repositories) ? rs.repositories : [];
     if (!rs.checked_at) return 'Not checked yet: the site is asked when a session starts, at most once an hour.';
     const withRules = repos.filter((r) => Number(r.rules) > 0);

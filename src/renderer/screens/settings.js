@@ -23,7 +23,7 @@ const set = state.settings;
 const CHOICES = [
     { mode: 'off', text: 'No session is sent by itself. A session goes only when you send it from Sessions (⋯ → Send…), after you saw what goes.', tag: 'Default' },
     { mode: 'on', text: 'Each session goes as you work, to your private drafts or your team’s space. Secrets and your hidden words are replaced first; nothing is published.' },
-    { mode: 'team', text: 'Only sessions in repositories of teams that ask for it go, to the team. Everything else stays here.' },
+    { mode: 'team', text: 'Only sessions in repositories of teams that ask for it go, to the team; other sessions stay here.', asks: goesWith.team },
 ];
 
 /** Settings at one of its sections (Home's line, "What leaves this computer" anywhere in the app). */
@@ -48,7 +48,7 @@ function sendingHtml(agents) {
         <p class="small muted">${state.local?.status?.enabled && !state.local.problem ? 'Your sessions are indexed and kept on this computer either way.' : 'Your sessions stay on this computer either way; this says only whether they also go to the cloud.'}</p>
         ${agents.length ? '' : '<p class="small muted">Connect an agent on Home first.</p>'}
         ${CHOICES.map((c) => `<label class="option"><input type="radio" name="auto" value="${c.mode}" data-action="auto" ${mode === c.mode ? 'checked' : ''} ${!agents.length || set.busy ? 'disabled' : ''}>
-            <span class="grow"><strong>${esc(SEND_MODES[c.mode].title)}</strong> ${c.tag ? `<span class="badge accent">${c.tag}</span>` : ''}<div class="small muted">${esc(c.text)}</div></span></label>`).join('')}
+            <span class="grow"><strong>${esc(SEND_MODES[c.mode].title)}</strong> ${c.tag ? `<span class="badge accent">${c.tag}</span>` : ''}<div class="small muted">${esc(c.text)}${c.asks ? ` <span class="set-team-asks">${esc(c.asks(siteHost()))}</span>` : ''}</div></span></label>`).join('')}
         ${mode === 'push' ? `<p class="small muted mt-s">Right now: ${esc(SEND_MODES.push.title)} (set from the terminal): a session goes when you push its commits, from repositories where KeepPlain put its git hooks.</p>` : ''}
         ${mode === 'mixed' ? '<p class="small muted mt-s">Right now it differs per agent. Picking one applies it to all.</p>' : ''}
         <p class="small muted mt-s m0">${esc(goesWith.sessions(siteHost()))} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes</button></p>
@@ -62,7 +62,8 @@ function inSessionsHtml(st) {
     return `<div class="card" id="set-in-sessions">
         <h2>In your sessions</h2>
         <div class="setting mt-s"><div class="grow"><strong>Get my rules from ${esc(siteHost())}</strong>
-            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none are fetched; the ones you accepted stay in Memory. ${esc(goesWith.rules(siteHost()))}</div>
+            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, they are not fetched at a session’s start (the keepplain rules command in a terminal still asks the site when none are kept); the ones you accepted stay in Memory. ${esc(goesWith.rules(siteHost()))}</div>
+            <div class="small muted set-team-rules">${esc(goesWith.teamRules(siteHost()))}</div>
             ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
@@ -202,7 +203,7 @@ function saveWords(words) {
 
 /** Disconnect, after the app's own window said what happens and what stays (settings-view.js disconnectWords). */
 function disconnect() {
-    const w = disconnectWords(siteHost());
+    const w = disconnectWords(siteHost(), { limits: state.limits?.status ? Boolean(state.limits.status.installed) : null });
     const list = (items) => `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
     openModal({
         id: 'disconnect', title: w.title, yes: w.yes, danger: true,
