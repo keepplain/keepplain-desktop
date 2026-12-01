@@ -295,7 +295,8 @@ test('step 12: an index written by a newer version of KeepPlain — one state, t
     assert.equal(launchAction(st), null);
     assert.equal(launchAction({ ...st, newer: null }), 'run', 'an index not built of this program’s own: built');
     assert.match(part, /export async function runIndex\(\{ rebuild = false \} = \{\}\) \{\s*\/\/[^\n]*\n\s*if \(loc\.status\?\.newer\) return;/);
-    assert.match(part, /\$\{st\.newer \? '' : `<div class="stats">/);
+    // Home's figures are its tiles, taken only from an index of this program's own (Дополнение 16).
+    assert.match(read('screens/home.js'), /const fromIndex = st && !loc\.problem && !st\.newer && st\.built;/);
     assert.match(part, /if \(st\.newer\) \{\s*\/\/[^\n]*\n\s*const w = newerIndexWords\(st\.newer\);/, 'Home’s card');
     // The lists' screens: -32008 is its own state, the card in place of the lists (no "Index my sessions").
     for (const f of ['screens/sessions.js', 'screens/search.js', 'screens/tasks.js', 'screens/stats.js']) {

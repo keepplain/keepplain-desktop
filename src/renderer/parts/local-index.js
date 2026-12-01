@@ -8,11 +8,10 @@
 // set up before, when the app starts (app.js; setup.js, launchAction says when). Where it is shows in the sidebar
 // (indexStatusHtml, with its details on a click), on Home (indexSection), and on the screens that read it (indexNote).
 // Words and pieces: ../setup.js. Its state is state.local.
-import { agentName, alertHtml, esc, icon, mark } from '../lib/html.js';
+import { alertHtml, esc, icon } from '../lib/html.js';
 import { call, connectedAgents, render, serve, state } from '../core.js';
 import { go, registerActions, setSideStatus } from '../shell.js';
 import { LOCAL_CHECK_MS, PROGRESS_QUIET_MS, askAgain, countParts, idleIndexLine, indexState, indexStateWords, newerIndexWords, statusKey, launchAction, rebuilding, rebuildProgress, runEndText, runGoing, runProgress, runShort } from '../setup.js';
-import { size } from '../storage-view.js';
 
 /** How long the short word that a run finished stays in the sidebar. */
 const FINISHED_SHOWN_MS = 9000;
@@ -321,16 +320,16 @@ export function indexStatusHtml() {
 }
 
 /**
- * Home's card of this computer: the index as it is (sessions, tasks, its agents) and what to do when it is off or did
- * not finish. Empty while the program cannot say (one without `serve`: the sidebar explains).
+ * Home's card of this computer, only when the index wants something of the person: what to do when it is off, empty,
+ * not read through or written by a newer version. Empty while the program cannot say (one without `serve`: the sidebar explains).
  */
 export function indexSection() {
     const st = loc.status;
     const s = indexState(st);
     if (!st || loc.problem) return '';
-    const going = s === 'going';
-    const stat = (value, label) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
-    const agents = (st.agents ?? []).map((a) => ({ id: a.agent, n: Number(a.sessions ?? a.n ?? 0) })).filter((a) => a.id && a.n > 0);
+    // Home (Дополнение 16): the card only when the index wants something of the person; its figures are Home's tiles,
+    // a run going on is the sidebar's line.
+    if (!st.newer && (s === 'going' || (s === 'ready' && st.index?.complete !== false && !(emptied(st) && Number(loc.count?.waiting ?? 0)) && connectedAgents().length))) return '';
     let status;
     let action = '';
     if (st.newer) {
@@ -338,11 +337,6 @@ export function indexSection() {
         const w = newerIndexWords(st.newer);
         status = `${esc(w.title)} ${esc(w.text)}`;
         action = `<button class="btn" data-action="${w.action[0]}">${esc(w.action[1])}</button>`;
-    } else if (going && rebuilding(st)) {
-        status = `<span class="spinner"></span> ${esc(rebuildProgress(st).text)}. ${esc(REBUILD_WHY)}`;
-    } else if (going) {
-        const p = runProgress(st.run);
-        status = `<span class="spinner"></span> ${esc(p.text)}. It goes on in the background, also when KeepPlain is closed.`;
     } else if (s !== 'off' && st.index?.complete === false) {
         // Not read through (the program's IndexState): the same words as the sidebar, Storage and Blame.
         const w = indexStateWords(st.index, { error: st.run?.error ?? null });
@@ -356,12 +350,7 @@ export function indexSection() {
         // Read all the same, from the agents' own files; with no agent's hooks nothing adds a session as it ends.
         status = `${Number(st.sessions) ? `${icon('check', 'sm')} Read on this computer. ` : ''}No agent is connected, so new sessions are added only when you index again. None of them is sent.`;
         action = `<button class="btn" data-action="ix-run" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}Index again</button>`;
-    } else if (s === 'ready') {
-        // The index sends nothing; an agent that sends its sessions to the cloud is Home's lead to say.
-        const quiet = connectedAgents().every((a) => a.auto === 'off') ? ' None of them is sent.' : '';
-        status = Number(st.sessions) ? `${icon('check', 'sm')} Read and kept up to date by your agents as they work.${quiet}` : `Nothing to read yet: your agents add each session here as it ends.${quiet}`;
-    }
-    else if (s === 'off') {
+    } else if (s === 'off') {
         const refused = loc.hello?.allowed === false;
         status = refused ? 'The index is off. Open KeepPlain on its own, not from an agent’s terminal, to turn it on.' : 'The index is off: your agents’ sessions are not read on this computer.';
         action = refused ? '' : `<button class="btn" data-action="ix-on" ${loc.busy ? 'disabled' : ''}>${loc.busy ? '<span class="spinner"></span>' : ''}Turn on and index</button>`;
@@ -375,9 +364,6 @@ export function indexSection() {
 
     return `<section class="card here-card">
         <div class="card-head"><div class="grow"><h2>${icon('disk', 'sm')}On this computer</h2><p class="small muted">${status}</p></div>${action}</div>
-        ${st.newer ? '' : `<div class="stats">${stat(n(going ? Math.max(Number(st.sessions ?? 0), Number(st.run?.indexed ?? 0)) : st.sessions), going ? 'sessions so far' : 'sessions')}${stat(n(st.tasks), 'tasks')}${agents.length ? `<div class="stat agents-stat"><span class="marks">${agents.map((a) => `<span title="${esc(agentName(a.id))}: ${plural(a.n, 'session')}">${mark(a.id, 'xs')}</span>`).join('')}</span><span>${agents.length === 1 ? esc(agentName(agents[0].id)) : `${agents.length} agents`}</span></div>` : ''}</div>`}
-        ${going && st.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
-        ${st.built ? `<p class="small muted here-space">The index takes ${esc(size(st.bytes))} on this computer. <button class="link" data-action="st-open">Storage</button> · <button class="link" data-action="go" data-view="stats">Tokens and cost</button></p>` : ''}
     </section>`;
 }
 

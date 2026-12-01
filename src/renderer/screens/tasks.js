@@ -807,6 +807,13 @@ document.addEventListener('scroll', (event) => {
     });
 }, true);
 
+/** Tasks at the sessions that ask whether they belong to a task, from another screen (Home's "Waiting for you"). */
+export function openDoubts() {
+    if (state.view === 'tasks') return setTab('doubts');
+    tk.tab = 'doubts';
+    go('tasks');
+}
+
 registerScreen({
     id: 'tasks',
     nav: { label: 'Tasks', icon: 'tasks', badge: () => tk.doubtCount ?? state.local.status?.doubts ?? 0 },

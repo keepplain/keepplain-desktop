@@ -521,6 +521,15 @@ function resultKey(el, event) {
     }
 }
 
+/** Search with $text in its field, asked at once (Home's field: Enter). */
+export function searchFor(text) {
+    sr.query = text;
+    sr.opened = null;
+    if (dom) dom.input.value = text;
+    go('search');
+    if (sr.projects && !sr.problem) ask();
+}
+
 /** Opens Search from any screen, or brings the field back to the keys on it. */
 export function openSearch() {
     if (state.view === 'search') return focusField({ select: true });

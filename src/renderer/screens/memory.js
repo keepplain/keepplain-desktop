@@ -754,6 +754,12 @@ function decideRecord(action, method, params, done) {
 
 const openData = () => mem.record?.data;
 
+/** Memory at its inbox, from another screen (Home's "Waiting for you"). */
+export function openInbox() {
+    mem.tab = 'inbox';
+    go('memory');
+}
+
 registerScreen({
     id: 'memory',
     nav: { label: 'Memory', icon: 'memory', badge: () => waitingTotal(mem.counts) },

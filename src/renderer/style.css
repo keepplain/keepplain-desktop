@@ -2048,7 +2048,7 @@ input.text:disabled {
 }
 .cloud-card {
     border-color: var(--accent-line);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 70%, var(--surface)) 0%, var(--surface) 60%);
+    background: var(--surface);
 }
 .cloud-card .card-head h2 {
     font-size: var(--fs-lg);
@@ -2056,28 +2056,187 @@ input.text:disabled {
 .cloud-card .compare {
     margin-top: var(--s4);
 }
-.agents {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-    gap: var(--s3);
-    align-items: start;
+/* Where the sessions go: one line under the title, Settings a click away. */
+.home-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin: var(--s2) 0 0;
+    color: var(--muted);
 }
-.agent {
+.home-status .i {
+    color: var(--faint);
+}
+.home-search {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--block-gap);
+}
+.home-search input.text {
+    width: 100%;
+    height: 44px;
+    padding-right: 72px;
+    font-size: var(--fs-md, 15px);
+}
+.home-search .home-kbd {
+    position: absolute;
+    right: var(--s3);
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+/* The figures, each to its screen. */
+.home-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+    gap: var(--s3);
+    margin-bottom: var(--s2);
+}
+.tile {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    padding: var(--s4) var(--s4);
-    min-width: 0;
 }
-.agent > .row {
-    flex-wrap: nowrap;
+.tile:hover {
+    border-color: var(--line-strong);
 }
-.agent .name {
+.tile-main {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s4) var(--s4) var(--s3);
+    cursor: pointer;
+    border-radius: var(--r-lg);
+}
+.tile-main:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.tile-main strong {
+    font-size: var(--fs-xl);
     font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    white-space: nowrap;
 }
-.agent .state {
+.tile-main span {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.tile-grows {
+    font-style: normal;
+    color: var(--info);
+}
+.tile-sub {
+    align-self: flex-start;
+    margin: calc(-1 * var(--s2)) var(--s4) var(--s3);
+    font-size: var(--fs-sm);
+}
+/* A list of lines, each a button: what waits, the recent sessions. */
+.home-list {
+    display: flex;
+    flex-direction: column;
+}
+.home-row {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-width: 0;
+    padding: var(--s3) var(--card-pad);
+    cursor: pointer;
+}
+.home-row + .home-row {
+    border-top: 1px solid var(--line);
+}
+.home-row:hover {
+    background: var(--sunken);
+}
+.home-row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.home-row > .i {
+    color: var(--faint);
+}
+.home-n {
+    min-width: 28px;
+    font-weight: 600;
+    color: var(--accent-text);
+}
+.home-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+.home-meta {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.home-empty {
+    margin: 0;
+}
+.home-sent {
+    display: flex;
+    gap: var(--s2);
+    align-items: flex-start;
+    margin: var(--s7) 0 0;
+}
+.home-sent .i {
+    margin-top: 2px;
+    color: var(--faint);
+}
+.home-sent .link {
+    margin-left: var(--s1);
+}
+/* The agents, a line each in one card. */
+.agent-list {
+    padding: 0;
+}
+.agent-row {
+    padding: var(--s3) var(--card-pad);
+}
+.agent-row + .agent-row,
+.agent-more {
+    border-top: 1px solid var(--line);
+}
+.agent-row > .row {
+    flex-wrap: nowrap;
+    gap: var(--s3);
+}
+.agent-row .name {
+    font-weight: 600;
+    flex: none;
+}
+.agent-row .state {
+    min-width: 0;
     font-size: var(--fs-sm);
     color: var(--muted);
+}
+.agent-row.absent .name {
+    color: var(--muted);
+    font-weight: 500;
+}
+.agent-more > summary {
+    padding: var(--s3) var(--card-pad);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    cursor: pointer;
+}
+.agent-more[open] > summary {
+    border-bottom: 1px solid var(--line);
 }
 .agent-note {
     display: flex;
@@ -2087,6 +2246,9 @@ input.text:disabled {
     border-top: 1px solid var(--line);
     font-size: var(--fs-sm);
     color: var(--muted);
+}
+.agent-row .agent-note {
+    margin-left: 42px;
 }
 .agent-note > .i {
     color: var(--warn);
@@ -2102,17 +2264,6 @@ input.text:disabled {
     border-radius: var(--r);
     font: 11.5px/1.55 var(--mono);
     color: var(--fg);
-}
-.absent-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: var(--s3) 0 0;
-}
-.absent-line .chip {
-    font-size: var(--fs-sm);
-    padding-right: var(--s2);
 }
 .mini {
     list-style: none;
