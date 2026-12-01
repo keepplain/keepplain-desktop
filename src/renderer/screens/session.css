@@ -132,11 +132,91 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* What the privacy check did: one line, its meaning a click away. */
+.sv-privacy-at {
+    margin-top: var(--s2);
+}
 .sv-privacy {
+    all: unset;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: var(--r);
+}
+.sv-privacy:hover {
+    color: var(--fg);
+}
+.sv-privacy:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.sv-privacy > .i:last-child {
+    transform: rotate(-90deg);
+    transition: transform 0.12s;
+}
+.sv-privacy[aria-expanded='true'] > .i:last-child {
+    transform: none;
+}
+.sv-privacy-more {
+    max-width: 72ch;
+    margin-top: var(--s2);
+    padding: var(--s2) var(--s3);
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted);
+}
+.sv-privacy-more p {
+    margin: 0;
+}
+.sv-privacy-more p + p {
+    margin-top: var(--s1);
+}
+/* The head's figures: a figure and its word each, in one even row. */
+.sv-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s5);
+    margin-top: var(--s3);
+}
+.sv-fig {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.sv-fig strong {
+    font-size: var(--fs-md, 15px);
+    font-weight: 600;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+}
+button.sv-fig {
+    all: unset;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+    font-size: var(--fs-sm);
+    color: var(--accent-text);
+    cursor: pointer;
+    border-radius: var(--r);
+}
+button.sv-fig strong {
+    color: var(--accent-text);
+}
+button.sv-fig:hover span {
+    text-decoration: underline;
+}
+button.sv-fig:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+button.sv-fig .i {
+    align-self: center;
 }
 .sv-page > .note-line,
 .sv-page > .alert {
@@ -181,8 +261,143 @@
     grid-template-columns: minmax(0, 1fr);
 }
 .sv-body.with-toc {
-    grid-template-columns: 236px minmax(0, 1fr);
+    position: relative;
+    grid-template-columns: var(--toc-w, 236px) minmax(0, 1fr);
     column-gap: var(--s6);
+}
+/* The grip between the list of prompts and the turns: its width, dragged (kept: room.js). */
+.sv-grip {
+    position: absolute;
+    top: var(--s2);
+    bottom: var(--s2);
+    left: calc(var(--toc-w, 236px) + var(--s6) / 2 - 5px);
+    width: 10px;
+    cursor: col-resize;
+    z-index: 3;
+    border-radius: 5px;
+    touch-action: none;
+}
+.sv-grip::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: transparent;
+    transition: background 0.12s;
+}
+.sv-grip:hover::after,
+.sv-grip.on::after,
+.sv-grip:focus-visible::after {
+    background: var(--accent);
+}
+.sv-grip:focus-visible {
+    outline: none;
+}
+/* The conversation, or another way to look at the session in its place. */
+.sv-conv {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.sv-conv[hidden] {
+    display: none;
+}
+.sv-conv > .sv-body {
+    flex: 1;
+}
+.sv-mode-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--s4) var(--s1) var(--s8);
+}
+.sv-mode-panel > p:first-child {
+    margin: 0 0 var(--s3);
+}
+.sv-mode-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.sv-mode-list > li + li {
+    border-top: 1px solid var(--line);
+}
+.sv-mode-row {
+    all: unset;
+    box-sizing: border-box;
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    gap: var(--s3);
+    padding: var(--s3) var(--card-pad);
+    cursor: pointer;
+}
+.sv-mode-row:hover {
+    background: var(--sunken);
+}
+.sv-mode-row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.sv-mode-row .sv-pn {
+    min-width: 2.5ch;
+    text-align: right;
+    font: 12px var(--mono);
+    color: var(--faint);
+}
+.sv-mode-row .grow {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.sv-mode-row .sv-from {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.sv-mode-row > .small {
+    flex: none;
+}
+.sv-change {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s3);
+    padding: var(--s3) var(--card-pad);
+}
+.sv-change-main {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+}
+.sv-change-main .p {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 12.5px var(--mono);
+}
+.sv-change-main > .i {
+    flex: none;
+    color: var(--faint);
+}
+.sv-change .nums {
+    font: 12px var(--mono);
+}
+.sv-change .away {
+    font-size: var(--fs-sm);
+    color: var(--faint);
+}
+.sv-change .nums .a {
+    color: var(--ok);
+}
+.sv-change .nums .d {
+    color: var(--danger);
 }
 .sv-toc {
     min-height: 0;
@@ -551,4 +766,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Over each output of a call and each diff: Copy. Long lines: one line each to scroll along, or wrapped (the bar). */
+.sv-out-tools {
+    display: flex;
+    justify-content: flex-end;
+    padding: 2px var(--s2) 0;
+}
+.sv-out-tools .kt-copy {
+    position: static;
+    opacity: 1;
+}
+.sv-scroll.sv-wrap .kt-out pre,
+.sv-scroll.sv-wrap .kt-code pre,
+.sv-scroll.sv-wrap .kt-diff {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+/* A call that failed says so with its sign, folded too. */
+.sv-scroll .kt-tool > summary .kt-err::before,
+.sv-scroll .kt-steps > summary .kt-err::before {
+    content: '✕ ';
+    font-weight: 700;
 }

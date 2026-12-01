@@ -61,3 +61,11 @@ test('a tile only for a figure the program gave; each to its screen; the indexâ€
     const growing = homeTiles({ sessions: 900, projects: 20, active: 4, tasks: 300, growing: true });
     assert.deepEqual(growing.map((t) => [t.id, Boolean(t.grows)]), [['sessions', true], ['projects', true], ['memory', false], ['tasks', true]]);
 });
+
+test('Recent sessions are the programâ€™s flat list, by last activity, newest first: no trees of sessions started by others', () => {
+    // sessions.list orders by coalesce(ended_at, started_at) newest first; with tree it orders trees by their newest
+    // session and shows each tree's root, out of order (seen: 13 hours, 2 days, 17 hours ago).
+    const home = read('screens/home.js');
+    assert.match(home, /serve\('sessions\.list', \{ limit: RECENT \}\)/);
+    assert.doesNotMatch(home, /tree: true/);
+});

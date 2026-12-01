@@ -342,9 +342,10 @@ export function idleIndexLine(st) {
 export function runShort(run) {
     if (!run) return null;
     const total = Number(run.total ?? 0);
-    if (run.status === 'starting' || run.status === 'listing' || !total || run.state_unwritten) return { text: 'Indexing sessions…', value: null, max: null };
+    if (run.status === 'starting' || run.status === 'listing' || !total || run.state_unwritten) return { text: 'Indexing…', full: 'Indexing sessions…', value: null, max: null };
 
-    return { text: `Indexing sessions · ${n(run.done)} of ${n(total)}`, value: Number(run.done ?? 0), max: total };
+    // Short enough for the menu that the count is always whole; the whole words in its tooltip (and with the menu folded).
+    return { text: `Indexing · ${n(run.done)} of ${n(total)}`, full: `Indexing sessions · ${n(run.done)} of ${n(total)}`, value: Number(run.done ?? 0), max: total };
 }
 
 /** Why a run ended without finishing, in words a person can act on. */

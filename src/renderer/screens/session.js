@@ -28,7 +28,9 @@ import { blameTrailHtml, blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
-import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, findNeedles, hasTurn, gapPart, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { SESSION_MODES, addPart, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { bestTitle, saysNothing } from '../sessions-view.js';
+import { TOC_W, room, tocWidth } from '../room.js';
 import { markTerms } from '../search-view.js';
 import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
 import { openConfirm } from './confirm.js';
@@ -545,10 +547,13 @@ function buildBody(sv) {
     const select = withToc
         ? `<label class="sv-jump"><span class="sr">Jump to a prompt or a message</span><select class="select" data-action="sv-prompt-select">${sv.prompts.map((p, i) => `<option value="${i}">${p.kind === 'message' ? `↳ ${esc(sessionName(p))}: ` : `${p.n}. `}${esc(p.text)}</option>`).join('')}</select></label>`
         : '';
-    body.innerHTML = `${toc}<div class="sv-col">${select}<div class="sv-scroll kt-doc ag-${esc(AGENT_COLOURS.includes(agent) ? agent : 'other')}" id="sv-turns" tabindex="0" role="region" aria-label="The session's turns" data-scroll><div class="sv-list"><div class="sv-pad"></div><div class="sv-pad"></div></div></div></div>`;
+    const grip = withToc ? '<div class="sv-grip" role="separator" aria-orientation="vertical" aria-label="Width of the list of prompts" tabindex="0" title="Drag to widen or narrow the list (← →); double-click: its usual width"></div>' : '';
+    body.innerHTML = `${toc}${grip}<div class="sv-col">${select}<div class="sv-scroll kt-doc ag-${esc(AGENT_COLOURS.includes(agent) ? agent : 'other')}" id="sv-turns" tabindex="0" role="region" aria-label="The session's turns" data-scroll><div class="sv-list"><div class="sv-pad"></div><div class="sv-pad"></div></div></div></div>`;
     const scroll = body.querySelector('.sv-scroll');
     const [padTop, padBottom] = body.querySelectorAll('.sv-pad');
     sv.dom = { body, scroll, list: body.querySelector('.sv-list'), padTop, padBottom, toc: body.querySelector('.sv-toc'), select: body.querySelector('select') };
+    scroll.classList.toggle('sv-wrap', Boolean(sv.wrap));
+    if (withToc) wireToc(sv);
 
     scroll.addEventListener('scroll', () => drawSoon(sv), { passive: true });
     // The person scrolls on their own: a view kept at the end after End is theirs again, and for a moment after each
@@ -636,6 +641,56 @@ function buildBody(sv) {
         drawSoon(sv);
     });
     keepElement('sv-body', body);
+}
+
+/**
+ * The list of prompts' width the person chose (room.js, kept across restarts), as much of it as the session leaves the
+ * turns; none chosen: the stylesheet's. A narrow window has no list (a select over the turns instead).
+ */
+function fitToc(sv) {
+    const body = sv.dom?.body;
+    if (!body) return;
+    const want = room.tocWidth;
+    if (want === null || window.innerWidth <= 900) body.style.removeProperty('--toc-w');
+    else body.style.setProperty('--toc-w', `${tocWidth(want, body.clientWidth)}px`);
+}
+
+/** The grip between the list and the turns: dragged, or ← → on it (Home or a double-click: the usual width). */
+function wireToc(sv) {
+    const { body } = sv.dom;
+    const grip = body.querySelector('.sv-grip');
+    const now = () => sv.dom.toc?.getBoundingClientRect().width || TOC_W.def;
+    const keep = (w) => {
+        room.tocWidth = w === null ? null : tocWidth(w, body.clientWidth);
+        fitToc(sv);
+    };
+    grip.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        grip.setPointerCapture(ev.pointerId);
+        grip.classList.add('on');
+        const left = body.getBoundingClientRect().left;
+        const move = (m) => body.style.setProperty('--toc-w', `${tocWidth(m.clientX - left, body.clientWidth)}px`);
+        const up = () => {
+            grip.removeEventListener('pointermove', move);
+            grip.classList.remove('on');
+            keep(now());
+        };
+        grip.addEventListener('pointermove', move);
+        grip.addEventListener('pointerup', up, { once: true });
+        grip.addEventListener('lostpointercapture', up, { once: true });
+    });
+    grip.addEventListener('dblclick', () => keep(null));
+    grip.addEventListener('keydown', (ev) => {
+        const step = ev.key === 'ArrowRight' ? TOC_W.step : ev.key === 'ArrowLeft' ? -TOC_W.step : 0;
+        if (ev.key === 'Home') keep(null);
+        else if (step) keep(now() + step);
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
+    });
+    new ResizeObserver(() => fitToc(sv)).observe(body);
+    fitToc(sv);
 }
 
 const AGENT_COLOURS = ['claude-code', 'codex', 'cursor', 'pi', 'antigravity'];
@@ -751,6 +806,13 @@ function blockElement(sv, item) {
         copy.className = 'kt-copy';
         copy.textContent = 'Copy';
         code.append(copy);
+    }
+    // Over each output of a call and each diff: Copy (what it holds, line by line).
+    for (const pre of el.querySelectorAll('.kt-out > pre')) {
+        const tools = document.createElement('div');
+        tools.className = 'sv-out-tools';
+        tools.innerHTML = '<button type="button" class="kt-copy sv-copy">Copy</button>';
+        pre.before(tools);
     }
     decorateSubs(sv, el);
     for (const d of el.querySelectorAll('details')) {
@@ -895,7 +957,8 @@ function gapElement(item) {
  * spacers around the items (a change of the list's own padding would turn it off) and gaps are never its anchor.
  */
 function draw(sv) {
-    if (sv.dead || sv.phase !== 'ready' || !sv.dom.scroll.isConnected) return;
+    // Hidden (another way to look at the session shows): nothing is measured, or every turn would be kept as 0 tall.
+    if (sv.dead || sv.phase !== 'ready' || !sv.dom.scroll.isConnected || !sv.dom.scroll.clientHeight) return;
     const { scroll, padBottom } = sv.dom;
     // A view at the end stays at the end, whatever the turns above it turn out to measure; not when a turn in it was
     // opened (it opens downwards, as anywhere else), nor while the scrollbar is dragged.
@@ -1307,9 +1370,11 @@ function retryPart() {
 
 function copyCode(event) {
     const copy = event.target.closest?.('.kt-copy');
-    const code = copy?.parentElement?.querySelector('pre');
+    // Over an output: the pre after its row of tools; in a block of code, the block's own.
+    const code = copy?.closest('.sv-out-tools') ? copy.parentElement.nextElementSibling : copy?.parentElement?.querySelector('pre');
     if (!copy || !code) return;
-    navigator.clipboard?.writeText(code.textContent ?? '').then(
+    // A diff's lines are blocks with no line break between them: the text as shown keeps them apart.
+    navigator.clipboard?.writeText(code.innerText || code.textContent || '').then(
         () => {
             copy.textContent = 'Copied';
             setTimeout(() => (copy.textContent = 'Copy'), 1500);
@@ -1420,84 +1485,110 @@ function childLines(sv, el, item) {
     }
 }
 
-/** "4,019 tool calls". */
-const count = (value, one, many = `${one}s`) => `${n(value)} ${Number(value) === 1 ? one : many}`;
+
+/**
+ * The session's name as the list shows it (sessions-view.js bestTitle); with none worth showing, its first prompt's
+ * first line when that says something.
+ */
+function titleOf(sv) {
+    const s = sv.info.session;
+    const name = bestTitle(s);
+    if (name.from !== null) return name;
+    const first = sv.prompts.find((p) => p.kind !== 'message')?.text;
+
+    return first && !saysNothing(first) ? { text: first, from: 'prompt', own: null } : name;
+}
 
 function headHtml(sv) {
     const { session: s, stats = {} } = sv.info;
-    const title = s.title || sv.prompts[0]?.text || 'Untitled session';
+    const name = titleOf(sv);
+    const title = name.text;
     const project = s.project?.name ?? (s.cwd ? s.cwd.split(/[\/]/).filter(Boolean).at(-1) : null);
     const start = stats.started_at ?? s.started_at;
     const end = stats.ended_at ?? s.ended_at;
     const span = start && end ? Date.parse(end) - Date.parse(start) : 0;
-    const facts = [
-        count(stats.prompts ?? 0, 'prompt'),
-        ...(stats.messages ? [count(stats.messages, 'message from sessions', 'messages from sessions')] : []),
-        // Calls and files changed are the whole session's, its subagents' among them (sessions.get stats, as the site's
-        // transcriptStats counts them), and their part said.
-        stats.subagent_calls ? `${count(stats.calls ?? 0, 'tool call')}, ${n(stats.subagent_calls)} by subagents` : count(stats.calls ?? 0, 'tool call'),
-        ...(stats.files ? [{ files: stats.subagent_files ? `${count(stats.files, 'file changed', 'files changed')}, ${n(stats.subagent_files)} by subagents` : count(stats.files, 'file changed', 'files changed') }] : []),
-        ...(stats.subagents ? [count(stats.subagents, 'subagent')] : []),
-        count(sv.store.total, 'turn'),
-    ];
     const sep = '<span class="sep"></span>';
-    // "N files changed" opens the list of them, each with Blame.
-    const fact = (f) => (typeof f === 'string'
-        ? `<span>${esc(f)}</span>`
-        : `<span class="sv-files-at"><button class="link sv-files-btn" type="button" data-action="sv-files" aria-expanded="${Boolean(sv.filesOpen)}" title="The files it changed, each with Blame">${esc(f.files)}${icon('chevron', 'sm')}</button>${filesHtml(sv)}</span>`);
+    // The figures: a figure and its word each, in one even row; "files changed" opens the list of them, each with Blame.
+    const figure = (f) => {
+        const inner = `<strong>${esc(f.value)}</strong><span>${esc(f.word)}</span>`;
+        if (f.id !== 'files') return `<span class="sv-fig"${f.title ? ` title="${esc(f.title)}"` : ''}>${inner}</span>`;
+        return `<span class="sv-files-at"><button class="sv-fig sv-files-btn" type="button" data-action="sv-files" aria-expanded="${Boolean(sv.filesOpen)}" title="${esc(f.title ?? 'The files it changed, each with Blame')}">${inner}${icon('chevron', 'sm')}</button>${filesHtml(sv)}</span>`;
+    };
+    const privacy = privacyWords(sv.info.redacted);
+    const named = name.from === 'task' ? ` (named after its task${name.own ? `; its own name is “${name.own}”` : ''})` : '';
 
     return `<header class="sv-head">
         <div class="grow">
-            <h1 class="clamp-2" title="${esc(title)}">${esc(title)}</h1>
+            <h1 class="clamp-2" title="${esc(title + named)}">${esc(title)}</h1>
             <div class="metas">${mark(s.agent, 'sm')}<span>${esc(s.agent_name ?? agentName(s.agent))}</span>
                 ${project ? `${sep}<span class="sv-project" title="${esc(s.project?.root ?? s.cwd ?? '')}">${icon('folder', 'sm')}${esc(project)}</span>` : ''}
                 ${start ? `${sep}<time datetime="${esc(start)}">${esc(when(start))}</time>` : ''}
-                ${span >= 1000 ? `${sep}<span>over ${esc(duration(span))}</span>` : ''}
-                ${facts.map((f) => `${sep}${fact(f)}`).join('')}
-                ${tokensHtml(sv.info.tokens, sep)}
+                ${span >= 1000 ? `${sep}<span>for ${esc(duration(span))}</span>` : ''}
                 ${s.task?.id ? `${sep}<button class="link clip sv-task" data-action="sv-task" title="Open its task: ${esc(s.task.title ?? '')}">${s.task.title && s.task.title !== title ? `Task: ${esc(s.task.title)}` : 'Its task'}</button>` : ''}
                 ${s.task?.id && s.task_link === 'person' ? `<span class="faint small">(you said so)</span><button class="link small" data-action="sv-withdraw" title="Take back your answer that this session is part of that task: KeepPlain asks again">Take back</button>` : ''}</div>
+            <div class="sv-figures" aria-label="In numbers">${headFigures(stats, sv.info.tokens, sv.store.total, tokens).map(figure).join('')}</div>
             ${linksHtml(sv)}
             ${s.sent ? sentHtml(s.sent, { builds: state.builds, host: siteHost(), place: 'head' }) : ''}
+            <div class="sv-privacy-at"><button class="sv-privacy small" type="button" data-action="sv-privacy" aria-expanded="${Boolean(sv.privacyOpen)}" aria-controls="sv-privacy-more" title="What the privacy check did, and where">${icon('shield', 'sm')}<span>${esc(privacy.line)}</span>${icon('chevron', 'sm')}</button>
+                ${sv.privacyOpen ? `<div class="sv-privacy-more small" id="sv-privacy-more">${privacy.more.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}</div>
         </div>
         <div class="head-actions"><button class="btn sm" data-action="sv-send" title="Check what goes and who can see it before anything leaves this computer">${icon('send', 'sm')}Send…</button></div>
     </header>`;
 }
 
-/**
- * The session's tokens as Statistics counts them (sessions.get tokens: {total, subagents}), with the part its subagents
- * spent: "220.5M tokens, 97% by subagents". Nothing from a program before 28.11.2026, or a session that spent none.
- */
-function tokensHtml(t, sep) {
-    const total = Number(t?.total ?? 0);
-    if (!total) return '';
-    const sub = Number(t.subagents ?? 0);
-    const share = sub ? Math.round((sub / total) * 100) : 0;
-    const title = `${total.toLocaleString('en-US')} tokens${sub ? `, of which ${sub.toLocaleString('en-US')} its subagents spent: they are counted with this session` : ''}`;
-
-    return `${sep}<span class="sv-tokens" title="${esc(title)}">${esc(tokens(total))} tokens${sub ? `, ${share < 1 ? '<1' : share}% by subagents` : ''}</span>`;
-}
-
 function barHtml(sv) {
     const total = sv.store.total;
-    const { redacted = {} } = sv.info;
-    const hidden = [
-        ...(redacted.values ? [`${count(redacted.values, 'value')} replaced with [REDACTED]`] : []),
-        ...(redacted.home_paths ? [`${count(redacted.home_paths, 'home folder')} shortened to ~`] : []),
-    ];
+    const mode = sv.mode ?? 'conversation';
     const loadingWhat = sv.target ? `Reading turn ${n(sv.target.cursor + 1)}…` : sv.loading ? 'Reading turns…' : '';
     const problem = sv.partError
         ? `<div class="alert bad sv-alert">${icon('alert', 'sm')}<div class="grow">Could not read these turns: ${esc(sv.partError.text)}</div><button class="btn sm" data-action="sv-retry">Try again</button></div>`
         : '';
     const changed = sv.changed ? `<div class="note-line">${icon('refresh', 'sm')}<span class="grow">This session went on since you opened it.</span><button class="link" data-action="sv-reload">Open it again</button></div>` : '';
+    const tabs = `<div class="pills sv-modes" role="tablist" aria-label="How to look at it">${SESSION_MODES.map((m) => `<button type="button" role="tab" class="${m.id === mode ? 'on' : ''}" aria-selected="${m.id === mode}" data-action="sv-mode" data-mode="${m.id}">${esc(m.label)}</button>`).join('')}</div>`;
+    const conversation = mode === 'conversation'
+        ? `<label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
+        <button class="btn sm ghost" type="button" data-action="sv-wrap" aria-pressed="${Boolean(sv.wrap)}" title="Long lines of commands, outputs and diffs: wrapped, or one line each to scroll along">Wrap long lines</button>
+        ${(sv.info.stats?.calls ?? 0) > 5 ? `<button class="btn sm ghost" data-action="sv-expand" aria-pressed="${sv.expanded}">${sv.expanded ? 'Fold tool calls' : 'Show all tool calls'}</button>` : ''}`
+        : '';
 
     return `${problem}${changed}<div class="sv-bar">
-        <span class="sv-privacy small faint" title="What the privacy check did when the session was indexed">${icon('shield', 'sm')}${esc(hidden.length ? hidden.join(', ') : 'No keys, tokens or addresses found')}</span>
+        ${tabs}
         <span class="sv-status small muted" aria-live="polite">${loadingWhat ? `<span class="spinner"></span>${esc(loadingWhat)}` : ''}</span>
         <span class="grow"></span>
-        <label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
-        ${(sv.info.stats?.calls ?? 0) > 5 ? `<button class="btn sm ghost" data-action="sv-expand" aria-pressed="${sv.expanded}">${sv.expanded ? 'Fold tool calls' : 'Show all tool calls'}</button>` : ''}
+        ${conversation}
     </div>`;
+}
+
+/** Prompts only: the person's prompts and the messages other sessions sent, as sessions.get lists them (first lines). */
+function promptsModeHtml(sv) {
+    if (!sv.prompts.length) return '<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only"><p class="muted">This session has no prompt of yours.</p></div>';
+    const row = (p) => `<li><button class="sv-mode-row${p.kind === 'message' ? ' sv-msg' : ''}" type="button" data-action="sv-mode-at" data-turn="${Number(p.cursor)}" title="Read it in the conversation, at turn ${n(p.cursor + 1)}">
+        <span class="sv-pn">${p.kind === 'message' ? '↳' : p.n}</span><span class="grow">${p.kind === 'message' ? `<span class="sv-from">${esc(sessionName(p))}</span>` : ''}<span class="sv-line">${esc(p.text) || '<span class="faint">(empty)</span>'}</span></span><span class="faint small">turn ${n(p.cursor + 1)}</span></button></li>`;
+
+    return `<div class="sv-mode-panel" role="tabpanel" aria-label="Prompts only">
+        <p class="small muted">The first line of each, as the index lists them. Open one to read it whole where it stands.</p>
+        <ol class="list sv-mode-list">${sv.prompts.map(row).join('')}</ol></div>`;
+}
+
+/** Changes: each file the session changed, once, in the order it first changed it (sessions.files), with Blame. */
+function changesModeHtml(sv) {
+    let body;
+    if (sv.files === undefined || sv.files === null) body = sv.info.stats?.files ? '<p class="muted"><span class="spinner"></span> Listing the files…</p>' : '<p class="muted">This session changed no file.</p>';
+    else if (!sv.files.length) body = `<p class="muted">${esc(sv.filesError ?? 'The index lists no file this session changed.')}</p>`;
+    else {
+        const row = (f) => {
+            const subs = f.subagents?.length ? `<span title="${esc(f.subagents.map((a) => a.name || a.id).join(', '))}">${f.by_session ? 'also ' : ''}by ${plural(f.subagents.length, 'subagent')}</span>` : '';
+            const facts = [(f.ops ?? []).join(', '), f.edits > 1 ? plural(f.edits, 'edit') : '', subs].filter(Boolean).join(' · ');
+            return `<li class="sv-change"><span class="sv-change-main">${icon('file', 'sm')}<span class="p" title="${esc(f.path)}">${esc(f.path)}</span>${commandBadge(f)}</span>
+                <span class="sv-change-facts small muted">${facts}</span>
+                <span class="nums"><span class="a">+${n(f.additions)}</span> <span class="d">−${n(f.deletions)}</span></span>
+                <button class="btn xs ghost" type="button" data-action="sv-mode-at" data-turn="${Number(f.first_cursor ?? f.cursor ?? 0)}" title="Its first change, with the diff, in the conversation">Show the diff</button>
+                ${fileWayHtml(f)}</li>`;
+        };
+        body = `<ol class="list sv-mode-list">${changesInOrder(sv.files).map(row).join('')}</ol>`;
+    }
+
+    return `<div class="sv-mode-panel" role="tabpanel" aria-label="Changes"><p class="small muted">Each file once, in the order the session first changed it. Its diffs are in the conversation, at each change.</p>${body}</div>`;
 }
 
 function stateHtml(sv) {
@@ -1541,7 +1632,9 @@ function viewSession() {
     if (!sv) return `<div class="page">${backButton(null)}</div>`;
     if (sv.phase !== 'ready') return stateHtml(sv);
 
-    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div data-keep="sv-body"></div></div>`;
+    const mode = sv.mode ?? 'conversation';
+
+    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div class="sv-conv"${mode === 'conversation' ? '' : ' hidden'}><div data-keep="sv-body"></div></div>${mode === 'prompts' ? promptsModeHtml(sv) : mode === 'changes' ? changesModeHtml(sv) : ''}</div>`;
 }
 
 /* ---------- the screen ---------- */
@@ -1561,6 +1654,25 @@ function sendFromHere() {
     openConfirm(s.id, s.agent, {
         session: { id: s.id, agent: s.agent, title: s.title, first_prompt: state.session.prompts[0]?.text ?? '', project: s.project?.name ?? null, folder: root && /^(?:[A-Za-z]:[\\/]|\/)/.test(root) ? root : null },
         back: 'session',
+    });
+}
+
+/**
+ * Another way to look at the session (session-view.js SESSION_MODES); at $cursor: the conversation at that turn. The
+ * turns stay drawn and kept while another way shows; back on them, the list is laid out again for its width.
+ */
+function setMode(mode, cursor = null) {
+    const sv = state.session;
+    if (!sv || sv.phase !== 'ready' || !SESSION_MODES.some((m) => m.id === mode)) return;
+    sv.mode = mode;
+    sv.filesOpen = false;
+    render();
+    if (mode !== 'conversation') return;
+    requestAnimationFrame(() => {
+        if (sv.dead) return;
+        sv.layout = null;
+        if (Number.isInteger(cursor)) jumpTo(sv, cursor);
+        else drawSoon(sv);
     });
 }
 
@@ -1639,6 +1751,21 @@ registerScreen({
     actions: {
         click: {
             'sv-back': () => back(),
+            'sv-mode': (el) => setMode(el.dataset.mode),
+            'sv-mode-at': (el) => setMode('conversation', Number(el.dataset.turn)),
+            'sv-privacy': () => {
+                const sv = state.session;
+                if (!sv) return;
+                sv.privacyOpen = !sv.privacyOpen;
+                render();
+            },
+            'sv-wrap': () => {
+                const sv = state.session;
+                if (!sv?.dom) return;
+                sv.wrap = !sv.wrap;
+                sv.dom.scroll.classList.toggle('sv-wrap', sv.wrap);
+                render();
+            },
             'sv-follow': (el) => followSession(el.dataset.id, el.dataset.turn === undefined ? null : Number(el.dataset.turn)),
             'sv-files': () => {
                 const sv = state.session;

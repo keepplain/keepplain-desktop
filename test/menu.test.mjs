@@ -33,7 +33,7 @@ test('the sidebar: Home; Workspace; Insights; Settings at the bottom with the ac
 });
 
 test('an index run: one line at the bottom of the sidebar, with a thin bar; its window on a click; screens say only what it changes', () => {
-    assert.deepEqual(runShort({ status: 'running', done: 1357, total: 2027 }), { text: 'Indexing sessions · 1,357 of 2,027', value: 1357, max: 2027 });
+    assert.deepEqual(runShort({ status: 'running', done: 1357, total: 2027 }), { text: 'Indexing · 1,357 of 2,027', full: 'Indexing sessions · 1,357 of 2,027', value: 1357, max: 2027 });
     const ix = read('parts/local-index.js');
     assert.match(ix, /<button class="ix-line \$\{line\.kind\}" data-action="ix-toggle"[^`]*<progress class="progress"|const bar = going && line\.max \? `<progress class="progress"/);
     assert.match(ix, /export function indexNote\(what\) \{[^}]*note-line info/);

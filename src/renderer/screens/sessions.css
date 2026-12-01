@@ -88,7 +88,7 @@
 .ix-row .ix-open .meta > span {
     flex-shrink: 0;
 }
-.ix-row .ix-open .meta > span:first-child:not(.ix-started) {
+.ix-row .ix-open .meta > span:first-child:not(.ix-started):not(.ix-agent) {
     flex-shrink: 1;
     min-width: 6ch;
 }
@@ -220,4 +220,115 @@
     .ix-project select.select {
         width: 100%;
     }
+}
+
+/* Дополнение 17: two lines, the name and under it whose, where, when, how much; the row's menu (⋯) holds Send…. */
+.ix-row .ix-open .meta > .ix-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    min-width: auto;
+    color: var(--fg);
+}
+.ix-row .ix-open .meta > .ix-agent + .sep + span:not(.when):not(.ix-started) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ix-open .what.untitled {
+    color: var(--muted);
+    font-weight: 500;
+}
+.ix-open .grow {
+    gap: 3px;
+}
+.ix-row {
+    cursor: pointer;
+}
+.ix-menu-at {
+    position: relative;
+    flex: none;
+}
+.ix-row .ix-more {
+    color: var(--muted);
+}
+.ix-row .ix-more:hover,
+.ix-row .ix-more[aria-expanded='true'] {
+    color: var(--fg);
+    background: var(--sunken);
+}
+.ix-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 20;
+    min-width: 150px;
+    display: flex;
+    flex-direction: column;
+    padding: var(--s1);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+}
+.ix-menu [role='menuitem'] {
+    all: unset;
+    box-sizing: border-box;
+    padding: var(--s2) var(--s3);
+    border-radius: var(--r);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+}
+.ix-menu [role='menuitem']:hover,
+.ix-menu [role='menuitem']:focus-visible {
+    background: var(--sunken);
+}
+/* The filters in one line, wrapping only when the window is narrow. */
+.ix-filters {
+    flex-wrap: wrap;
+}
+.ix-filters .search {
+    min-width: 220px;
+}
+.ix-pick select.select {
+    width: auto;
+    min-width: 130px;
+}
+.ix-dates {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+}
+.ix-dates input.text {
+    width: 150px;
+}
+/* The keys, a click (or ?) away. */
+.keys-at {
+    position: relative;
+}
+.keys-at .keys-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    width: 320px;
+    padding: var(--s3) var(--s4);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+}
+.keys-at .keys {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.keys-at .keys > span {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
 }

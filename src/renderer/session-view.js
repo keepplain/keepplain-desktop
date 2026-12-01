@@ -296,3 +296,67 @@ export function findNeedles(text, query, { path = null } = {}) {
 
     return [...new Set([...(path ? [path] : []), ...ranked.map(cut)])].slice(0, 8);
 }
+
+/* ---------- Дополнение 17: the head's figures, the ways to look at a session, what the privacy check did ---------- */
+
+const num = (value) => Number(value ?? 0).toLocaleString('en-US');
+const word = (value, one, many = `${one}s`) => (Number(value) === 1 ? one : many);
+
+/**
+ * The head's figures, each a figure and its word, in one even row (sessions.get: stats, tokens, total): prompts, the
+ * messages other sessions sent, tool calls, files changed, turns, tokens, subagents. A figure of none is left out but
+ * prompts, tool calls and turns; what subagents did of it is said in its title. tokensText: how tokens are written short.
+ */
+export function headFigures(stats = {}, tokensUsed = null, total = 0, tokensText = (v) => num(v)) {
+    const sub = (part, all, what) => (part ? `${num(all)} ${what}, ${num(part)} of them by subagents` : null);
+    const t = Number(tokensUsed?.total ?? 0);
+    const st = Number(tokensUsed?.subagents ?? 0);
+    const figures = [
+        { id: 'prompts', value: num(stats.prompts), word: word(stats.prompts ?? 0, 'prompt') },
+        ...(stats.messages ? [{ id: 'messages', value: num(stats.messages), word: word(stats.messages, 'message from sessions', 'messages from sessions') }] : []),
+        { id: 'calls', value: num(stats.calls), word: word(stats.calls ?? 0, 'tool call'), title: sub(stats.subagent_calls, stats.calls, 'tool calls') },
+        ...(stats.files ? [{ id: 'files', value: num(stats.files), word: word(stats.files, 'file changed', 'files changed'), title: sub(stats.subagent_files, stats.files, 'files changed') }] : []),
+        { id: 'turns', value: num(total), word: word(total, 'turn') },
+        ...(t ? [{ id: 'tokens', value: tokensText(t), word: 'tokens', title: `${num(t)} tokens${st ? `, ${num(st)} of them its subagents spent (${st / t < 0.01 ? '<1' : Math.round((st / t) * 100)}%): counted with this session` : ''}` }] : []),
+        ...(stats.subagents ? [{ id: 'subagents', value: num(stats.subagents), word: word(stats.subagents, 'subagent') }] : []),
+    ];
+
+    return figures.map((f) => ({ title: null, ...f }));
+}
+
+/** The ways to look at a session: all of it, the person's prompts alone, the files it changed in order. */
+export const SESSION_MODES = [
+    { id: 'conversation', label: 'Conversation' },
+    { id: 'prompts', label: 'Prompts only' },
+    { id: 'changes', label: 'Changes' },
+];
+
+/** The files a session changed (sessions.files), in the order it first changed each one. */
+export const changesInOrder = (files = []) => [...files].sort((a, b) => (a.first_cursor ?? 0) - (b.first_cursor ?? 0) || String(a.path).localeCompare(String(b.path)));
+
+/**
+ * The privacy line and what it means (sessions.get redacted: {values, home_paths}), as the program does it: the check
+ * ran when the session was read into the index, so the index on this computer keeps it so; a send runs it again on the
+ * agent's file before anything leaves, and keepplain.com checks once more; the agent's own files are only read.
+ */
+export function privacyWords(redacted = {}) {
+    const values = Number(redacted.values ?? 0);
+    const homes = Number(redacted.home_paths ?? 0);
+    const parts = [
+        ...(values ? [`${num(values)} ${word(values, 'value')} replaced with [REDACTED]`] : []),
+        ...(homes ? [`${num(homes)} home ${word(homes, 'folder')} shortened to ~`] : []),
+    ];
+    const line = parts.length ? parts.join(', ') : 'No keys, tokens or addresses found';
+    const found = parts.length
+        ? 'The privacy check did this when the session was read into the index on this computer: the index keeps it so, and what you read and search here is that copy.'
+        : 'The privacy check found nothing to hide when the session was read into the index on this computer.';
+
+    return {
+        line,
+        more: [
+            found,
+            'Sending it runs the same check again on your agent’s file before anything leaves this computer, and keepplain.com checks once more.',
+            'Your agent’s own files are only read: nothing in them is changed.',
+        ],
+    };
+}

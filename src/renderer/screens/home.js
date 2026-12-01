@@ -68,7 +68,7 @@ function loadHome() {
     if (reading) return reading;
     readAt = Date.now();
     reading = (async () => {
-        const [projects, recent, counts] = await Promise.all([serve('sessions.projects'), serve('sessions.list', { tree: true, limit: RECENT }), serve('memory.counts')]);
+        const [projects, recent, counts] = await Promise.all([serve('sessions.projects'), serve('sessions.list', { limit: RECENT }), serve('memory.counts')]);
         hm.counts = counts.ok ? counts.result : null;
         if (projects.ok && recent.ok) {
             Object.assign(hm, { projects: projects.result.projects ?? [], recent: recent.result.sessions ?? [], problem: null });

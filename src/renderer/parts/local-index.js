@@ -239,7 +239,7 @@ export function indexLine() {
     // Read again after an update: said so, with no button (the program goes on by itself until all of it is read).
     if (rebuilding(st)) {
         const p = rebuildProgress(st);
-        return { kind: 'going', text: p.short, value: p.value, max: p.max };
+        return { kind: 'going', text: p.short, full: p.text, value: p.value, max: p.max };
     }
     // A newer version's index: that, before any run's state (this program runs none on it).
     if (st.newer) return idleIndexLine(st);
@@ -314,7 +314,7 @@ export function indexStatusHtml() {
     const bar = going && line.max ? `<progress class="progress" max="${line.max}" value="${line.value}"></progress>` : '';
 
     return `<div class="ix-wrap">
-        <button class="ix-line ${line.kind}" data-action="ix-toggle" aria-expanded="${loc.open}" title="${esc(line.text)}">${lead}<span class="ix-text"><span>${esc(line.text)}</span>${bar}</span></button>
+        <button class="ix-line ${line.kind}" data-action="ix-toggle" aria-expanded="${loc.open}" title="${esc(line.full ?? line.text)}">${lead}<span class="ix-text"><span>${esc(line.text)}</span>${bar}</span></button>
         ${loc.open ? detailsHtml(line) : ''}
     </div>`;
 }
@@ -395,7 +395,7 @@ export function indexBrief() {
     const s = indexState(st);
     if (loc.problem?.kind === 'old') return 'Your sessions will be indexed on this computer once KeepPlain is updated.';
     if (!st || loc.busy === 'enable') return 'Indexing your sessions on this computer…';
-    if (s === 'going') return `${runShort(st.run).text}: it goes on in the background.`;
+    if (s === 'going') return `${runShort(st.run).full}: it goes on in the background.`;
     if (s === 'ready') return `${plural(st.sessions, 'session')} indexed on this computer.`;
     if (!st.enabled && loc.hello?.allowed === false) return 'The index stays off in this window: open KeepPlain on its own to turn it on.';
     if (s === 'stopped' || s === 'failed' || s === 'busy') return 'Indexing did not finish: the sidebar says why.';

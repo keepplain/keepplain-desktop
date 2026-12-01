@@ -541,7 +541,8 @@ document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || !document.querySelector('.shell')) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable;
     const ctrlK = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k';
-    const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
+    // On Sessions, / finds by name in its own list (its field); Ctrl+K still searches inside every session.
+    const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && state.view !== 'sessions';
     if (!ctrlK && !slash) return;
     event.preventDefault();
     event.stopPropagation();

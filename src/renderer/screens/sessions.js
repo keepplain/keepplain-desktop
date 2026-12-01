@@ -7,7 +7,7 @@
 // built yet, or a KeepPlain too old to have one) the list is the one the program reads from the agents' folders, the
 // last 30 days (state.sessions, core.js loadSessions), which the confirmation and Blame read too: those rows can be
 // sent but not opened. The index's list is state.indexed.
-import { AGENTS, LOCALE, agentName, alertHtml, esc, icon, mark, plural, time } from '../lib/html.js';
+import { AGENTS, LOCALE, addIcons, agentName, alertHtml, esc, icon, mark, plural, time } from '../lib/html.js';
 import { refreshLists, virtualList } from '../lib/vlist.js';
 import { loadSessions, render, serve, state } from '../core.js';
 import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
@@ -16,10 +16,14 @@ import { sentHtml } from '../sent-view.js';
 import { distinctNames } from '../projects.js';
 import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, startedWords, treeAt, visibleRows } from '../session-tree.js';
 import { followRun, indexState } from '../setup.js';
+import { NO_FILTERS, PERIODS, bestTitle, filtersOn, listParams } from '../sessions-view.js';
 import { registerScreen } from '../shell.js';
 import { openConfirm } from './confirm.js';
 import { openSession } from './session.js';
 import './sessions.css';
+
+// A row's menu (⋯).
+addIcons({ dots: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>' });
 
 /** How many sessions one sessions.list asks for (serve's most). */
 const PAGE = 500;
@@ -37,6 +41,14 @@ state.indexed = {
     moreError: null,
     query: '',
     agent: 'all',
+    /** The period (sessions-view.js PERIODS), and its dates when it is "Dates…" (date inputs' values). */
+    period: 'any',
+    from: '',
+    to: '',
+    /** The row whose ⋯ menu is open (its id), or null. */
+    menu: null,
+    /** The keys' hint is open. */
+    keys: false,
     /** Where the list was when a session was opened from it. */
     scroll: 0,
 };
@@ -56,8 +68,9 @@ async function loadIndexed({ quiet = false } = {}) {
     if (!p.ok) return failed(p);
     ix.projects = p.result.projects ?? [];
     if (ix.project && !ix.projects.some((x) => x.key === ix.project)) ix.project = null;
-    // Each session under the one that started it (tree): a page is whole trees, total counts trees and found sessions.
-    const params = { ...(ix.project ? { project: ix.project } : {}), tree: true };
+    // The program's own filters (project, agent, period), each session under the one that started it (tree): a page is
+    // whole trees, total counts trees and found sessions.
+    const params = listParams(ix);
     const first = await serve('sessions.list', { ...params, limit: PAGE });
     if (run !== reading) return;
     if (!first.ok) return failed(first);
@@ -114,7 +127,7 @@ function* everySession(trees = ix.list ?? []) {
 }
 
 /** Whether the screen's own filters (an agent, the words typed) are on: found sessions then show inside their trees. */
-const filtering = () => Boolean(ix.query.trim()) || ix.agent !== 'all' || Boolean(ix.project);
+const filtering = () => filtersOn(ix);
 
 /**
  * The trees the filters keep (session-tree.js pruneTree: a session not taken stays, dimmed, above one that is), the
@@ -123,10 +136,10 @@ const filtering = () => Boolean(ix.query.trim()) || ix.agent !== 'all' || Boolea
 function filtered() {
     const q = ix.query.trim().toLowerCase();
     const words = q ? q.split(/\s+/) : [];
+    // The agent and the period are the program's filters (listParams); the words, the names the list holds.
     const test = (x) => {
-        if (ix.agent !== 'all' && x.agent !== ix.agent) return false;
         if (!words.length) return true;
-        const hay = `${x.title ?? ''} ${projectName(x) ?? ''} ${x.task?.title ?? ''}`.toLowerCase();
+        const hay = `${x.title ?? ''} ${bestTitle(x).text} ${projectName(x) ?? ''} ${x.task?.title ?? ''}`.toLowerCase();
         return words.every((w) => hay.includes(w));
     };
     const kept = pruneTrees(ix.list, test).map((t) => ({ t, at: treeAt(t) }));
@@ -143,7 +156,7 @@ const folds = createFolds(globalThis.localStorage);
 let transient = { key: '', map: new Map() };
 function folded() {
     if (!filtering()) return folds;
-    const key = `${ix.query.trim().toLowerCase()}|${ix.agent}|${ix.project ?? ''}`;
+    const key = `${ix.query.trim().toLowerCase()}|${ix.agent}|${ix.project ?? ''}|${ix.period}|${ix.from}|${ix.to}`;
     if (transient.key !== key) transient = { key, map: new Map() };
 
     return transient.map;
@@ -190,37 +203,45 @@ function sizeOf(x) {
  */
 function rowHtml(row, size, day = null) {
     const { x, level } = row;
-    const what = titleOf(x);
+    const name = bestTitle(x);
+    const what = name.text;
     const project = ix.project ? null : projectName(x);
     const sendable = AGENTS[x.agent] && /^[A-Za-z0-9-]{8,100}$/.test(x.id);
     const started = startedWords(x.started_by, { nested: level > 0 });
     const kids = row.shown
-        ? `<span class="ix-kids">${plural(row.all, level ? 'session' : 'session')} it started${row.shown < row.all ? ` · ${row.shown} here` : ''}</span>`
+        ? `<span class="ix-kids">${plural(row.all, 'session')} it started${row.shown < row.all ? ` · ${row.shown} here` : ''}</span>`
         : '';
+    // The second line: whose and where, when, how much.
     const meta = [
+        `<span class="ix-agent">${mark(x.agent, 'xs')}${esc(agentName(x.agent))}</span>`,
         ...(started ? [`<span class="ix-started" title="${esc(started)}">${icon('link', 'sm')}${esc(started)}</span>`] : []),
         ...(project ? [`<span>${esc(project)}</span>`] : []),
         // A session last active on another day than its tree (a child, or the parent of a newer one): its day too.
         `<span class="when"${day && dayHeader(x.at) !== day ? ` title="${esc(new Date(x.at).toLocaleString(LOCALE))}"` : ''}>${day && dayHeader(x.at) !== day ? `${esc(dayHeader(x.at))}, ` : ''}${esc(time(x.at))}</span>`,
         sizeOf(x),
         ...(x.subagents ? [`<span title="Subagents it ran: their work is among its turns">${plural(x.subagents, 'subagent')}</span>`] : []),
-        ...(x.task?.title && x.task.title !== x.title ? [`<span class="ix-task">${esc(x.task.title)}</span>`] : []),
+        ...(x.task?.title && x.task.title !== what && x.task.title !== x.title ? [`<span class="ix-task">${esc(x.task.title)}</span>`] : []),
     ].join('<span class="sep"></span>');
     const fold = row.shown
         ? `<span class="ix-fold" data-action="ix-fold" data-id="${esc(x.id)}" title="${row.open ? 'Fold' : 'Unfold'} the sessions it started" aria-hidden="true">${icon('chevron', 'sm')}</span>`
         : '<span class="ix-fold none" aria-hidden="true"></span>';
     const stop = x.id === ix.stop ? '0' : '-1';
+    // Where the name shown comes from, when it is not the session's own.
+    const named = name.from === 'task' ? ` title="Named after its task${name.own ? `; the session’s own name is “${esc(name.own)}”` : ''}"` : '';
+    const open = ix.menu === x.id;
+    const menu = sendable
+        ? `<span class="ix-menu-at"><button class="btn ghost icon sm ix-more" data-action="ix-menu" data-id="${esc(x.id)}" aria-haspopup="menu" aria-expanded="${open}" title="More" aria-label="More for ${esc(what)}" tabindex="-1">${icon('dots', 'sm')}</button>${open ? `<div class="ix-menu" role="menu"><button role="menuitem" data-action="ix-open-session" data-id="${esc(x.id)}">Open</button><button role="menuitem" data-action="ix-send" data-id="${esc(x.id)}" title="Check what goes and who can see it before anything leaves this computer">Send…</button></div>` : ''}</span>`
+        : '';
 
     return `<div class="session ix-row lvl-${Math.min(level, 3)}${row.match ? '' : ' ix-dim'}${row.open ? ' open' : ''}" role="row" aria-level="${level + 1}" aria-posinset="${row.pos}" aria-setsize="${size ?? row.size}"${row.shown ? ` aria-expanded="${row.open}"` : ''} data-action="ix-row" data-id="${esc(x.id)}" tabindex="${stop}" aria-label="${esc(what)}${row.match ? '' : ' (around a session found)'}${row.shown && !row.open ? `, ${plural(row.all, 'session')} inside` : ''}">
         <span class="ix-cell" role="gridcell">${fold}<button class="ix-open" data-action="ix-open-session" data-id="${esc(x.id)}" title="Open ${esc(what)}" tabindex="-1">
-            ${mark(x.agent, 'sm')}
             <span class="grow">
-                <span class="what">${esc(what)}</span>
+                <span class="what${name.from === null && !x.title ? ' untitled' : ''}"${named}>${esc(what)}</span>
                 <span class="meta">${meta}</span>
                 ${kids && !row.open ? `<span class="meta ix-kids-line">${kids}</span>` : ''}
             </span>
         </button></span>
-        <span class="ix-cell" role="gridcell">${x.sent ? sentHtml(x.sent, { place: 'row' }) : ''}${sendable ? `<button class="btn sm ghost" data-action="ix-send" data-id="${esc(x.id)}" title="Check what goes and who can see it before anything leaves this computer" tabindex="-1">Send…</button>` : ''}</span>
+        <span class="ix-cell" role="gridcell">${x.sent ? sentHtml(x.sent, { place: 'row' }) : ''}${menu}</span>
     </div>`;
 }
 
@@ -267,7 +288,6 @@ function problemHtml() {
 
 function viewSessions() {
     const list = filtered();
-    const agentsHere = [...new Set([...everySession()].map((x) => x.agent))];
     const going = indexState(state.local.status) === 'going';
     const projects = ix.projects ?? [];
     const labels = distinctNames(projects);
@@ -276,10 +296,10 @@ function viewSessions() {
     if (ix.problem) body = problemHtml();
     else if (!ix.list) body = `<div class="list">${'<div class="skeleton"></div>'.repeat(6)}</div>`;
     else if (!list.length) {
-        const searching = ix.query.trim() || ix.agent !== 'all';
+        const searching = filtersOn(ix);
         body = `<div class="empty-state">${icon(searching ? 'search' : 'inbox')}<h2>${searching ? 'No sessions match' : going ? 'Nothing indexed yet' : 'No sessions yet'}</h2>
-            <p class="muted">${searching ? 'Try other words, another agent, or all projects.' : going ? 'Sessions show up here as indexing reads them.' : 'Sessions show up here once you work with a connected agent.'}</p>
-            ${searching ? '<button class="btn" data-action="clear-search">Clear the search</button>' : going ? '' : '<button class="btn" data-action="go" data-view="home">See your agents</button>'}</div>`;
+            <p class="muted">${searching ? 'Try other words, another agent or project, or a longer time.' : going ? 'Sessions show up here as indexing reads them.' : 'Sessions show up here once you work with a connected agent.'}</p>
+            ${searching ? '<button class="btn" data-action="clear-search">Clear the filters</button>' : going ? '' : '<button class="btn" data-action="go" data-view="home">See your agents</button>'}</div>`;
     } else {
         // A day at a time (the day its tree was last active), its header and its card of trees; the rows of the open ones.
         const groups = [];
@@ -297,8 +317,8 @@ function viewSessions() {
         body = virtualList('sessions', {
             count: groups.length,
             // A sent session's state is in its row: a new answer of the site draws the day again.
-            key: (i) => `${groups[i].day}|${groups[i].rows.map((r) => r.x.id + (r.x.sent ? `:${r.x.sent.deleted_on_site ? 'gone' : `${r.x.sent.build?.state ?? 'sent'}${r.x.sent.build?.share ? '+' : ''}`}` : '')).join(',')}|${ix.project ?? ''}`,
-            estimate: (i) => 48 + 63 * groups[i].rows.length,
+            key: (i) => `${groups[i].day}|${groups[i].rows.map((r) => r.x.id + (r.x.id === ix.menu ? '*' : '') + (r.x.sent ? `:${r.x.sent.deleted_on_site ? 'gone' : `${r.x.sent.build?.state ?? 'sent'}${r.x.sent.build?.share ? '+' : ''}`}` : '')).join(',')}|${ix.project ?? ''}`,
+            estimate: (i) => 48 + 66 * groups[i].rows.length,
             html: (i) => `<p class="eyebrow group" id="ix-day-${i}">${esc(groups[i].day)}</p><div class="list" role="treegrid" aria-labelledby="ix-day-${i}">${groups[i].rows.map((r) => rowHtml(r, r.level ? r.size : groups[i].trees.length, groups[i].day)).join('')}</div>`,
             className: 'session-days',
             drawn: keepStop,
@@ -311,21 +331,50 @@ function viewSessions() {
     const taken = ix.list ? countTaken(list) : 0;
     const complete = ix.list && ix.list.length >= ix.total;
     const startedBy = ix.list ? countStarted(list) : 0;
-    const counted = !ix.list ? '' : complete && taken === found ? `${plural(found, 'session')}${startedBy ? `, ${startedBy.toLocaleString('en-US')} of them started by another` : ''}` : `${taken.toLocaleString('en-US')} of ${plural(found, 'session')}`;
+    // With filters on, of every session in the index (index.status); else every one the list holds.
+    const all = Number(state.local.status?.sessions ?? 0) || found;
+    const counted = !ix.list ? '' : filtering() ? `${taken.toLocaleString('en-US')} of ${plural(Math.max(all, taken), 'session')}` : complete && taken === found ? `${plural(found, 'session')}${startedBy ? `, ${startedBy.toLocaleString('en-US')} of them started by another` : ''}` : `${taken.toLocaleString('en-US')} of ${plural(found, 'session')}`;
 
     return `<div class="page">
-        <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer. Open one to read it; Send… shows what would go, and who could see it, before anything leaves.</p></div></header>
+        <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer, the latest active first. Open one to read it.</p></div>${keysButton()}</header>
         ${indexNote('The list fills in as indexing reads your sessions.')}
-        ${ix.problem ? '' : `<div class="toolbar">
-            <div class="search">${icon('search', 'sm')}<input id="search" class="text" type="search" placeholder="Search by name or project" value="${esc(ix.query)}" data-action="search" autocomplete="off" aria-label="Search sessions by name"></div>
-            ${projects.length > 1 ? `<label class="ix-project"><span class="sr">Project</span><select class="select" data-action="ix-project" aria-label="Project">${['<option value="">All projects</option>', ...projects.map((p) => `<option value="${esc(p.key)}" ${p.key === ix.project ? 'selected' : ''}>${esc(labels.get(p.key))} (${p.sessions})</option>`)].join('')}</select></label>` : ''}
-            ${agentsHere.length > 1 ? `<div class="pills">${['all', ...agentsHere].map((a) => `<button class="${ix.agent === a ? 'on' : ''}" data-action="filter-agent" data-agent="${esc(a)}">${a === 'all' ? 'All' : esc(agentName(a))}</button>`).join('')}</div>` : ''}
-            <button class="btn ghost icon" title="Refresh" aria-label="Refresh" data-action="refresh-sessions" ${ix.loading ? 'disabled' : ''}>${ix.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>
-        </div>
+        ${ix.problem ? '' : `${toolbarHtml(projects, labels)}
         <div class="folder-pill muted">${icon('disk', 'sm')}<span>${ix.list && ix.list.length < ix.total && !ix.moreError ? `Reading the list… ${countTaken(pruneTrees(ix.list)).toLocaleString('en-US')} of ${found.toLocaleString('en-US')} sessions` : 'From the index on this computer'}</span><span class="grow"></span><span class="faint">${esc(counted)}</span></div>
         ${ix.moreError ? alertHtml('bad', `Only part of the list came: ${ix.moreError}`) : ''}`}
         ${body}
     </div>`;
+}
+
+/** The filters in one line: the words, the project, the agent, the period (its dates), and one button that clears them. */
+function toolbarHtml(projects, labels) {
+    const agents = (state.local.status?.agents ?? []).filter((a) => a.agent);
+    const range = ix.period === 'range';
+    const option = (value, label, on) => `<option value="${esc(value)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
+
+    return `<div class="toolbar ix-filters">
+            <div class="search">${icon('search', 'sm')}<input id="search" class="text" type="search" placeholder="Find by name or project" value="${esc(ix.query)}" data-action="search" autocomplete="off" aria-label="Find sessions by name or project" aria-keyshortcuts="/"></div>
+            ${projects.length > 1 ? `<label class="ix-project"><span class="sr">Project</span><select class="select" data-action="ix-project" aria-label="Project">${[option('', 'All projects', !ix.project), ...projects.map((p) => option(p.key, `${labels.get(p.key)} (${p.sessions})`, p.key === ix.project))].join('')}</select></label>` : ''}
+            ${agents.length > 1 || ix.agent !== 'all' ? `<label class="ix-pick"><span class="sr">Agent</span><select class="select" data-action="ix-agent" aria-label="Agent">${[option('all', 'All agents', ix.agent === 'all'), ...agents.map((a) => option(a.agent, `${a.agent_name ?? agentName(a.agent)} (${Number(a.sessions ?? 0).toLocaleString('en-US')})`, a.agent === ix.agent))].join('')}</select></label>` : ''}
+            <label class="ix-pick"><span class="sr">When</span><select class="select" data-action="ix-period" aria-label="When">${PERIODS.map((p) => option(p.id, p.label, p.id === ix.period)).join('')}</select></label>
+            ${range ? `<span class="ix-dates"><input class="text" type="date" data-action="ix-from" value="${esc(ix.from)}" ${ix.to ? `max="${esc(ix.to)}"` : ''} aria-label="From"><span class="faint">–</span><input class="text" type="date" data-action="ix-to" value="${esc(ix.to)}" ${ix.from ? `min="${esc(ix.from)}"` : ''} aria-label="To"></span>` : ''}
+            ${filtering() ? '<button class="btn ghost sm" data-action="clear-search">Clear filters</button>' : ''}
+            <button class="btn ghost icon" title="Refresh" aria-label="Refresh" data-action="refresh-sessions" ${ix.loading ? 'disabled' : ''}>${ix.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>
+        </div>`;
+}
+
+/** The keys of the list, a click (or ?) away, as Blame has them. */
+function keysButton() {
+    const keys = [['J K', 'or ↑ ↓ between sessions'], ['→ ←', 'unfold, fold the sessions it started'], ['Enter', 'open the session'], ['/', 'find by name'], ['Esc', 'close'], ['Ctrl K', 'search inside every session'], ['?', 'these keys']];
+
+    return `<span class="keys-at"><button class="btn ghost icon sm" type="button" data-action="ix-keys" title="Keys (?)" aria-label="Keys" aria-expanded="${ix.keys}">?</button>${ix.keys ? `<div class="keys-pop" role="dialog" aria-label="Keys"><div class="keys">${keys.map(([k, w]) => `<span>${k.split(' ').map((x) => `<span class="kbd">${esc(x)}</span>`).join('')} ${esc(w)}</span>`).join('')}</div></div>` : ''}</span>`;
+}
+
+/** The list read again for other filters of the program's own, from its top. */
+function refilter() {
+    ix.list = null;
+    ix.menu = null;
+    document.querySelector('.main')?.scrollTo(0, 0);
+    loadIndexed();
 }
 
 function sendIndexed(id) {
@@ -389,6 +438,30 @@ document.addEventListener('focusin', (event) => {
  */
 function keydown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
+    if (event.key === 'Escape' && (ix.menu || ix.keys)) {
+        const back = ix.menu;
+        Object.assign(ix, { menu: null, keys: false });
+        render();
+        if (back) focusRow(back);
+        return;
+    }
+    if (!typing && event.key === '/') {
+        event.preventDefault();
+        return document.getElementById('search')?.focus();
+    }
+    if (!typing && event.key === '?') {
+        event.preventDefault();
+        ix.keys = !ix.keys;
+        return render();
+    }
+    // J and K as Down and Up; from the field (Down) or from nowhere, to the row the keys were last on.
+    const move = { j: 'ArrowDown', k: 'ArrowUp' }[typing ? '' : event.key] ?? event.key;
+    const onRow = event.target.closest?.('.session-days [role="row"]');
+    if (!onRow && (move === 'ArrowDown' || move === 'ArrowUp') && (!typing || (event.target.id === 'search' && move === 'ArrowDown')) && ix.rows?.length) {
+        event.preventDefault();
+        return focusRow(ix.stop ?? ix.rows[0].x.id);
+    }
     const row = event.target.closest?.('.session-days [role="row"]');
     if (!row || !ix.rows?.length) return;
     const rows = ix.rows;
@@ -397,7 +470,7 @@ function keydown(event) {
     const r = rows[i];
     const cells = [...row.querySelectorAll('[role="gridcell"] button')];
     const inCell = event.target !== row;
-    const key = event.key;
+    const key = move;
     const take = () => event.preventDefault();
     if (inCell) {
         const at = cells.indexOf(event.target);
@@ -533,6 +606,14 @@ for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) {
     }, { capture: true, passive: true });
 }
 
+// A click elsewhere closes the row's menu and the keys.
+document.addEventListener('click', (event) => {
+    if (state.view !== 'sessions' || (!ix.menu && !ix.keys)) return;
+    if (event.target.closest?.('.ix-menu-at, .keys-at')) return;
+    Object.assign(ix, { menu: null, keys: false });
+    render();
+}, true);
+
 registerScreen({
     id: 'sessions',
     nav: { label: 'Sessions', icon: 'list' },
@@ -581,15 +662,29 @@ registerScreen({
                 loadIndexed({ quiet: Boolean(ix.list) });
             },
             'clear-search': () => {
-                Object.assign(ix, { query: '', agent: 'all' });
+                const server = ix.project || ix.agent !== 'all' || ix.period !== 'any';
+                Object.assign(ix, NO_FILTERS);
+                if (server) refilter();
+                else render();
+            },
+            'ix-row': (el) => openSession(el.dataset.id, { back: 'sessions' }),
+            'ix-menu': (el) => {
+                ix.menu = ix.menu === el.dataset.id ? null : el.dataset.id;
+                render();
+                if (ix.menu) document.querySelector('.ix-menu [role="menuitem"]')?.focus();
+            },
+            'ix-keys': () => {
+                ix.keys = !ix.keys;
                 render();
             },
-            'filter-agent': (el) => {
-                ix.agent = el.dataset.agent;
-                render();
+            'ix-open-session': (el) => {
+                ix.menu = null;
+                openSession(el.dataset.id, { back: 'sessions' });
             },
-            'ix-open-session': (el) => openSession(el.dataset.id, { back: 'sessions' }),
-            'ix-send': (el) => sendIndexed(el.dataset.id),
+            'ix-send': (el) => {
+                ix.menu = null;
+                sendIndexed(el.dataset.id);
+            },
             'ix-index': () => turnOn(),
             // The program's own list, while there is no index.
             'send-session': (el) => openConfirm(el.dataset.id, el.dataset.agent),
@@ -597,9 +692,25 @@ registerScreen({
         change: {
             'ix-project': (el) => {
                 ix.project = el.value || null;
-                ix.list = null;
-                document.querySelector('.main')?.scrollTo(0, 0);
-                loadIndexed();
+                refilter();
+            },
+            'ix-agent': (el) => {
+                ix.agent = el.value || 'all';
+                refilter();
+            },
+            'ix-period': (el) => {
+                ix.period = el.value;
+                // Dates chosen: asked once they are there (both open, the list is every session).
+                if (ix.period !== 'range' || ix.from || ix.to) refilter();
+                else render();
+            },
+            'ix-from': (el) => {
+                ix.from = el.value;
+                refilter();
+            },
+            'ix-to': (el) => {
+                ix.to = el.value;
+                refilter();
             },
         },
         input: {
