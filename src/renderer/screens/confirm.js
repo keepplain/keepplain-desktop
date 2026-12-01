@@ -89,7 +89,9 @@ function viewConfirm() {
         return `<div class="page">${head}<div class="card mt"><div class="check-head"><span class="spinner"></span><div><strong>Checking the session for secrets…</strong><div class="small muted">On this computer. Nothing has left yet.</div></div></div></div></div>`;
     }
     if (!p) {
-        return `<div class="page">${head}<div class="mt">${alertHtml('bad', c.error ?? c.sendError)}</div>
+        // A send that failed before the site took it: nothing left, said so; the check runs again before another try.
+        const kept = !c.error && c.sendError && !c.editUrl ? '<p class="muted cf-kept">Nothing was sent: the session is only on this computer. Check it again, then send.</p>' : '';
+        return `<div class="page">${head}<div class="mt">${alertHtml('bad', c.error ?? c.sendError)}</div>${kept}
             <div class="row"><button class="btn" data-action="cancel-confirm">Back</button><button class="btn primary" data-action="retry-preview">Check again</button></div></div>`;
     }
 

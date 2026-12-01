@@ -822,6 +822,8 @@ function blockElement(sv, item) {
     }
     childLines(sv, el, item);
     blameButtons(sv, el, item);
+    // A folded call's command or path, and a run's list of tools, are cut to their line: the whole of each in its title.
+    for (const cut of el.querySelectorAll('summary code, summary .kt-what')) if (!cut.title) cut.title = cut.textContent;
 
     return el;
 }
@@ -1377,6 +1379,8 @@ function copyCode(event) {
     navigator.clipboard?.writeText(code.innerText || code.textContent || '').then(
         () => {
             copy.textContent = 'Copied';
+            // Said aloud too (the toasts are a live region).
+            toast('Copied');
             setTimeout(() => (copy.textContent = 'Copy'), 1500);
         },
         () => toast('Could not copy: the clipboard did not take it.', 'bad'),
@@ -1449,7 +1453,7 @@ function linksHtml(sv) {
     const one = (l) => {
         const missing = l.kind === 'started_by' ? `<span class="faint">another session, not in this computer’s index</span>` : `<span class="faint">a session not in this computer’s index (<code>${esc(String(l.id).slice(0, 8))}</code>)</span>`;
         const at = l.cursor === null || l.cursor === undefined ? '' : ` data-turn="${Number(l.cursor)}"`;
-        const what = l.loading ? '<span class="spinner"></span>' : l.missing ? missing
+        const what = l.loading ? '<span class="spinner"></span><span class="faint">Finding it…</span>' : l.missing ? missing
             : `<button class="link sv-link-to" data-action="sv-follow" data-id="${esc(l.id)}"${at} title="Open it${at ? ' at the turn that started this one' : ''}: ${esc(l.title ?? l.id)}">${l.agent ? mark(l.agent, 'xs') : ''}<span class="clip">${esc(l.title ?? 'Untitled session')}</span></button>`;
         const kind = l.kind === 'started_by' ? (STARTED[l.how] ?? LINKS.started_by) : (LINKS[l.kind] ?? l.kind);
 
@@ -1545,7 +1549,7 @@ function barHtml(sv) {
         : '';
     const changed = sv.changed ? `<div class="note-line">${icon('refresh', 'sm')}<span class="grow">This session went on since you opened it.</span><button class="link" data-action="sv-reload">Open it again</button></div>` : '';
     const tabs = `<div class="pills sv-modes" role="tablist" aria-label="How to look at it">${SESSION_MODES.map((m) => `<button type="button" role="tab" class="${m.id === mode ? 'on' : ''}" aria-selected="${m.id === mode}" data-action="sv-mode" data-mode="${m.id}">${esc(m.label)}</button>`).join('')}</div>`;
-    const conversation = mode === 'conversation'
+    const conversation = mode === 'conversation' && total > 0
         ? `<label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
         <button class="btn sm ghost" type="button" data-action="sv-wrap" aria-pressed="${Boolean(sv.wrap)}" title="Long lines of commands, outputs and diffs: wrapped, or one line each to scroll along">Wrap long lines</button>
         ${(sv.info.stats?.calls ?? 0) > 5 ? `<button class="btn sm ghost" data-action="sv-expand" aria-pressed="${sv.expanded}">${sv.expanded ? 'Fold tool calls' : 'Show all tool calls'}</button>` : ''}`
@@ -1634,7 +1638,7 @@ function viewSession() {
 
     const mode = sv.mode ?? 'conversation';
 
-    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div class="sv-conv"${mode === 'conversation' ? '' : ' hidden'}><div data-keep="sv-body"></div></div>${mode === 'prompts' ? promptsModeHtml(sv) : mode === 'changes' ? changesModeHtml(sv) : ''}</div>`;
+    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div class="sv-conv"${mode === 'conversation' ? '' : ' hidden'}>${!sv.store.total && !hasUnplaced(sv.subs) ? '<p class="muted sv-none">This session has no turns KeepPlain could read: its file is empty, or it could not be read (a broken or cut-off file). Your agent’s own file is as it was.</p>' : ''}<div data-keep="sv-body"></div></div>${mode === 'prompts' ? promptsModeHtml(sv) : mode === 'changes' ? changesModeHtml(sv) : ''}</div>`;
 }
 
 /* ---------- the screen ---------- */
@@ -1693,6 +1697,15 @@ function keydown(event) {
     }
     if (!sv || event.ctrlKey || event.metaKey || event.altKey) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
+    // Escape closes what is open over the session first (its files, what the privacy check did), the focus back on what
+    // opened it; with nothing open, back.
+    if (event.key === 'Escape' && !typing && sv.phase === 'ready' && (sv.filesOpen || sv.privacyOpen)) {
+        const was = sv.filesOpen ? '.sv-files-btn' : '.sv-privacy';
+        Object.assign(sv, { filesOpen: false, privacyOpen: false });
+        render();
+        document.querySelector(was)?.focus({ preventScroll: true });
+        return;
+    }
     if (event.key === 'Escape' && !typing) return back();
     if (sv.phase !== 'ready' || typing) return;
     if (event.key === 'j' || event.key === 'k') {
@@ -1715,6 +1728,7 @@ function keydown(event) {
 
 registerScreen({
     id: 'session',
+    keys: [["J K","the next, the previous prompt"], ["G","go to a turn by its number"], ["Home End","the start, the end of the session"], ["Alt ←","back to where it was opened from"], ["Esc","back"]],
     // Opened from Search, Search stays lit in the sidebar; from a task, Tasks; from anywhere else (Blame too), Sessions.
     get navAs() {
         const back = state.session?.back;

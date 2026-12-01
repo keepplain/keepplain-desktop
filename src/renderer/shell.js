@@ -53,6 +53,11 @@ export function registerActions(byEvent) {
 }
 
 const current = () => screens.get(state.view);
+/** The screen shown (its keys for "?", its field for "/"). */
+export const currentScreen = () => current();
+/** What is drawn over every screen: the app's own window (parts/modal.js). */
+let overlay = () => '';
+export const setOverlay = (fn) => (overlay = fn);
 
 /** Elements screens keep across renders: name → element (null forgets it). */
 const kept = new Map();
@@ -171,7 +176,7 @@ function sidebar() {
             ${updateBadge()}
             <button class="side-foot" data-action="go" data-view="settings" title="${user ? `@${esc(user)}: account and settings` : 'Not signed in: settings'}"><span class="avatar">${esc((user ?? '?').charAt(0).toUpperCase())}</span><span class="who"><span class="who-name">${user ? `@${esc(user)}` : 'Not signed in'}</span>
                 <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : away ? 'Site not answering' : esc(siteHost())}</span></span>
-                ${state.loading ? '<span class="spinner"></span>' : ''}</button>
+                ${state.loading ? '<span class="spinner"></span><span class="sr">Checking your account…</span>' : ''}</button>
         </div>
     </aside>`;
 }
@@ -207,7 +212,7 @@ function render() {
     // page (a run's progress, an index.status asked), it stays where it is instead of rising again (it blinked).
     const shown = new Set([...root.querySelectorAll('[data-enter]')].map((el) => el.dataset.enter));
     const toasts = `<div class="toasts" role="status">${state.toasts.map((t) => `<div class="toast ${t.kind}" data-enter="toast:${esc(t.text)}">${icon(t.kind === 'bad' ? 'alert' : 'check', 'sm')}${esc(t.text)}</div>`).join('')}</div>`;
-    const html = screen.frame === false ? screen.view() + toasts : `<div class="shell${room.sideMini ? ' mini' : ''}">${sidebar()}<main class="main">${screen.view()}</main></div>${toasts}`;
+    const html = screen.frame === false ? screen.view() + overlay() + toasts : `<div class="shell${room.sideMini ? ' mini' : ''}">${sidebar()}<main class="main">${screen.view()}</main></div>${overlay()}${toasts}`;
     if (!drawAround(root, html)) {
         root.innerHTML = html;
         restoreKept(root, keptScroll, focused);
@@ -215,6 +220,8 @@ function render() {
     for (const el of root.querySelectorAll('[data-enter]')) if (shown.has(el.dataset.enter)) el.classList.add('entered');
     // A part's share of a bar: the page may set no style of its own (the CSP), the script may.
     for (const el of root.querySelectorAll('[data-grow]')) el.style.flexGrow = el.dataset.grow;
+    // A switch is said as one (on, off), not as a box to tick.
+    for (const el of root.querySelectorAll('.switch input[type="checkbox"]:not([role])')) el.setAttribute('role', 'switch');
     // Long lists get their items before the scroll goes back, so the page is as tall as before.
     mountLists(root);
     const main = root.querySelector('.main');

@@ -87,7 +87,7 @@ function viewLimits() {
     const codex = l.agent === 'codex';
     const pills = `<div class="pills">${Object.entries(AGENT_NAMES).map(([a, name]) => `<button class="${l.agent === a ? 'on' : ''}" data-action="limits-agent" data-agent="${a}">${name}</button>`).join('')}</div>`;
     const head = `<header class="page-head"><div class="grow"><h1>Plan limits</h1><p class="sub">What a percent of your ${codex ? 'ChatGPT plan in Codex' : 'Claude plan'} is worth, measured on this computer.</p></div>
-        <div class="head-actions">${pills}${st?.installed ? `<button class="btn ghost icon" title="Measure again" aria-label="Measure again" data-action="limits-reload" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>` : ''}</div></header>`;
+        <div class="head-actions">${pills}${st?.installed ? `<button class="btn ghost icon" title="Measure again" aria-label="Measure again" data-action="limits-reload" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span><span class="sr">Measuring…</span>' : icon('refresh', 'sm')}</button>` : ''}</div></header>`;
     if (l.error && !st) return page(head + alertHtml('bad', l.error));
     if (!st) return page(`${head}<div class="card loading-card"><span class="spinner"></span><span class="muted">Reading what was recorded…</span></div>`);
     if (!st.installed) {

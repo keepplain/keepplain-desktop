@@ -291,7 +291,7 @@ function detailsHtml(line) {
 
     return `<div class="ix-pop" data-enter="ix-pop" role="dialog" aria-label="Index on this computer">
         <div class="ix-pop-head">${icon('disk', 'sm')}<strong>Index on this computer</strong><button class="btn ghost icon sm" data-action="ix-toggle" aria-label="Close">${icon('x', 'sm')}</button></div>
-        ${line.kind === 'going' && st?.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}"></progress>` : ''}
+        ${line.kind === 'going' && st?.run?.total ? `<progress class="progress" max="${Number(st.run.total)}" value="${Number(st.run.done ?? 0)}" aria-label="Sessions indexed"></progress>` : ''}
         <div class="ix-pop-body small">${body}${refreshed}${error}</div>
         ${action ? `<div class="ix-pop-foot">${action}</div>` : ''}
     </div>`;
@@ -311,7 +311,7 @@ export function indexStatusHtml() {
     if (!line) return '';
     const going = line.kind === 'going';
     const lead = going ? '<span class="spinner"></span>' : icon(line.kind === 'done' ? 'check' : line.kind === 'bad' ? 'alert' : line.kind === 'warn' ? 'alert' : 'disk', 'sm');
-    const bar = going && line.max ? `<progress class="progress" max="${line.max}" value="${line.value}"></progress>` : '';
+    const bar = going && line.max ? `<progress class="progress" max="${line.max}" value="${line.value}" aria-label="Sessions indexed"></progress>` : '';
 
     return `<div class="ix-wrap">
         <button class="ix-line ${line.kind}" data-action="ix-toggle" aria-expanded="${loc.open}" title="${esc(line.full ?? line.text)}">${lead}<span class="ix-text"><span>${esc(line.text)}</span>${bar}</span></button>
@@ -441,5 +441,7 @@ document.addEventListener('keydown', (event) => {
     if (loc.open && event.key === 'Escape') {
         loc.open = false;
         render();
+        // Back to the line that opened the details.
+        document.querySelector('.ix-line')?.focus({ preventScroll: true });
     }
 });

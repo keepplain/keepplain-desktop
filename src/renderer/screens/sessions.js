@@ -15,9 +15,10 @@ import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { sentHtml } from '../sent-view.js';
 import { distinctNames } from '../projects.js';
 import { countAll, countStarted, countTaken, createFolds, isOpen, pruneTrees, startedWords, treeAt, visibleRows } from '../session-tree.js';
-import { followRun, indexState } from '../setup.js';
+import { followRun, indexState, indexStateWords } from '../setup.js';
 import { NO_FILTERS, PERIODS, bestTitle, filtersOn, listParams } from '../sessions-view.js';
 import { go, registerScreen } from '../shell.js';
+import { showKeys } from '../parts/shortcuts.js';
 import { openConfirm } from './confirm.js';
 import { openSession } from './session.js';
 import './sessions.css';
@@ -297,7 +298,9 @@ function viewSessions() {
     else if (!ix.list) body = `<div class="list">${'<div class="skeleton"></div>'.repeat(6)}</div>`;
     else if (!list.length) {
         const searching = filtersOn(ix);
-        body = `<div class="empty-state">${icon(searching ? 'search' : 'inbox')}<h2>${searching ? 'No sessions match' : going ? 'Nothing indexed yet' : 'No sessions yet'}</h2>
+        // The index not read through (cleared, stopped, a full disk): its own words, the same as the sidebar's, and its step.
+        const held = !searching && !going && state.local.status?.enabled ? indexStateWords(state.local.status.index, { error: state.local.status.run?.error ?? null }) : null;
+        body = held ? `<div class="empty-state">${icon('disk')}<h2>${esc(held.title)}</h2><p class="muted">${esc(held.text)}</p>${held.action ? `<button class="btn primary" data-action="${held.action[0]}" ${state.local.busy ? 'disabled' : ''}>${esc(held.action[1])}</button>` : ''}</div>` : `<div class="empty-state">${icon(searching ? 'search' : 'inbox')}<h2>${searching ? 'No sessions match' : going ? 'Nothing indexed yet' : 'No sessions yet'}</h2>
             <p class="muted">${searching ? 'Try other words, another agent or project, or a longer time.' : going ? 'Sessions show up here as indexing reads them.' : 'Sessions show up here once you work with a connected agent.'}</p>
             ${searching ? '<button class="btn" data-action="clear-search">Clear the filters</button>' : going ? '' : '<button class="btn" data-action="go" data-view="home">See your agents</button>'}</div>`;
     } else {
@@ -335,11 +338,11 @@ function viewSessions() {
     const all = Number(state.local.status?.sessions ?? 0) || found;
     const counted = !ix.list ? '' : filtering() ? `${taken.toLocaleString('en-US')} of ${plural(Math.max(all, taken), 'session')}` : complete && taken === found ? `${plural(found, 'session')}${startedBy ? `, ${startedBy.toLocaleString('en-US')} of them started by another` : ''}` : `${taken.toLocaleString('en-US')} of ${plural(found, 'session')}`;
 
-    return `<div class="page">
+    return `<div class="page wide">
         <header class="page-head"><div class="grow"><h1>Sessions</h1><p class="sub">Every session of your agents on this computer, the latest active first. Open one to read it.</p></div>${keysButton()}</header>
         ${indexNote('The list fills in as indexing reads your sessions.')}
         ${ix.problem ? '' : `${toolbarHtml(projects, labels)}
-        <div class="folder-pill muted">${icon('disk', 'sm')}<span>${ix.list && ix.list.length < ix.total && !ix.moreError ? `Reading the list… ${countTaken(pruneTrees(ix.list)).toLocaleString('en-US')} of ${found.toLocaleString('en-US')} sessions` : 'From the index on this computer'}</span><span class="grow"></span><span class="faint">${esc(counted)}</span></div>
+        <div class="folder-pill muted">${icon('disk', 'sm')}<span>${ix.list && ix.list.length < ix.total && !ix.moreError ? `Reading the list… ${countTaken(pruneTrees(ix.list)).toLocaleString('en-US')} of ${found.toLocaleString('en-US')} sessions` : 'From the index on this computer'}</span><span class="grow"></span><span class="faint" aria-live="polite">${esc(counted)}</span></div>
         ${ix.moreError ? alertHtml('bad', `Only part of the list came: ${ix.moreError}`) : ''}`}
         ${body}
     </div>`;
@@ -358,15 +361,13 @@ function toolbarHtml(projects, labels) {
             <label class="ix-pick"><span class="sr">When</span><select class="select" data-action="ix-period" aria-label="When">${PERIODS.map((p) => option(p.id, p.label, p.id === ix.period)).join('')}</select></label>
             ${range ? `<span class="ix-dates"><input class="text" type="date" data-action="ix-from" value="${esc(ix.from)}" ${ix.to ? `max="${esc(ix.to)}"` : ''} aria-label="From"><span class="faint">–</span><input class="text" type="date" data-action="ix-to" value="${esc(ix.to)}" ${ix.from ? `min="${esc(ix.from)}"` : ''} aria-label="To"></span>` : ''}
             ${filtering() ? '<button class="btn ghost sm" data-action="clear-search">Clear filters</button>' : ''}
-            <button class="btn ghost icon" title="Refresh" aria-label="Refresh" data-action="refresh-sessions" ${ix.loading ? 'disabled' : ''}>${ix.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>
+            <button class="btn ghost icon" title="Refresh" aria-label="Refresh" data-action="refresh-sessions" ${ix.loading ? 'disabled' : ''}>${ix.loading ? '<span class="spinner"></span><span class="sr">Reading…</span>' : icon('refresh', 'sm')}</button>
         </div>`;
 }
 
 /** The keys of the list, a click (or ?) away, as Blame has them. */
 function keysButton() {
-    const keys = [['J K', 'or ↑ ↓ between sessions'], ['→ ←', 'unfold, fold the sessions it started'], ['Enter', 'open the session'], ['/', 'find by name'], ['Esc', 'close'], ['Ctrl K', 'search inside every session'], ['?', 'these keys']];
-
-    return `<span class="keys-at"><button class="btn ghost icon sm" type="button" data-action="ix-keys" title="Keys (?)" aria-label="Keys" aria-expanded="${ix.keys}">?</button>${ix.keys ? `<div class="keys-pop" role="dialog" aria-label="Keys"><div class="keys">${keys.map(([k, w]) => `<span>${k.split(' ').map((x) => `<span class="kbd">${esc(x)}</span>`).join('')} ${esc(w)}</span>`).join('')}</div></div>` : ''}</span>`;
+    return '<span class="keys-at"><button class="btn ghost icon sm" type="button" data-action="ix-keys" title="Keys (?)" aria-label="Keys" aria-haspopup="dialog">?</button></span>';
 }
 
 /**
@@ -461,8 +462,7 @@ function keydown(event) {
     }
     if (!typing && event.key === '?') {
         event.preventDefault();
-        ix.keys = !ix.keys;
-        return render();
+        return showKeys();
     }
     // J and K as Down and Up; from the field (Down) or from nowhere, to the row the keys were last on.
     const move = { j: 'ArrowDown', k: 'ArrowUp' }[typing ? '' : event.key] ?? event.key;
@@ -625,6 +625,8 @@ document.addEventListener('click', (event) => {
 
 registerScreen({
     id: 'sessions',
+    find: '#search',
+    keys: [["J K","or ↑ ↓ between sessions"], ["→ ←","unfold, fold the sessions it started"], ["Enter","open the session"], ["/","find by name or project"]],
     nav: { label: 'Sessions', icon: 'list' },
     view: viewSessions,
     enter() {
@@ -682,10 +684,7 @@ registerScreen({
                 render();
                 if (ix.menu) document.querySelector('.ix-menu [role="menuitem"]')?.focus();
             },
-            'ix-keys': () => {
-                ix.keys = !ix.keys;
-                render();
-            },
+            'ix-keys': () => showKeys(),
             'ix-open-session': (el) => {
                 ix.menu = null;
                 openSession(el.dataset.id, { back: 'sessions' });

@@ -6,7 +6,7 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    max-width: calc(1180px + 2 * var(--page-x));
+    max-width: calc(1680px + 2 * var(--page-x));
     padding-top: var(--s5);
     padding-bottom: 0;
 }
@@ -150,7 +150,7 @@
     color: var(--fg);
 }
 .sv-privacy:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
 .sv-privacy > .i:last-child {
@@ -212,7 +212,7 @@ button.sv-fig:hover span {
     text-decoration: underline;
 }
 button.sv-fig:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
 button.sv-fig .i {
@@ -340,7 +340,7 @@ button.sv-fig .i {
     background: var(--sunken);
 }
 .sv-mode-row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: -2px;
 }
 .sv-mode-row .sv-pn {
@@ -595,7 +595,7 @@ button.sv-fig .i {
     outline: none;
 }
 .sv-scroll.sv-tabbed:focus-visible {
-    outline: 2px solid var(--accent-line);
+    outline: 2px solid var(--focus);
 }
 
 /* The site's turns on the app's colours (what TRANSCRIPT_TURNS_NEEDS asks for, in both themes: these follow them),
@@ -789,4 +789,15 @@ button.sv-fig .i {
 .sv-scroll .kt-steps > summary .kt-err::before {
     content: '✕ ';
     font-weight: 700;
+}
+
+/* A code block in a call's output keeps its own Copy over itself, not over the output's row of tools. */
+.sv-scroll .kt-out .kt-code {
+    position: relative;
+}
+
+/* A session with no turns KeepPlain could read: said in its place. */
+.sv-none {
+    margin: var(--s5) 0 0;
+    max-width: 68ch;
 }

@@ -28,7 +28,9 @@ test('the head’s figures: a figure and its word each, prompts, tool calls and 
 test('each way to look at a session shows its own: the conversation, the prompts alone, the files changed in order', () => {
     assert.deepEqual(SESSION_MODES.map((m) => [m.id, m.label]), [['conversation', 'Conversation'], ['prompts', 'Prompts only'], ['changes', 'Changes']]);
     // The turns stay drawn and kept, hidden, while another way shows; that way's own panel in their place.
-    assert.match(screen, /<div class="sv-conv"\$\{mode === 'conversation' \? '' : ' hidden'\}><div data-keep="sv-body"><\/div><\/div>\$\{mode === 'prompts' \? promptsModeHtml\(sv\) : mode === 'changes' \? changesModeHtml\(sv\) : ''\}/);
+    assert.match(screen, /<div class="sv-conv"\$\{mode === 'conversation' \? '' : ' hidden'\}>[^\n]*?<div data-keep="sv-body"><\/div><\/div>\$\{mode === 'prompts' \? promptsModeHtml\(sv\) : mode === 'changes' \? changesModeHtml\(sv\) : ''\}/);
+    // A session with no turns read says so, in place of the turns (Дополнение 20).
+    assert.match(screen, /!sv\.store\.total && !hasUnplaced\(sv\.subs\) \? '<p class="muted sv-none">This session has no turns KeepPlain could read/);
     assert.match(screen, /function promptsModeHtml\(sv\) \{[\s\S]*?sv\.prompts\.map\(row\)/);
     assert.match(screen, /function changesModeHtml\(sv\) \{[\s\S]*?changesInOrder\(sv\.files\)\.map\(row\)/);
     // Hidden, the turns are not measured (they would be kept as 0 tall, and the conversation would come back empty).

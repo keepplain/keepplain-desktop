@@ -16,7 +16,7 @@ import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
 import { indexState } from '../setup.js';
 import { WHERE, addPage, changedGroups, createSearcher, markedHtml, openAt, outcome, pathParams, queryParams, subagentWhere, whoseTurn } from '../search-view.js';
-import { go, keepElement, registerScreen } from '../shell.js';
+import { currentScreen, go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
 import { openBlame } from '../blame-link.js';
 import { openTask as openTaskPage } from '../task-link.js';
@@ -312,7 +312,7 @@ function paint() {
                 peek === false ? '' : `<button class="btn primary" data-action="sr-everywhere">Search all projects</button>`,
             );
         } else if (o.kind === 'none') {
-            html = emptyHtml('search', a.changed?.tasks.length ? 'No other words found' : 'Nothing found', `No session in ${where} has these words. Try fewer words, or another one for the same thing.`);
+            html = emptyHtml('search', a.changed?.tasks.length ? 'No other words found' : 'Nothing found', `No session in ${a.params.project ? esc(here()) : 'any project'} has these words. Try fewer words, or another one for the same thing.`);
         } else {
             const what = o.kind === 'recent' ? `Latest tasks in ${where}` : o.kind === 'common' ? `These words are too common to search by: the latest tasks in ${where}` : `Best matches in ${where}`;
             status = `<span class="sr-what">${what}</span>`;
@@ -541,11 +541,14 @@ document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || !document.querySelector('.shell')) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable;
     const ctrlK = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k';
-    // On Sessions, / finds by name in its own list (its field); Ctrl+K still searches inside every session.
-    const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && state.view !== 'sessions';
+    const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
     if (!ctrlK && !slash) return;
     event.preventDefault();
     event.stopPropagation();
+    // "/" goes to the field of the screen shown, where it has one (Sessions' name filter); Ctrl+K always to Search.
+    const field = slash ? currentScreen()?.find : null;
+    const el = field ? document.querySelector(field) : null;
+    if (el) return el.focus();
     openSearch();
 }, true);
 
@@ -588,6 +591,8 @@ function viewSearch() {
 
 registerScreen({
     id: 'search',
+    find: '.sr-input',
+    keys: [["↓","from the field to the results"], ["↑ ↓","between results"], ["Enter","open the first result, or the one the keys are on"], ["Esc","clear the field"]],
     nav: { label: 'Search', icon: 'search' },
     view: viewSearch,
     enter() {

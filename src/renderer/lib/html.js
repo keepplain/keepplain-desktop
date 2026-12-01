@@ -79,7 +79,7 @@ export const agentName = (id) => AGENTS[id]?.name ?? id;
  */
 export const agentClass = (agent) => (AGENTS[agent] ? `ag-${agent}` : agent ? 'ag-other' : 'ag-none');
 export const mark = (id, cls = '') => `<span class="mark ${agentClass(id)}${cls ? ` ${cls}` : ''}" aria-hidden="true">${esc(AGENTS[id]?.mark ?? '?')}</span>`;
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word) => `${typeof n === 'number' ? n.toLocaleString('en-US') : n} ${word}${Number(n) === 1 ? '' : 's'}`;
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function ago(iso) {

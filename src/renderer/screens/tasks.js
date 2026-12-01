@@ -816,6 +816,7 @@ export function openDoubts() {
 
 registerScreen({
     id: 'tasks',
+    keys: [["↑ ↓","between tasks"], ["Home End","the first, the last"], ["Enter","open"], ["Ctrl Z","undo the last answer"]],
     nav: { label: 'Tasks', icon: 'tasks', badge: () => tk.doubtCount ?? state.local.status?.doubts ?? 0 },
     view: viewTasks,
     enter() {

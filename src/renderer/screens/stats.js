@@ -112,7 +112,7 @@ function costHtml(spend, cls = '') {
 /** The title and the period, one line. */
 function headHtml() {
     return `<header class="page-head"><div class="grow"><h1>Statistics</h1><p class="sub">The tokens your agents spent on this computer, from the sessions in the index. None of it is sent.</p></div>
-        <div class="head-actions">${sx.loading ? '<span class="spinner" aria-label="Reading"></span>' : ''}<div class="pills" role="group" aria-label="Period">${PERIODS.map((p) => `<button id="stx-period-${p.id}" class="${sx.period === p.id ? 'on' : ''}" data-action="stx-period" data-id="${p.id}" aria-pressed="${sx.period === p.id}">${p.label}</button>`).join('')}</div></div></header>`;
+        <div class="head-actions">${sx.loading ? '<span class="small muted stx-reading" role="status"><span class="spinner"></span> Reading…</span>' : ''}<div class="pills" role="group" aria-label="Period">${PERIODS.map((p) => `<button id="stx-period-${p.id}" class="${sx.period === p.id ? 'on' : ''}" data-action="stx-period" data-id="${p.id}" aria-pressed="${sx.period === p.id}">${p.label}</button>`).join('')}</div></div></header>`;
 }
 
 /** What the figures are narrowed to, each with its way back. */
@@ -180,6 +180,7 @@ function daysHtml(u) {
                 ${bars}
                 <div class="stx-tip small" role="tooltip" hidden></div>
             </div>
+            <table class="sr"><caption>By day</caption><thead><tr><th scope="col">Day</th><th scope="col">API equivalent</th><th scope="col">Tokens</th></tr></thead><tbody>${days.filter((d) => !d.empty).map((d) => `<tr><th scope="row">${esc(dateWords(d.date))}</th><td>${esc(d.usd === null ? 'no price' : money(d.usd ?? 0))}</td><td>${esc(tokens(d.tokens))}</td></tr>`).join('')}</tbody></table>
         </div>
         <div class="stx-axis small faint"><span>${esc(label(days[0]))}</span>${days.length > 2 ? `<span>${esc(label(mid))}</span>` : ''}<span>${esc(label(days.at(-1)))}</span></div>
         <p class="small faint m0">Days are this computer’s (${esc(u.period?.tz ?? localZone())}). A day opens its sessions.</p>
@@ -209,7 +210,7 @@ function headRow(table, cols) {
         return `<button type="button" class="stx-th ${cls}${on ? ' on' : ''}" data-action="stx-sort" data-table="${table}" data-key="${key}" aria-sort="${on ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" title="Sort by ${label.toLowerCase()}">${label}${on ? (s.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
     };
 
-    return `<div class="stx-tr stx-thead" role="row">${cols.map(th).join('')}</div>`;
+    return `<div class="stx-tr stx-thead">${cols.map(th).join('')}</div>`;
 }
 
 /** A row's figures: tokens, API equivalent, its part of the period's cost with a thin bar. */
@@ -229,7 +230,7 @@ function modelsHtml(u) {
         const entry = familyOf(m);
         const on = sx.model === m.model;
         return `<div class="stx-item${on ? ' on' : ''}">
-            <div class="stx-tr" role="row">
+            <div class="stx-tr">
                 <button class="stx-name stx-pick stx-c-name" data-action="stx-model" data-id="${esc(m.model)}" data-label="${esc(m.name ?? m.model)}" aria-pressed="${on}" title="${on ? 'Show every model again' : `Only ${esc(m.name ?? m.model)}: every figure narrowed to it`}"><span>${esc(m.name ?? m.model)}</span>${entry ? `<span class="badge warn stx-family" title="${esc(family)}">Priced as ${esc(entry)}</span>` : ''}</button>
                 ${figuresHtml(m, u.total)}
                 <button class="btn ghost xs stx-c-act stx-pricebtn" data-action="stx-price" data-id="${esc(m.model)}" aria-expanded="${open}" aria-label="The price of ${esc(m.name ?? m.model)}">Price${icon('chevron', 'sm')}</button>
@@ -260,7 +261,7 @@ function agentsHtml(u) {
     const rows = sortRows(u.agents, sx.sort.agents?.key, sx.sort.agents?.dir, (a) => a.agent_name || agentName(a.agent)).map((a) => {
         const name = a.agent_name || agentName(a.agent);
         const on = sx.agent === a.agent;
-        return `<div class="stx-tr${on ? ' on' : ''}" role="row"><button class="stx-name stx-pick stx-c-name" data-action="stx-agent-sessions" data-id="${esc(a.agent)}" title="${esc(name)}’s sessions of the period">${AGENTS[a.agent] ? mark(a.agent, 'xs') : ''}<span>${esc(name)}</span></button>
+        return `<div class="stx-tr${on ? ' on' : ''}"><button class="stx-name stx-pick stx-c-name" data-action="stx-agent-sessions" data-id="${esc(a.agent)}" title="${esc(name)}’s sessions of the period">${AGENTS[a.agent] ? mark(a.agent, 'xs') : ''}<span>${esc(name)}</span></button>
             ${figuresHtml(a, u.total)}
             <button class="btn ghost xs stx-c-act" data-action="stx-agent" data-id="${esc(a.agent)}" data-label="${esc(name)}" aria-pressed="${on}" title="${on ? 'Every agent again' : `Every figure here narrowed to ${esc(name)}`}">${on ? 'All agents' : 'Only this'}</button></div>`;
     }).join('');
@@ -280,7 +281,7 @@ function projectsHtml(u) {
         const key = p.project?.key ?? '';
         const name = projectName(p.project);
         const on = Boolean(key) && sx.project === key;
-        return `<div class="stx-tr${on ? ' on' : ''}" role="row" title="${esc(p.project?.root ?? '')}">${key ? `<button class="stx-name stx-pick stx-c-name" data-action="stx-project-sessions" data-id="${esc(key)}" title="${esc(name)}’s sessions of the period">` : '<span class="stx-name stx-c-name">'}<span>${esc(name)}</span>${key ? '</button>' : '</span>'}
+        return `<div class="stx-tr${on ? ' on' : ''}" title="${esc(p.project?.root ?? '')}">${key ? `<button class="stx-name stx-pick stx-c-name" data-action="stx-project-sessions" data-id="${esc(key)}" title="${esc(name)}’s sessions of the period">` : '<span class="stx-name stx-c-name">'}<span>${esc(name)}</span>${key ? '</button>' : '</span>'}
             ${figuresHtml(p, u.total)}
             ${key ? `<button class="btn ghost xs stx-c-act" data-action="stx-project" data-id="${esc(key)}" data-label="${esc(name)}" aria-pressed="${on}" title="${on ? 'Every project again' : `Every figure here narrowed to ${esc(name)}`}">${on ? 'All projects' : 'Only this'}</button>` : '<span class="stx-c-act"></span>'}</div>`;
     }).join('');
@@ -321,12 +322,12 @@ function problemHtml() {
 
 function viewStats() {
     const going = indexState(state.local.status) === 'going';
-    if (sx.problem) return `<div class="page stx-page">${headHtml()}${problemHtml()}</div>`;
+    if (sx.problem) return `<div class="page wide stx-page">${headHtml()}${problemHtml()}</div>`;
     const u = sx.usage;
-    if (!u) return `<div class="page stx-page">${headHtml()}<div class="stats">${'<div class="stat skeleton"></div>'.repeat(3)}</div></div>`;
+    if (!u) return `<div class="page wide stx-page">${headHtml()}<div class="stats">${'<div class="stat skeleton"></div>'.repeat(3)}</div></div>`;
     if (!Number(u.total.tokens)) {
         const narrowed = sx.model || sx.agent || sx.project;
-        return `<div class="page stx-page">${headHtml()}${chipsHtml()}
+        return `<div class="page wide stx-page">${headHtml()}${chipsHtml()}
             <div class="empty-state">${icon('chart')}<h2>No tokens in ${esc(periodWords())}${narrowed ? ' for what is chosen' : ''}</h2>
             <p class="muted">${going ? 'Indexing is reading your sessions: their tokens show up as it goes.' : 'No session of the index spent tokens then.'}</p>
             ${sx.period !== 'all' ? '<button class="btn" id="stx-show-all" data-action="stx-period" data-id="all">Show all time</button>' : ''}</div>
@@ -334,7 +335,7 @@ function viewStats() {
             ${pricesLineHtml(u.prices)}</div>`;
     }
 
-    return `<div class="page stx-page">${headHtml()}${chipsHtml()}
+    return `<div class="page wide stx-page">${headHtml()}${chipsHtml()}
         ${totalsHtml(u)}
         ${daysHtml(u)}
         <div class="stx-grid">${kindsHtml(u)}${agentsHtml(u)}</div>

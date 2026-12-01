@@ -12,7 +12,7 @@ import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-ind
 import { indexState, indexStateWords, runProgress } from '../setup.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { AFTER_CLEAR, FREE_APART, FREE_PARTS, PARTS, clearOutcome, createClearing, freeUp, keepConfirm, keepFailed, keepLabel, keepOptions, kindOf, partCount, partOf, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
-import { modalHtml, openModal } from '../parts/modal.js';
+import { openModal } from '../parts/modal.js';
 import './storage.css';
 
 /** Projects a part shows before "All N projects". */
@@ -136,7 +136,7 @@ function freeUpWindow() {
     const row = (name, extra = '') => {
         const part = u.parts[name] ?? {};
         const off = !has(name) || (name === 'index' && !Number(part.sessions ?? 0));
-        const gone = name === 'index' && Number(part.gone ?? 0) ? `<span class="warn-text">${Number(part.gone).toLocaleString('en-US')} sessions their agents removed do not come back.</span> ` : '';
+        const gone = name === 'index' && Number(part.gone ?? 0) ? `<span class="warn-text">${Number(part.gone).toLocaleString('en-US')} ${Number(part.gone) === 1 ? 'session its agent' : 'sessions their agents'} removed ${Number(part.gone) === 1 ? 'does' : 'do'} not come back.</span> ` : '';
         return `<label class="option st-pick${off ? ' off' : ''}"><input type="checkbox" data-action="modal-pick" data-part="${name}" ${pick.ticked.includes(name) ? 'checked' : ''} ${off ? 'disabled' : ''}>
             <span class="grow"><span class="choice-title">${esc(partOf(name).title)} <span class="muted">${esc(size(part.bytes))}</span></span>
             <span class="choice-text">${off ? 'Nothing here to clear.' : `${gone}${esc(AFTER_CLEAR[name])}`}${extra}</span></span></label>`;
@@ -181,6 +181,8 @@ async function clearParts(parts) {
     render();
     if (parts.includes('index') && r.ok) {
         // The index is empty: the sidebar, Home and this page say what waits to be read back.
+        // The list of sessions held from before is read again when it shows.
+        if (state.indexed) state.indexed.stale = true;
         await loadLocal();
         countWaiting();
     } else if (r.kind === 'later') await loadLocal();
@@ -455,7 +457,6 @@ function viewStorage() {
             <div class="st-parts">${PARTS.map(partRow).join('')}</div>
         </section>
         <div class="set-list">${keepHtml()}</div>
-        ${modalHtml()}
     </div>`;
 }
 

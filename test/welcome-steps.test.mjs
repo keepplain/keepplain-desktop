@@ -21,7 +21,9 @@ test('the welcome: “Install a coding agent first” only once the search found
     assert.equal(welcomePromise({ searching: false, found: [{ id: 'pi' }] }), null);
     assert.equal(welcomePromise({ searching: false, found: [], statusError: 'KeepPlain did not answer.' }), null, 'an error is said by itself');
     const screen = readFileSync(new URL('../src/renderer/screens/welcome.js', import.meta.url), 'utf8');
-    assert.match(screen, /const searching = !state\.status \|\| \(state\.loading && !agents\.length\);/);
+    // A search that failed is no search going on (Дополнение 20): its error is said, with "Look again".
+    assert.match(screen, /const searching = !state\.statusError && \(!state\.status \|\| \(state\.loading && !agents\.length\)\);/);
+    assert.match(screen, /data-action="welcome-look-again"/);
     assert.match(screen, /const none = welcomePromise\(\{ searching, found, statusError: state\.statusError \}\);/);
     assert.doesNotMatch(screen, /'Install a coding agent first/, 'the words come from setup.js only');
     assert.match(screen, /welcomeSteps\(w\)/);

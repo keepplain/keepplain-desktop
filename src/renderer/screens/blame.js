@@ -7,13 +7,14 @@ import './blame.css';
 import { alertHtml, esc, icon, plural } from '../lib/html.js';
 import { visibleRange } from '../lib/vlist.js';
 import {
-    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, keysHtml, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen, gutterTitle,
+    UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen, gutterTitle,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
 import { turnOn } from '../parts/local-index.js';
 import { indexState, indexStateWords } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
+import { showKeys } from '../parts/shortcuts.js';
 import { openSession } from './session.js';
 import { WHY_W, room, whyWidth } from '../room.js';
 
@@ -436,7 +437,7 @@ function repeatedMark(k) {
 function buildBody() {
     const el = document.createElement('div');
     el.className = 'bl-body';
-    el.innerHTML = `<div class="bl-tools"><div class="bl-sum"></div><button class="btn ghost sm bl-show-why" type="button" data-action="bl-show-why" title="Show the panel (Enter on a line)" hidden>${icon('panel', 'sm')}Show the panel</button><span class="bl-keys-at"><button class="btn ghost icon sm bl-keys" type="button" data-action="bl-keys" title="Keys (?)" aria-label="Keys" aria-expanded="false" aria-controls="bl-keys-pop">?</button><div class="keys-pop" id="bl-keys-pop" role="dialog" aria-label="Keys" hidden>${keysHtml()}</div></span><div class="pills" role="group" aria-label="Gutter">${[['git', 'git blame'], ['sessions', 'KeepPlain']].map(([m, l]) => `<button type="button" data-action="bl-mode" data-mode="${m}">${l}</button>`).join('')}</div></div>
+    el.innerHTML = `<div class="bl-tools"><div class="bl-sum"></div><button class="btn ghost sm bl-show-why" type="button" data-action="bl-show-why" title="Show the panel (Enter on a line)" hidden>${icon('panel', 'sm')}Show the panel</button><span class="bl-keys-at"><button class="btn ghost icon sm bl-keys" type="button" data-action="bl-keys" title="Keys (?)" aria-label="Keys" aria-haspopup="dialog">?</button></span><div class="pills" role="group" aria-label="Gutter">${[['git', 'git blame'], ['sessions', 'KeepPlain']].map(([m, l]) => `<button type="button" data-action="bl-mode" data-mode="${m}">${l}</button>`).join('')}</div></div>
         <div class="bl-layout closed">
             <div class="codecard">
                 <div class="bl-code" tabindex="-1" data-scroll aria-label="The file’s lines"><div class="rows"><div class="rows-in"></div></div></div>
@@ -517,16 +518,6 @@ function wireGrip(el) {
 }
 
 /** The keys, under their "?" button (and the ? key): shown or hidden; Esc or a click elsewhere hides them. */
-function showKeys(on) {
-    const pop = view.el?.querySelector('.keys-pop');
-    if (!pop) return;
-    const show = on ?? pop.hidden;
-    pop.hidden = !show;
-    view.el.querySelector('.bl-keys').setAttribute('aria-expanded', String(show));
-}
-document.addEventListener('click', (ev) => {
-    if (!ev.target.closest?.('.bl-keys-at')) showKeys(false);
-});
 
 /**
  * A session opened from the panel: where Blame is left (the lines, their tab, the code's place are state.blame's and
@@ -1194,7 +1185,7 @@ function failedHtml() {
     const [title, text] = ERRORS[b.why] ?? ['Could not blame this file', b.error || 'KeepPlain did not answer.'];
 
     return `<div class="state"><div class="card state-card"><div class="ic">${icon(b.why === 'not_git' ? 'folder' : 'alert')}</div><h2>${esc(title)}</h2><p>${esc(text)}</p>${b.why && b.error && !ERRORS[b.why] ? '' : ''}
-        <div class="acts"><button class="btn primary" data-action="bl-palette">${icon('search', 'sm')}Pick a file of a repository</button>${b.why === 'not_git' || b.why === 'not_in_repository' ? `<button class="btn" data-action="bl-search-name">Search sessions for “${esc(String(b.file).split(/[\\/]/).pop())}”</button>` : ''}<button class="btn ghost" data-action="bl-reload">Try again</button></div></div></div>`;
+        <div class="acts"><button class="btn primary" data-action="bl-palette">${icon('search', 'sm')}Pick a file of a repository</button>${b.why === 'not_git' || b.why === 'not_in_repository' || b.why === 'not_found' ? `<button class="btn" data-action="bl-search-name">Search sessions for “${esc(String(b.file).split(/[\\/]/).pop())}”</button>` : ''}<button class="btn ghost" data-action="bl-reload">Try again</button></div></div></div>`;
 }
 
 function loadingHtml() {
@@ -1267,10 +1258,6 @@ function keydown(ev) {
     if (k === '?') {
         ev.preventDefault();
         showKeys();
-        return;
-    }
-    if (k === 'Escape' && view.el.querySelector('.keys-pop:not([hidden])')) {
-        showKeys(false);
         return;
     }
     const down = k === 'j' || k === 'J' || k === 'ArrowDown';
@@ -1352,6 +1339,7 @@ setBlameOpener(openBlame);
 
 registerScreen({
     id: 'blame',
+    keys: [["J K","or ↑ ↓ between groups of lines"], ["Enter","why (opens the panel)"], ["H","why or earlier versions"], ["[ ]","between earlier versions"], ["Shift","+ click: a range of lines"], ["Ctrl P","another file"], ["Esc","close the panel, then back to the files"]],
     nav: { label: 'Blame', icon: 'blame' },
     view: viewBlame,
     enter() {

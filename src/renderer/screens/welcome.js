@@ -99,8 +99,9 @@ function introHtml(w) {
     const found = agents.filter((a) => a.present);
     const busy = w.phase === 'login';
     const names = found.map((a) => esc(a.name)).join(', ');
-    // Still looking for the agents: nothing is said of what is missing until the search is done.
-    const searching = !state.status || (state.loading && !agents.length);
+    // Still looking for the agents: nothing is said of what is missing until the search is done. A search that failed
+    // is no search going on: its error is said, with a way to look again.
+    const searching = !state.statusError && (!state.status || (state.loading && !agents.length));
     const none = welcomePromise({ searching, found, statusError: state.statusError });
 
     return `<h1>Welcome to KeepPlain</h1>
@@ -111,7 +112,7 @@ function introHtml(w) {
                 ? '<p class="muted small"><span class="spinner"></span> Looking on this computer…</p>'
                 : `<div class="chips">${agents.map((a) => `<span class="chip ${a.present ? '' : 'off'}">${mark(a.id, `sm ${a.present ? '' : 'off'}`)}${esc(a.name)}${a.present ? '' : ' · not installed'}</span>`).join('')}</div>`
         }
-        ${alertHtml('bad', state.statusError)}${alertHtml('bad', w.loginError)}${alertHtml('bad', w.error)}
+        ${state.statusError ? `<div class="alert bad">${icon('alert', 'sm')}<div class="grow">${esc(state.statusError)}</div><button class="btn sm" data-action="welcome-look-again" ${state.loading ? 'disabled' : ''}>${state.loading ? '<span class="spinner"></span> Looking…' : 'Look again'}</button></div>` : ''}${alertHtml('bad', w.loginError)}${alertHtml('bad', w.error)}
         <div class="step-actions">
             <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.loginError || w.error ? 'Try again' : 'Get started'}${icon('arrow', 'sm')}</button>
         </div>
@@ -204,6 +205,7 @@ registerScreen({
     actions: {
         click: {
             'get-started': getStarted,
+            'welcome-look-again': () => loadStatus(),
             'cloud-answer': finish,
             'connect-again': connectAgents,
             'go-on-without': goOnWithout,

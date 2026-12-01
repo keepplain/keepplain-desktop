@@ -70,7 +70,7 @@ test('the window\'s confirmation does not clear on a stray Enter: Cancel is its 
     assert.match(screen, /openModal\(\{\s*id: 'free-up'/);
     const modal = readFileSync(join(HERE, '..', 'src', 'renderer', 'parts', 'modal.js'), 'utf8');
     assert.match(modal, /document\.querySelector\('\.modal \[data-action="modal-cancel"\]'\)\?\.focus\(\)/);
-    assert.match(modal, /if \(e\.key === 'Escape' && state\.modal && !state\.modal\.busy\)/);
+    assert.match(modal, /if \(!state\.modal\) return;\s*if \(e\.key === 'Escape' && !state\.modal\.busy\)/);
     assert.match(screen, /option\.shorter && !\(await call\('confirm', keepConfirm\(option\)\)\)/);
     assert.match(screen, /await call\('confirm', rebuildConfirm\(/);
 });

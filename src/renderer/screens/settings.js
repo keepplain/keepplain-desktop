@@ -11,7 +11,7 @@ import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { SEND_MODES, modeOf } from '../send-words.js';
 import { APPLIES, SECTIONS, disconnectWords, outgoingRows, splitWords } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
-import { modalHtml, openModal } from '../parts/modal.js';
+import { openModal } from '../parts/modal.js';
 import { ensureLimitsStatus } from './limits.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
@@ -156,7 +156,6 @@ function viewSettings() {
             </div>
         </div>
         </div></div>
-        ${modalHtml()}
     </div>`;
 }
 

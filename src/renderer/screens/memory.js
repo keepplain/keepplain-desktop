@@ -493,7 +493,7 @@ async function saveAdd() {
 
 const head = () => `<header class="page-head"><div class="grow"><h1>Memory</h1>
     <p class="sub">What your agents proposed to remember about your projects, and what they already know. Nothing goes to an agent until you accept it.</p></div>
-    ${mem.problem?.kind === 'old' ? '' : `<button class="btn ghost icon" title="Read again" aria-label="Read again" data-action="mm-reload" ${mem.loading ? 'disabled' : ''}>${mem.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>`}</header>`;
+    ${mem.problem?.kind === 'old' ? '' : `<button class="btn ghost icon" title="Read again" aria-label="Read again" data-action="mm-reload" ${mem.loading ? 'disabled' : ''}>${mem.loading ? '<span class="spinner"></span><span class="sr">Reading…</span>' : icon('refresh', 'sm')}</button>`}</header>`;
 
 function noticeHtml() {
     const n = mem.notice;
@@ -902,6 +902,7 @@ registerScreen({
 
 registerScreen({
     id: 'memory-record',
+    keys: [["Ctrl Enter","save what you wrote"], ["Esc","cancel an edit, then back"]],
     navAs: 'memory',
     view: viewRecord,
     enter() {

@@ -98,9 +98,11 @@
     --side: #ece6dc;
     --line: #e2d9cc;
     --line-strong: #cbbda9;
+    /* The edge of a field, a select or a switch: 3:1 or more against the page, a card and the sidebar. */
+    --field-line: #8f816d;
     --fg: #29231e;
     --muted: #625850;
-    --faint: #736759;
+    --faint: #6b6053;
 
     --accent: #945500;
     --accent-hover: #7a4600;
@@ -151,6 +153,7 @@
         --side: #0f0d0b;
         --line: #2d2823;
         --line-strong: #40382f;
+        --field-line: #807468;
         --fg: #ede6dc;
         --muted: #b8ada2;
         --faint: #a0958a;
@@ -1126,13 +1129,14 @@ progress.progress:not([value])::-webkit-progress-bar {
 input.text,
 .input,
 select.select,
-textarea.textarea {
+textarea.textarea,
+textarea.text {
     width: 100%;
     height: 36px;
     font-size: 13.5px;
     color: var(--fg);
     background: var(--raised);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--field-line);
     border-radius: var(--r-md);
     padding: 0 var(--s3);
     transition: border-color 0.12s, box-shadow 0.12s;
@@ -1144,7 +1148,7 @@ textarea.textarea {
 }
 input.text:hover,
 .input:hover {
-    border-color: color-mix(in srgb, var(--line-strong) 60%, var(--faint));
+    border-color: var(--muted);
 }
 input.text:focus,
 .input:focus,
@@ -1233,7 +1237,7 @@ input.text:disabled {
     inset: 0;
     border-radius: var(--r-pill);
     background: var(--sunken);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--field-line);
     transition: background 0.15s, border-color 0.15s;
     pointer-events: none;
 }
@@ -1770,8 +1774,21 @@ input.text:disabled {
     margin: 0 auto;
     padding: var(--page-top) var(--page-x) var(--page-bottom);
 }
+/* A work screen (Sessions, Statistics, Blame, a session) takes a wide window: its rows and figures, not lines of reading. */
 .page.wide {
-    max-width: calc(1280px + 2 * var(--page-x));
+    max-width: calc(1680px + 2 * var(--page-x));
+}
+/* Reading keeps its lines to about 85 characters (68ch of this font), however wide the window: Settings, Storage, Home,
+   and what Statistics says under its figures. */
+.set-main p,
+.set-main .setting .grow > div,
+.out-row > .small,
+.st-page p,
+.home .card p,
+.home .section-head > .small,
+.home-sent,
+.stx-page .card > p {
+    max-width: 68ch;
 }
 .page-head {
     display: flex;
@@ -2110,12 +2127,12 @@ input.text:disabled {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: var(--s4) var(--s4) var(--s3);
+    padding: var(--s4) var(--s4) var(--s2);
     cursor: pointer;
     border-radius: var(--r-lg);
 }
 .tile-main:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
 .tile-main strong {
@@ -2135,7 +2152,7 @@ input.text:disabled {
 }
 .tile-sub {
     align-self: flex-start;
-    margin: calc(-1 * var(--s2)) var(--s4) var(--s3);
+    margin: 0 var(--s4) var(--s3);
     font-size: var(--fs-sm);
 }
 /* A list of lines, each a button: what waits, the recent sessions. */
@@ -2160,7 +2177,7 @@ input.text:disabled {
     background: var(--sunken);
 }
 .home-row:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: -2px;
 }
 .home-row > .i {
@@ -2787,6 +2804,27 @@ input.text:disabled {
     margin-top: var(--s4);
 }
 
+/* The keys of a screen and of every screen ("?", parts/shortcuts.js). */
+.keys-list {
+    list-style: none;
+    margin: var(--s1) 0 var(--s4);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.keys-list li {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: var(--s3);
+    align-items: baseline;
+}
+.keys-k {
+    display: inline-flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
 /* ================================================================ Plan limits */
 
 .lm-grid {
@@ -3128,7 +3166,13 @@ input.text:disabled {
     *::before,
     *::after {
         animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+    /* A spinner is a still mark (a quarter of its ring), always with its word beside it. */
+    .spinner {
+        animation: none !important;
     }
 }
 
