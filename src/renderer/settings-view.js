@@ -48,17 +48,48 @@ export const goesWith = {
 };
 
 /**
+ * Дополнение 25: each of them in one short line first, what goes and where in general words, and the whole of it (goesWith
+ * and the rest) a click away ("What exactly goes"). A short line never promises less than the whole: what no switch
+ * stops, or what is always asked, is in it, not behind the click.
+ */
+export const goesShort = {
+    sessions: (site) => `Each session that goes, with secrets and your hidden words replaced, its git details and token counts, to your drafts or your team’s space on ${site}.`,
+    team: (site) => `To tell a team’s repository, the GitHub address of every repository you work in goes to ${site}, a team’s or not.`,
+    rules: (site) => `Your stacks and the repository’s owner, to ${site} at a session’s start. A team’s rules named in a repository are asked for even with this off; only signing out stops that.`,
+    usage: (site) => `Counts of what you use in the app and your system’s details, with your account, once a day, to ${site}.`,
+    prices: (site) => `A request for the price table, with no account, every few hours while the app runs, to ${site}.`,
+    limits: (site) => `Your plan and its fitted numbers, with your account, once a day, to ${site}; never a session.`,
+};
+
+/**
+ * A short line and "What exactly goes" beside it, opening the whole in place (a button: the keyboard opens it too).
+ * id: the one open or not (state.exactOpen); full: the whole, already HTML-safe paragraphs or a list.
+ */
+export function exactHtml({ id, short, full, open = false, inline = false, esc = (s) => s }) {
+    const tag = inline ? 'span' : 'p';
+    return `<${tag} class="small muted m0 set-short">${esc(short)} <button class="link small set-exact-btn" type="button" data-action="exact-toggle" data-id="${esc(id)}" aria-expanded="${open}" aria-controls="exact-${esc(id)}">What exactly goes</button></${tag}>${open ? `<div class="small muted set-exact" id="exact-${esc(id)}">${full}</div>` : ''}`;
+}
+
+/**
  * "Also over the network": what goes and has no setting above it, a line each, no state and no switch. The plan limits'
  * numbers have their switch on Plan limits only. facts: {site, signedIn}.
  */
 export function networkLines({ site = 'keepplain.com', signedIn = true } = {}) {
+    // Each line short (Дополнение 25), its whole text a click away; what no switch stops is in the short one.
+    const short = {
+        account: signedIn ? `Who you are, with your sign-in, when you sign in or send; while the app runs, the ids of the sessions sent from here, to ${site}.` : null,
+        library: `At every agent start, the library tools are asked for at ${site}/mcp, signed in or not; no switch stops it. What your agent asks them goes there too.`,
+        limits: `Only if you turn it on in Plan limits: your plan and its fitted numbers, with your sign-in, once a day, to ${site}.`,
+        updates: 'GitHub is asked for the app’s releases while it runs, and for the program’s when you run it in a terminal.',
+        terminal: `keepplain commands you type send what each says, to ${site}; with share auto on, each session’s start asks it about the repository.`,
+    };
     return [
         { id: 'account', what: 'Your account', text: signedIn ? `${site} is asked who you are, with your sign-in, when you sign in, turn sending on or prepare a session to send. While the app runs, also the ids of up to 500 sessions sent from here, to show what became of them: shortly after it starts, every six hours and a minute after a send.` : `You are signed out: nothing that needs your account goes to ${site}.` },
         { id: 'library', what: 'The library tools', text: `At every start of an agent with the index on, the program asks ${site}/mcp for the list of the library tools, with your sign-in, and also when you are signed out; no switch stops it. When your agent calls one of them, its name and what your agent wrote into it go to ${site}. With the index off, your agent connects to ${site}/mcp itself at its start and with each tool call, and the work-memory tools (search_my_work and the others) are answered there, with what your agent asks.` },
         { id: 'limits', what: 'Your plan limits’ numbers', text: `Once a day to ${site}, with your sign-in, only if you turn it on in Plan limits: the plan and its tier as the agent names it, the agent’s version, how many samples and answers, their dates, and for each window the fitted numbers (dollars and tokens per percent with their range, the weights of models and kinds, how many steps were used and left out). The recording starts it, so it goes while you work in Claude Code or Codex, not only while the app runs. Never a session.`, link: { view: 'limits', label: 'Plan limits' } },
         { id: 'updates', what: 'Checking for updates', text: 'The app asks GitHub for its own releases when it starts and every six hours, with its version and no account. The program asks GitHub for its releases only when it is the single file you run in a terminal: after a command, at most once a day (KEEPPLAIN_NO_UPDATE_CHECK=1 stops it).' },
         { id: 'terminal', what: 'Commands you run yourself', text: `keepplain login, share, use, import-past and blame (blame only with the index off) send what each says, when you run them. With share auto on (set in a terminal), each session’s start asks ${site} at most once an hour for each repository whether sessions wait to be shared, with the repository’s GitHub address.` },
-    ];
+    ].map((l) => ({ ...l, short: short[l.id] ?? l.text }));
 }
 
 /** Words to hide, typed several at once: split at commas and line ends, trimmed, each once, none already there. */

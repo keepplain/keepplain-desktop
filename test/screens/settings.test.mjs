@@ -80,29 +80,57 @@ test('every setting once: one switch each, no menu of sections', async () => {
 });
 
 // Дополнение 24, finding 2: what leaves, as the program's table has it, said where the person decides.
-test('rules off: a team’s rules are still asked for, and the page says so beside the switch', async () => {
+// Дополнение 25: each in one short line, the whole a click away; the short line keeps what no switch stops.
+const exactOf = (app, id) => app.$(`[data-action="exact-toggle"][data-id="${id}"]`);
+async function openExact(app, id) {
+    const b = exactOf(app, id);
+    assert.equal(b.getAttribute('aria-expanded'), 'false', `${id}: closed at first`);
+    await app.click(b);
+    assert.equal(exactOf(app, id).getAttribute('aria-expanded'), 'true');
+    return app.text(`#exact-${id}`);
+}
+
+test('rules off: the short line says a team’s rules are still asked for; the whole a click away', async () => {
     const answers = typicalAnswers();
     answers.status = { ...result('status'), rules: false };
     const app = await settings(answers);
     const card = app.text('#set-in-sessions');
-    assert.match(card, /Off, they are not fetched at a session’s start/);
-    assert.match(card, /Not stopped by this switch: in a repository whose \.keepplain\/uses\.json names a team’s rules, a session’s start asks [^ ]+ for them, with your sign-in, the team and the kind of project, at most every six hours\. Only signing out stops it\./);
+    assert.match(card, /Your stacks and the repository’s owner, to [^ ]+ at a session’s start\. A team’s rules named in a repository are asked for even with this off; only signing out stops that\./);
+    assert.doesNotMatch(card, /\.keepplain\/uses\.json/, 'the whole is not on the page until asked for');
+    const whole = await openExact(app, 'rules');
+    assert.match(whole, /the names of the team rule blocks in its \.keepplain\/uses\.json\. No code\./);
+    assert.match(whole, /Not stopped by this switch: in a repository whose \.keepplain\/uses\.json names a team’s rules, a session’s start asks [^ ]+ for them, with your sign-in, the team and the kind of project, at most every six hours\. Only signing out stops it\./);
     app.close();
 });
 
-test('only your teams’ sessions: the repository’s GitHub address goes to tell a team’s, for every repository', async () => {
+test('only your teams’ sessions: the short line says every repository’s address goes; the whole a click away', async () => {
     const app = await settings();
     const team = app.$('input[data-action="auto"][value="team"]').closest('label');
-    assert.match(words(team), /other sessions stay here\. To tell a team’s repository, the program asks [^ ]+, with your sign-in and the repository’s GitHub address: every 5 minutes of work, at a session’s end and when it catches up on missed ones\. It asks for every repository, a team’s or not\./);
+    assert.match(words(team), /other sessions stay here\. To tell a team’s repository, the GitHub address of every repository you work in goes to [^ ]+, a team’s or not\./);
+    const whole = await openExact(app, 'sessions');
+    assert.match(whole, /with your sign-in and the repository’s GitHub address: every 5 minutes of work, at a session’s end and when it catches up on missed ones\. It asks for every repository, a team’s or not\./);
     app.close();
 });
 
-test('also over the network: the library tools asked for at every agent start, signed out too, with no switch', async () => {
+test('the usage report: a short line with the account; what exactly goes, a list, opened and closed by the keyboard too', async () => {
+    const app = await settings();
+    assert.match(app.text('.usage-card'), /Counts of what you use in the app and your system’s details, with your account, once a day/);
+    const whole = await openExact(app, 'usage');
+    assert.match(whole, /a random id of this install/);
+    assert.ok(app.$$('#exact-usage li').length >= 8, 'a list, an item a line');
+    assert.equal(app.document.activeElement, exactOf(app, 'usage'), 'the focus stays on its button');
+    await app.click(exactOf(app, 'usage'));
+    assert.equal(app.has('#exact-usage'), false);
+    app.close();
+});
+
+test('also over the network: a short line each; the library tools asked for at every agent start, said in it', async () => {
     const app = await settings();
     const list = app.text('#set-network');
-    assert.match(list, /At every start of an agent with the index on, the program asks [^ ]+\/mcp for the list of the library tools, with your sign-in, and also when you are signed out; no switch stops it\./);
-    assert.match(list, /The app asks GitHub for its own releases/);
-    assert.doesNotMatch(list, /the app’s and the program’s releases/, 'the app asks for its own only');
+    assert.match(list, /At every agent start, the library tools are asked for at [^ ]+\/mcp, signed in or not; no switch stops it\./);
+    assert.match(list, /GitHub is asked for the app’s releases while it runs/);
+    for (const id of ['account', 'library', 'limits', 'updates', 'terminal']) assert.ok(exactOf(app, `net-${id}`), id);
+    assert.match(await openExact(app, 'net-library'), /also when you are signed out; no switch stops it\. When your agent calls one of them/);
     app.close();
 });
 

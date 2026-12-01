@@ -12,7 +12,7 @@ import { call, onServeOutdated, render, serve, siteHost, state, toast } from '..
 import { onViewShown, registerActions } from '../shell.js';
 import { countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
 import './usage.css';
-import { goesWith } from '../settings-view.js';
+import { exactHtml, goesShort, goesWith } from '../settings-view.js';
 
 state.usage = {
     /** usage.status as last read: UsageStatus; null: this program has no reports (an older one); undefined: not read yet. */
@@ -236,6 +236,14 @@ function shownHtml() {
     </div>`;
 }
 
+/** "When…: a; b; c" as its sentence and a list of what it names, one a line. */
+function listOf(text) {
+    const at = text.indexOf(': ');
+    if (at < 0) return `<p class="m0">${esc(text)}</p>`;
+    const items = text.slice(at + 2).replace(/\.$/, '').split('; ').map((x) => x.replace(/^and /, ''));
+    return `<p class="m0">${esc(text.slice(0, at + 1))}</p><ul class="set-exact-list">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+}
+
 /** Settings' card: the switch, what is sent, turning it off and deleting what went. */
 export function usageSettingsHtml() {
     const st = u.status;
@@ -253,7 +261,7 @@ export function usageSettingsHtml() {
 
     return `<div class="card usage-card">
         <div class="setting"><div class="grow"><strong>Send daily usage reports</strong>
-            <div class="small muted">${esc(goesWith.usage(siteHost()))}</div>
+            ${exactHtml({ id: 'usage', esc, open: Boolean(state.exactOpen?.usage), short: goesShort.usage(siteHost()), full: listOf(goesWith.usage(siteHost())) })}
             <div class="small ${st.blocked ? 'warn-text' : 'faint'}">${esc(statusLine(st))}</div></div>
             <label class="switch"><input type="checkbox" aria-label="Send daily usage reports" data-action="usage-switch" ${st.on ? 'checked' : ''} ${u.busy ? 'disabled' : ''}><span></span></label></div>
         <div class="row mt-s usage-tools"><button class="btn ghost" data-action="usage-show" aria-expanded="${u.open}">${icon(u.open ? 'chevron' : 'file', 'sm')}${u.open ? 'Hide what is sent' : 'Show what is sent'}</button>${u.confirming ? '' : forget}</div>

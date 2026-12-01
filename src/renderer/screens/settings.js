@@ -10,7 +10,7 @@ import { serves } from '../parts/local-index.js';
 import { loadPrices, pricesSettingsHtml } from '../parts/prices.js';
 import { loadPreview, loadUsage, usageSettingsHtml } from '../parts/usage.js';
 import { SEND_MODES, modeOf } from '../send-words.js';
-import { APPLIES, SECTIONS, disconnectWords, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
+import { APPLIES, SECTIONS, disconnectWords, exactHtml, goesShort, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
 import { openInbox } from './memory.js';
@@ -23,7 +23,7 @@ const set = state.settings;
 const CHOICES = [
     { mode: 'off', text: 'No session is sent by itself. A session goes only when you send it from Sessions (⋯ → Send…), after you saw what goes.', tag: 'Default' },
     { mode: 'on', text: 'Each session goes as you work, to your private drafts or your team’s space. Secrets and your hidden words are replaced first; nothing is published.' },
-    { mode: 'team', text: 'Only sessions in repositories of teams that ask for it go, to the team; other sessions stay here.', asks: goesWith.team },
+    { mode: 'team', text: 'Only sessions in repositories of teams that ask for it go, to the team; other sessions stay here.', asks: goesShort.team },
 ];
 
 /** Settings at one of its sections (Home's line, "What leaves this computer" anywhere in the app). */
@@ -40,6 +40,13 @@ async function checkUpdates() {
 
 const applies = (key) => `<p class="small faint m0 set-applies">${esc(APPLIES[key])}</p>`;
 
+/**
+ * A setting's short line and its whole a click away (settings-view.js exactHtml; Дополнение 25). What is open is kept
+ * only while the app runs (state.exactOpen), for Settings and the cards of other screens alike.
+ */
+state.exactOpen ??= {};
+export const exact = (id, short, full, { inline = false } = {}) => exactHtml({ id, short, full, inline, esc, open: Boolean(state.exactOpen[id]) });
+
 function sendingHtml(agents) {
     const mode = agents.length ? modeOf(agents) : null;
 
@@ -51,7 +58,8 @@ function sendingHtml(agents) {
             <span class="grow"><strong>${esc(SEND_MODES[c.mode].title)}</strong> ${c.tag ? `<span class="badge accent">${c.tag}</span>` : ''}<div class="small muted">${esc(c.text)}${c.asks ? ` <span class="set-team-asks">${esc(c.asks(siteHost()))}</span>` : ''}</div></span></label>`).join('')}
         ${mode === 'push' ? `<p class="small muted mt-s">Right now: ${esc(SEND_MODES.push.title)} (set from the terminal): a session goes when you push its commits, from repositories where KeepPlain put its git hooks.</p>` : ''}
         ${mode === 'mixed' ? '<p class="small muted mt-s">Right now it differs per agent. Picking one applies it to all.</p>' : ''}
-        <p class="small muted mt-s m0">${esc(goesWith.sessions(siteHost()))} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes</button></p>
+        <div class="mt-s">${exact('sessions', goesShort.sessions(siteHost()), `<p class="m0">${esc(goesWith.sessions(siteHost()))}</p><p class="m0 mt-s"><strong>${esc(SEND_MODES.team.title)}.</strong> ${esc(goesWith.team(siteHost()))}</p>`)}</div>
+        <p class="small m0"><button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes</button></p>
         ${applies('auto')}
     </div>`;
 }
@@ -62,8 +70,8 @@ function inSessionsHtml(st) {
     return `<div class="card" id="set-in-sessions">
         <h2>In your sessions</h2>
         <div class="setting mt-s"><div class="grow"><strong>Get my rules from ${esc(siteHost())}</strong>
-            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, they are not fetched at a session’s start (the keepplain rules command in a terminal still asks the site when none are kept); the ones you accepted stay in Memory. ${esc(goesWith.rules(siteHost()))}</div>
-            <div class="small muted set-team-rules">${esc(goesWith.teamRules(siteHost()))}</div>
+            <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none come at a session’s start; the ones you accepted stay in Memory.</div>
+            ${exact('rules', goesShort.rules(siteHost()), `<p class="m0">${esc(goesWith.rules(siteHost()))}</p><p class="m0 mt-s set-team-rules">${esc(goesWith.teamRules(siteHost()))}</p><p class="m0 mt-s">Off, the keepplain rules command in a terminal still asks the site when no rules are kept.</p>`)}
             ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
@@ -84,7 +92,7 @@ function networkHtml(st) {
 
     return `<div class="card set-network" id="set-network">
         <h2>Also over the network</h2>
-        <ul class="small muted set-network-list">${lines.map((l) => `<li><strong>${esc(l.what)}.</strong> ${esc(l.text)}${l.link ? ` <button class="link" data-action="go" data-view="${l.link.view}">${esc(l.link.label)}</button>` : ''}</li>`).join('')}</ul>
+        <ul class="small muted set-network-list">${lines.map((l) => `<li data-id="${l.id}"><strong>${esc(l.what)}.</strong> ${l.short === l.text ? esc(l.text) : exact(`net-${l.id}`, l.short, `<p class="m0">${esc(l.text)}</p>`, { inline: true })}${l.link ? ` <button class="link" data-action="go" data-view="${l.link.view}">${esc(l.link.label)}</button>` : ''}</li>`).join('')}</ul>
         <p class="small m0"><button class="link" data-action="open" data-url="${esc(st.what_leaves ?? 'https://keepplain.com/plugins#what-leaves-your-machine')}">Read more on ${esc(siteHost())}</button></p>
     </div>`;
 }
@@ -296,5 +304,12 @@ registerScreen({
 registerActions({
     click: {
         'set-go': (el) => (state.view === 'settings' ? goTo(el.dataset.id) : openSettingsAt(el.dataset.id)),
+        // "What exactly goes" opened or closed in place; the focus stays on its button.
+        'exact-toggle': (el) => {
+            const id = el.dataset.id;
+            state.exactOpen[id] = !state.exactOpen[id];
+            render();
+            document.querySelector(`[data-action="exact-toggle"][data-id="${id}"]`)?.focus();
+        },
     },
 });

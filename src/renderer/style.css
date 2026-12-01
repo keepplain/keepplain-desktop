@@ -2648,6 +2648,20 @@ input.text:disabled {
 .set-network-list li + li {
     margin-top: var(--s2);
 }
+/* Дополнение 25: what goes, in one short line; the whole of it opened in place under it, set off by a quiet rule. */
+.set-short {
+    max-width: 72ch;
+}
+.set-exact {
+    max-width: 72ch;
+    margin: var(--s2) 0 var(--s1);
+    padding-left: var(--s3);
+    border-left: 2px solid var(--line);
+}
+.set-exact-list {
+    margin: var(--s1) 0 0;
+    padding-left: var(--s5);
+}
 .set-main [id^='set-'] {
     scroll-margin-top: var(--s4);
 }

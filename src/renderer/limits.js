@@ -4,6 +4,7 @@
 
 import { LOCALE } from './lib/html.js';
 import { momentText } from './lib/dates.js';
+import { exactHtml, goesShort } from './settings-view.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -233,14 +234,17 @@ export function shareSwitchHtml(status, { signedIn, busy, label = 'Send my numbe
 }
 
 /** The sharing card: the switch, when it last went, and the two pages on the site. */
-export function shareHtml(status, { site, signedIn, busy }) {
+export function shareHtml(status, { site, signedIn, busy, open = false }) {
     const s = status.share ?? {};
     const when = s.sentAt ? `Last sent ${momentText(s.sentAt)}.` : 'Nothing sent yet.';
     const mine = s.url ?? `${site}/limits/mine`;
+    // Дополнение 25: one short line, the whole a click away (open: state.exactOpen['limits-share']).
+    const full = '<p class="m0">With your sign-in, to your account: the plan and its tier, the agent’s version, how many samples and answers, their dates, and the fitted numbers of each window. A window without one answer sends no number. Never a session. The recording starts the sending, so it goes while you work, not only while the app runs.</p>';
 
     return `<div class="card">
         <div class="setting"><div class="grow"><strong>Send my numbers to KeepPlain once a day</strong>
-            <div class="small muted">With your sign-in, to your account: the plan and its tier, the agent’s version, how many samples and answers, their dates, and the fitted numbers of each window. A window without one answer sends no number. Never a session. The recording starts the sending, so it goes while you work, not only while the app runs. ${signedIn ? esc(when) : 'Sign in from Home first.'}${s.on && s.error ? ` The last try failed: ${esc(s.error)}` : ''}</div></div>
+            ${exactHtml({ id: 'limits-share', esc, open, short: goesShort.limits(new URL(site).host), full })}
+            <div class="small muted">${signedIn ? esc(when) : 'Sign in from Home first.'}${s.on && s.error ? ` The last try failed: ${esc(s.error)}` : ''}</div></div>
             ${shareSwitchHtml(status, { signedIn, busy })}</div>
         <div class="row small mt-s"><button class="link" data-action="open" data-url="${esc(mine)}">Your page on ${esc(new URL(site).host)}</button><button class="link" data-action="open" data-url="${esc(`${site}/limits`)}">Everyone's medians by plan</button></div>
     </div>`;

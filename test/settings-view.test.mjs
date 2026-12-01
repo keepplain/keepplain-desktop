@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { SEND_MODES, modeOf, sendWords } from '../src/renderer/send-words.js';
-import { APPLIES, SECTIONS, disconnectWords, goesWith, networkLines, splitWords } from '../src/renderer/settings-view.js';
+import { APPLIES, SECTIONS, disconnectWords, exactHtml, goesShort, goesWith, networkLines, splitWords } from '../src/renderer/settings-view.js';
 import { shareSwitchHtml } from '../src/renderer/limits.js';
 
 const read = (f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
@@ -38,10 +38,13 @@ test('each setting once, its own switch, and in its own words what goes while it
     assert.doesNotMatch(settings, /set-nav|set-layout|outgoingRows|out-row/, 'no menu of sections, no list of the settings again');
     // What goes, in the setting's own description.
     assert.match(goesWith.sessions('keepplain.com'), /^With your sign-in, to your private drafts on keepplain\.com, or your team’s space/);
-    assert.match(settings, /\$\{esc\(goesWith\.sessions\(siteHost\(\)\)\)\} <button class="link" data-action="go" data-view="sessions">Sessions: Send… shows what goes<\/button>/);
     assert.match(goesWith.rules('keepplain.com'), /the kinds of project \(stacks\), the repository’s GitHub owner and the names of the team rule blocks in its \.keepplain\/uses\.json\. No code\./);
-    assert.match(settings, /\$\{esc\(goesWith\.rules\(siteHost\(\)\)\)\}/);
-    assert.match(read('parts/usage.js'), /<div class="small muted">\$\{esc\(goesWith\.usage\(siteHost\(\)\)\)\}<\/div>/);
+    // Дополнение 25: a short line for each, never promising less than the whole (what no switch stops is in it).
+    assert.match(goesShort.rules('keepplain.com'), /asked for even with this off; only signing out stops that/);
+    assert.match(goesShort.team('keepplain.com'), /every repository you work in goes to keepplain\.com, a team’s or not/);
+    assert.match(goesShort.usage('keepplain.com'), /with your account/);
+    assert.match(exactHtml({ id: 'x', short: 'S', full: '<p>F</p>' }), /^<p class="small muted m0 set-short">S <button class="link small set-exact-btn" type="button" data-action="exact-toggle" data-id="x" aria-expanded="false" aria-controls="exact-x">What exactly goes<\/button><\/p>$/);
+    assert.match(exactHtml({ id: 'x', short: 'S', full: '<p>F</p>', open: true }), /<div class="small muted set-exact" id="exact-x"><p>F<\/p><\/div>$/);
     // The places a link elsewhere scrolls to.
     assert.deepEqual(SECTIONS.map((s) => s.id), ['sending', 'in-sessions', 'words', 'usage', 'prices', 'storage', 'network', 'about', 'disconnect']);
     assert.match(read('screens/home.js'), /data-action="set-go" data-id="sending">Change<\/button>/);
@@ -51,7 +54,8 @@ test('each setting once, its own switch, and in its own words what goes while it
 test('also over the network: only what has no setting, a line each, with no state and no switch', () => {
     const lines = networkLines({ site: 'keepplain.com', signedIn: true });
     assert.deepEqual(lines.map((l) => l.id), ['account', 'library', 'limits', 'updates', 'terminal']);
-    for (const l of lines) assert.deepEqual(Object.keys(l).filter((k) => !['id', 'what', 'text', 'link'].includes(k)), [], `${l.id}: no state, no control`);
+    for (const l of lines) assert.deepEqual(Object.keys(l).filter((k) => !['id', 'what', 'text', 'short', 'link'].includes(k)), [], `${l.id}: no state, no control`);
+    assert.match(lines.find((l) => l.id === 'library').short, /signed in or not; no switch stops it/);
     assert.match(lines.find((l) => l.id === 'updates').text, /^The app asks GitHub for its own releases/);
     assert.deepEqual(lines.find((l) => l.id === 'limits').link, { view: 'limits', label: 'Plan limits' });
     assert.match(networkLines({ signedIn: false })[0].text, /signed out: nothing that needs your account goes/);
