@@ -60,6 +60,15 @@ async function shareLimits(on) {
     render();
 }
 
+/** The status read once from another screen (Settings' list of what leaves shows the sharing switch). */
+export async function ensureLimitsStatus() {
+    const l = state.limits;
+    if (l.status || l.loading) return;
+    const r = await call('limitsStatus', { agent: l.agent });
+    if (r.ok && !l.status) l.status = r.result;
+    render();
+}
+
 /** Claude Code or Codex: each has its own plan, numbers and prices. */
 function pickLimitsAgent(agent) {
     const l = state.limits;

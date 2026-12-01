@@ -5,6 +5,7 @@
 import { alertHtml, esc, icon } from '../lib/html.js';
 import { call, connectedAgents, friendly, loadStatus, render, state, toast } from '../core.js';
 import { cloudChoice, cloudNow, comparisonHtml, sendingNow } from '../setup.js';
+import { SEND_MODES } from '../send-words.js';
 import { registerActions } from '../shell.js';
 
 state.cloud = {
@@ -72,8 +73,8 @@ export function cloudOptionsHtml() {
         <span class="grow"><span class="choice-title">${ico ? icon(ico, 'sm') : ''}<span>${title}${tag}</span></span><span class="choice-text">${text}</span></span></label>`;
 
     return `<div class="choice-cards">
-        ${option('off', 'lock', 'Keep them on this computer', 'None of them is sent. You can still send one session you pick, from Sessions.', ' <span class="badge accent">Default</span>')}
-        ${option('on', 'cloud', 'Also send them to keepplain.com', 'Each session goes as you work, to your private drafts or your team’s space. Secrets are hidden first; nothing is published.', cloudNow('on', agents) ? ' <span class="badge">What you have now</span>' : '')}
+        ${option('off', 'lock', SEND_MODES.off.title, 'None of them is sent. You can still send one session you pick, from Sessions.', ' <span class="badge accent">Default</span>')}
+        ${option('on', 'cloud', SEND_MODES.on.title, 'Each session goes to keepplain.com as you work, to your private drafts or your team’s space. Secrets are hidden first; nothing is published.', cloudNow('on', agents) ? ' <span class="badge">What you have now</span>' : '')}
         ${cl.choice === 'keep' || cloudChoice(agents) === 'keep' ? option('keep', null, 'Keep what you chose before', `Right now ${esc(sendingNow(agents))}. Settings shows it per agent.`) : ''}
     </div>`;
 }

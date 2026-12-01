@@ -272,8 +272,8 @@ test('the cloud card says that the answer picked is what the person has now — 
     assert.equal(cloudNow('on', off), false);
     assert.equal(cloudNow('on', [{ id: 'a', auto: 'on' }, { id: 'b', auto: 'team' }]), false, 'a mix is "keep what you chose", said by its own card');
     const card = readFileSync(new URL('../src/renderer/parts/cloud.js', import.meta.url), 'utf8');
-    assert.match(card, /option\('off', 'lock', 'Keep them on this computer', [^\n]*<span class="badge accent">Default<\/span>'\)/);
-    assert.match(card, /option\('on', 'cloud', 'Also send them to keepplain\.com', [^\n]*cloudNow\('on', agents\) \? ' <span class="badge">What you have now<\/span>' : ''\)/);
+    assert.match(card, /option\('off', 'lock', SEND_MODES\.off\.title, [^\n]*<span class="badge accent">Default<\/span>'\)/);
+    assert.match(card, /option\('on', 'cloud', SEND_MODES\.on\.title, [^\n]*cloudNow\('on', agents\) \? ' <span class="badge">What you have now<\/span>' : ''\)/);
 });
 
 test('step 12: an index written by a newer version of KeepPlain — one state, the same words everywhere, the update the only way; no reading, clearing or bringing back, no empty lists', () => {
@@ -308,7 +308,10 @@ test('step 12: an index written by a newer version of KeepPlain — one state, t
     assert.match(part, /export function newerHtml\(\) \{[\s\S]*data-action="\$\{w\.action\[0\]\}"/);
     // Storage: no clearing, reading again or bringing back; Blame: the code by git, the words above it.
     const storage = read('screens/storage.js');
-    assert.match(storage, /if \(newer\(\)\) foot = p\.part === 'memory' \? foot : '';/);
+    // Dangerous actions off: "Free up space…" says why, reading every session again is off, bringing back is not offered.
+    assert.match(storage, /if \(newer\(\)\) return 'The index was written by a newer version of KeepPlain: update the app to clear it here\.';/);
+    assert.match(storage, /const off = going\(\) \|\| Boolean\(clearing\.busy\(\)\) \|\| !Number\(part\.sessions \?\? 0\) \|\| newer\(\);/);
+    assert.match(storage, /if \(back && !newer\(\)\) \{/);
     const blame = read('screens/blame.js');
     assert.match(blame, /if \(e\.code === -32008\) \{[\s\S]{0,200}indexStateWords\(null, \{ newer:/);
 });

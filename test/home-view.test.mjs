@@ -18,7 +18,8 @@ test('the line under Home’s title says where sessions go, by the connected age
     assert.deepEqual(sendingLine([{ auto: 'on' }, { auto: 'off' }]), { mode: 'mixed', text: 'It differs per agent' });
     // One line, Settings a click away; the usage report is not on it.
     const home = read('screens/home.js');
-    assert.match(home, /<p class="home-status">.*data-view="settings">Change<\/button><\/p>/);
+    // To Settings' list of what leaves this computer (Дополнение 19).
+    assert.match(home, /<p class="home-status">.*data-action="set-go" data-id="outgoing">Change<\/button><\/p>/);
     assert.doesNotMatch(home, /usageLeaves/);
 });
 

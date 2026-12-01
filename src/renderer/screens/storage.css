@@ -229,3 +229,101 @@
         text-align: left;
     }
 }
+
+/* ---------------------------------------------------------------- Дополнение 19: one overview, one window */
+.st-total-head {
+    align-items: flex-start;
+}
+.st-free {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--s1);
+    max-width: 280px;
+    text-align: right;
+}
+.st-never {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-top: var(--s3);
+    color: var(--muted);
+}
+.st-never .i {
+    color: var(--faint);
+}
+.st-parts {
+    margin-top: var(--s4);
+    border-top: 1px solid var(--line);
+}
+.st-part-row {
+    padding: var(--s3) 0;
+    border-bottom: 1px solid var(--line);
+}
+.st-part-row:last-child {
+    border-bottom: 0;
+}
+.st-part-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+}
+.st-part-head .st-num {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+.st-part-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    margin: var(--s1) 0 0 calc(10px + var(--s2));
+}
+.st-kind {
+    font-weight: 500;
+}
+.st-kind.rebuild {
+    color: var(--ok);
+}
+.st-kind.temp {
+    color: var(--info);
+}
+.st-kind.only {
+    color: var(--warn);
+}
+.st-kind.program {
+    color: var(--muted);
+}
+.st-ways {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s3);
+}
+.st-details {
+    padding: var(--s2) var(--s3);
+    border-left: 2px solid var(--line-strong);
+}
+.st-details .st-split {
+    margin-top: var(--s2);
+}
+/* The window: each part a tick with its size and what clearing costs; the sum at its foot. */
+.st-picks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    margin: var(--s2) 0 var(--s3);
+}
+.st-pick.off {
+    opacity: 0.6;
+}
+.st-apart {
+    display: flex;
+    gap: var(--s2);
+    align-items: flex-start;
+    margin-bottom: var(--s3);
+}
+.st-sum {
+    margin: 0;
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+}

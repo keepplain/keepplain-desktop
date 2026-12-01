@@ -2,6 +2,8 @@
 // on where sessions go, an agent's line of two facts, the figures as tiles, and what waits for the person. No DOM:
 // test/home-view.test.mjs.
 
+import { modeOf, sendWords } from './send-words.js';
+
 /** How many recent sessions Home lists. */
 export const RECENT = 6;
 
@@ -10,17 +12,9 @@ export const RECENT = 6;
  * sendingNow in setup.js reads it). {mode, text}: mode off, on, team, push or mixed.
  */
 export function sendingLine(agents = [], host = 'keepplain.com') {
-    const modes = [...new Set(agents.map((a) => a.auto ?? 'off'))];
-    const mode = modes.length > 1 ? 'mixed' : (modes[0] ?? 'off');
-    const text = {
-        off: 'Sessions stay on this computer',
-        on: `Every session also goes to ${host}`,
-        team: 'Only your teams’ sessions go',
-        push: 'A session goes when you push its commits',
-        mixed: 'It differs per agent',
-    }[mode] ?? 'Sessions stay on this computer';
+    const mode = modeOf(agents);
 
-    return { mode: text === 'Sessions stay on this computer' ? 'off' : mode, text };
+    return { mode, text: sendWords(mode, host).line };
 }
 
 /** What an agent's auto mode sends, after "Connected · ". */

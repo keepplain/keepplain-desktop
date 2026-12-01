@@ -11,7 +11,8 @@ import { projectLabel } from '../memory.js';
 import { countWaiting, indexNote, loadLocal, runIndex } from '../parts/local-index.js';
 import { indexState, indexStateWords, runProgress } from '../setup.js';
 import { go, registerActions, registerScreen } from '../shell.js';
-import { PARTS, clearConfirm, createClearing, keepConfirm, keepFailed, keepLabel, keepOptions, partCount, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
+import { AFTER_CLEAR, FREE_APART, FREE_PARTS, PARTS, clearOutcome, createClearing, freeUp, keepConfirm, keepFailed, keepLabel, keepOptions, kindOf, partCount, partOf, prunedText, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../storage-view.js';
+import { modalHtml, openModal } from '../parts/modal.js';
 import './storage.css';
 
 /** Projects a part shows before "All N projects". */
@@ -37,8 +38,9 @@ state.storage = {
     pruned: null,
     /** After a longer time: the sessions it lets back in come at the next indexing. */
     longer: null,
-    /** The parts whose every project is shown. */
+    /** The parts whose every project is shown; the parts whose details are open. */
     open: {},
+    details: {},
     /** Where Back goes: settings or home. */
     back: 'settings',
     /** When the sizes were read (ms), and whether a read while indexing is due. */
@@ -121,27 +123,70 @@ window.ct.onServe?.(({ method, params } = {}) => {
 const refused = () => loc.hello?.allowed === false;
 const going = () => indexState(loc.status) === 'going' || loc.busy === 'run';
 
-async function clearPart(name) {
-    if (clearing.busy() || !st.usage) return;
-    const ask = clearConfirm(name, st.usage, { run: loc.status?.run ?? null });
-    if (!(await call('confirm', ask))) return;
+/**
+ * "Free up space…": the parts that can be rebuilt or are temporary, ticked, each with its size and what clearing costs,
+ * the sum at the foot; the recorded file changes, which cannot all come back, a step apart with their own yes. The
+ * memory is never in it. One storage.clear with every part ticked; its outcome said under the overview.
+ */
+function freeUpWindow() {
+    if (clearing.busy() || !st.usage || going() || refused()) return;
+    const pick = { ticked: [], apart: false };
+    const u = st.usage;
+    const has = (name) => freeUp(u, [name], { apart: true }).parts.length > 0;
+    const row = (name, extra = '') => {
+        const part = u.parts[name] ?? {};
+        const off = !has(name) || (name === 'index' && !Number(part.sessions ?? 0));
+        const gone = name === 'index' && Number(part.gone ?? 0) ? `<span class="warn-text">${Number(part.gone).toLocaleString('en-US')} sessions their agents removed do not come back.</span> ` : '';
+        return `<label class="option st-pick${off ? ' off' : ''}"><input type="checkbox" data-action="modal-pick" data-part="${name}" ${pick.ticked.includes(name) ? 'checked' : ''} ${off ? 'disabled' : ''}>
+            <span class="grow"><span class="choice-title">${esc(partOf(name).title)} <span class="muted">${esc(size(part.bytes))}</span></span>
+            <span class="choice-text">${off ? 'Nothing here to clear.' : `${gone}${esc(AFTER_CLEAR[name])}`}${extra}</span></span></label>`;
+    };
+    openModal({
+        id: 'free-up', title: 'Free up space',
+        body: () => {
+            const f = freeUp(u, pick.ticked, { apart: pick.apart });
+            const both = pick.ticked.includes('index') && pick.ticked.includes('worktree') && pick.apart;
+            return `<p class="m0">Pick what to clear. Your agents’ own files and the memory are never cleared here.</p>
+                <div class="st-picks">${FREE_PARTS.map((x) => row(x)).join('')}</div>
+                <h3 class="field-label">Cannot all come back</h3>
+                <div class="st-picks">${FREE_APART.map((x) => row(x)).join('')}</div>
+                ${pick.ticked.some((x) => FREE_APART.includes(x)) ? `<label class="st-apart"><input type="checkbox" data-action="modal-pick" data-apart="1" ${pick.apart ? 'checked' : ''}> I understand: the recorded changes of sessions older than 14 days do not come back${both ? ', and with the index they go whole (none can be brought back)' : ''}.</label>` : ''}
+                <p class="st-sum"><strong>${f.parts.length ? `${esc(size(f.bytes))} will be freed` : 'Nothing picked yet'}</strong>${f.parts.length ? ` · ${esc(f.parts.map((x) => partOf(x).title).join(', '))}` : ''}</p>`;
+        },
+        yes: () => { const f = freeUp(u, pick.ticked, { apart: pick.apart }); return f.parts.length ? `Free ${size(f.bytes)}` : 'Free up space'; },
+        danger: true,
+        yesOff: () => !freeUp(u, pick.ticked, { apart: pick.apart }).parts.length,
+        onChange: (el) => {
+            if (el.dataset.apart) pick.apart = el.checked;
+            else if (el.checked) pick.ticked.push(el.dataset.part);
+            else pick.ticked = pick.ticked.filter((x) => x !== el.dataset.part);
+            if (!pick.ticked.some((x) => FREE_APART.includes(x))) pick.apart = false;
+        },
+        onYes: () => clearParts(freeUp(u, pick.ticked, { apart: pick.apart }).parts),
+    });
+}
+
+/** One storage.clear of these parts, its outcome said under the overview (each part's own words, one line each). */
+async function clearParts(parts) {
+    if (!parts.length || clearing.busy()) return false;
     st.result = null;
-    const r = await clearing.clear(name);
-    if (r.kind === 'busy') return toast(r.text, 'bad');
-    st.result = { ...r, part: name };
+    const r = await clearing.clearMany(parts);
+    if (r.kind === 'busy') {
+        toast(r.text, 'bad');
+        return false;
+    }
+    st.result = { kind: r.kind, text: r.text, part: 'all' };
     if (r.kind === 'refused') loc.hello = { ...(loc.hello ?? {}), allowed: false };
     if (r.usage) st.usage = r.usage;
     render();
-    if (name === 'index' && r.cleared) {
+    if (parts.includes('index') && r.ok) {
         // The index is empty: the sidebar, Home and this page say what waits to be read back.
         await loadLocal();
         countWaiting();
-    } else if (r.kind === 'later') {
-        // A run this app did not start (an agent's, another window's): index.status finds it, and its progress is
-        // told from then on (the sidebar, the line on this page, the index's buttons off until it is done).
-        await loadLocal();
-    }
+    } else if (r.kind === 'later') await loadLocal();
     if (r.usage || r.kind === 'later') loadStorage({ quiet: true });
+
+    return true;
 }
 
 /**
@@ -241,27 +286,13 @@ function splitHtml(name, part) {
     </div>${loose}`;
 }
 
-/** Whether a part has anything to clear: what the snapshots saw, by its stretches (a cleared part keeps a small file). */
-const clearable = (name) => (name === 'worktree' ? Number(st.usage?.parts?.worktree?.intervals ?? 0) > 0 : Number(st.usage?.parts?.[name]?.bytes ?? 0) > 0);
-
-function clearButton(name, label) {
-    const busy = clearing.busy();
-    const index = name === 'index';
-    // The index and what the snapshots saw are cleared under the index's lock: not while a run holds it.
-    const off = Boolean(busy) || refused() || ((index || name === 'worktree') && going()) || !clearable(name) || (index && !Number(st.usage?.parts?.index?.sessions ?? 0));
-
-    return `<button class="btn sm danger" id="st-clear-${name}" data-action="st-clear" data-part="${name}" ${off ? 'disabled' : ''}>${busy === name ? `<span class="spinner"></span> Clearing…` : label}</button>`;
-}
-
-/** Why a part's buttons are off, in one line under them (nothing when they work). */
-function whyOff(name) {
-    const part = st.usage?.parts?.[name];
+/** Why "Free up space…" is closed, in one line (nothing when it opens). */
+function whyFreeOff() {
     if (refused()) return 'Clearing is off in this window (opened from an agent’s environment).';
-    if (clearing.busy() && clearing.busy() !== name) return 'Another part is being cleared: one at a time.';
-    if (name === 'index' && going()) return 'Indexing is running: the index can be cleared once it is done.';
-    if (name === 'worktree' && going()) return 'Indexing is running: this can be cleared once it is done.';
-    if (name === 'index' && !Number(part?.sessions ?? 0)) return st.usage && !loc.status?.built ? 'There is no index yet: nothing to clear.' : 'The index is empty: nothing to clear.';
-    if (!clearable(name)) return 'Nothing here to clear.';
+    if (going()) return 'Indexing is running: space can be freed once it is done.';
+    if (clearing.busy()) return 'Clearing…';
+    if (newer()) return 'The index was written by a newer version of KeepPlain: update the app to clear it here.';
+    if (!freeUp(st.usage, [...FREE_PARTS, ...FREE_APART], { apart: true }).parts.length) return 'Nothing here to clear.';
 
     return '';
 }
@@ -269,57 +300,54 @@ function whyOff(name) {
 /** The index was written by a newer version of KeepPlain: nothing here reads, clears or brings it back (-32008). */
 const newer = () => Boolean(loc.status?.newer);
 
-function partHtml(p) {
+/**
+ * A part in the overview: its name, its kind of data, its size and count; what clearing it costs; the ways back where
+ * they are (bringing the recorded changes back, reading every session again); its details (what it is, where from,
+ * its agents and projects) a click away.
+ */
+function partRow(p) {
     const part = st.usage.parts[p.part] ?? {};
-    let extra = '';
-    let foot = '';
+    const kind = kindOf(p.part, part);
+    const open = Boolean(st.details[p.part]);
+    let ways = '';
     if (p.part === 'index') {
-        const gone = Number(part.gone ?? 0);
-        const count = Number(part.sessions ?? 0);
-        if (count) {
-            extra = gone
-                ? `<p class="small warn-text m0">${icon('alert', 'sm')} ${sessionsText(gone)} ${gone === 1 ? 'is' : 'are'} only here: ${gone === 1 ? 'its agent' : 'their agents'} removed the files. Clearing the index or reading it again loses ${gone === 1 ? 'it' : 'them'}.</p>`
-                : `<p class="small muted m0">All ${sessionsText(count)} are still in your agents’ files: reading them again brings every one back.</p>`;
-        }
-        extra += splitHtml('index', part);
-        const off = going() || Boolean(clearing.busy()) || !Number(part.sessions ?? 0);
-        foot = `${clearButton('index', 'Clear the index…')}
-            <button class="btn sm" id="st-rebuild" data-action="st-rebuild" ${off ? 'disabled' : ''}>${icon('refresh', 'sm')}Read every session again…</button>`;
+        const off = going() || Boolean(clearing.busy()) || !Number(part.sessions ?? 0) || newer();
+        ways = `<button class="btn sm ghost" id="st-rebuild" data-action="st-rebuild" ${off ? 'disabled' : ''}>${icon('refresh', 'sm')}Read every session again…</button>`;
     } else if (p.part === 'memory') {
-        foot = `<button class="btn sm ghost" id="st-memory" data-action="go" data-view="memory">Open Memory${icon('arrow', 'sm')}</button>`;
-    } else if (p.part === 'other') {
-        const items = (part.items ?? []).slice(0, 6);
-        if (items.length) extra = `<p class="small faint m0">${items.map((i) => `<span class="mono">${esc(i.name)}</span> ${esc(size(i.bytes))}`).join(' · ')}${(part.items ?? []).length > 6 ? ' · …' : ''}</p>`;
-    } else {
-        extra = splitHtml(p.part, part);
-        // Cleared before: said, so the part does not look as if nothing had ever been there.
-        const cleared = p.part === 'worktree' ? worktreeCleared(part) : null;
-        if (cleared) extra += `<p class="small muted m0 st-cleared">${esc(cleared)}</p>`;
-        foot = clearButton(p.part, { snapshots: 'Clear the snapshots…', worktree: 'Clear these changes…' }[p.part] ?? 'Clear the copies…');
-        // Cleared before, its snapshots still there: the way back, with how many it would bring.
-        const back = p.part === 'worktree' ? restoreState(part) : null;
-        if (back) {
+        ways = `<button class="btn sm ghost" id="st-memory" data-action="go" data-view="memory">Open Memory${icon('arrow', 'sm')}</button>`;
+    } else if (p.part === 'worktree') {
+        const back = restoreState(part);
+        if (back && !newer()) {
             const off = st.restoring || restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) !== '';
-            foot += `<button class="btn sm" id="st-restore" data-action="st-restore" ${off ? 'disabled' : ''}>${st.restoring ? '<span class="spinner"></span> Bringing back…' : `${icon('refresh', 'sm')}Bring back (${back.count.toLocaleString('en-US')} ${back.count === 1 ? 'session' : 'sessions'})`}</button>`;
+            ways = `<button class="btn sm" id="st-restore" data-action="st-restore" ${off ? 'disabled' : ''}>${st.restoring ? '<span class="spinner"></span> Bringing back…' : `${icon('refresh', 'sm')}Bring back (${back.count.toLocaleString('en-US')} ${back.count === 1 ? 'session' : 'sessions'})`}</button>`;
+            const why = st.restoring ? '' : restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() });
+            if (why) ways += `<span class="small faint">${esc(why)}</span>`;
         }
     }
-    // Why the way back is off says more than why the clear is (there is nothing left to clear once it was).
-    const backOff = p.part === 'worktree' && !st.restoring ? restoreOff(part, { going: going(), busy: Boolean(clearing.busy()), refused: refused() }) : null;
-    const why = newer() && foot ? 'The index was written by a newer version of KeepPlain: update the app to clear or read it here.' : backOff || (p.clear ? whyOff(p.part) : '');
-    // A newer version's index: no clearing, reading again or bringing back from this program.
-    if (newer()) foot = p.part === 'memory' ? foot : '';
-    // Bringing back: the run it started, counted as it goes.
+    let details = `<p class="small muted m0">${esc(p.what)} ${esc(p.from)}</p>`;
+    if (p.part === 'other') {
+        const items = (part.items ?? []).slice(0, 6);
+        if (items.length) details += `<p class="small faint m0">${items.map((i) => `<span class="mono">${esc(i.name)}</span> ${esc(size(i.bytes))}`).join(' · ')}${(part.items ?? []).length > 6 ? ' · …' : ''}</p>`;
+    } else if (p.part !== 'memory') details += splitHtml(p.part, part);
+    const cleared = p.part === 'worktree' ? worktreeCleared(part) : null;
+    const gone = p.part === 'index' ? Number(part.gone ?? 0) : 0;
     const run = st.result?.part === p.part && st.result.run && going() ? runProgress(loc.status?.run) : null;
     const result = st.result?.part === p.part ? resultHtml(run ? { ...st.result, text: `${st.result.text} ${/[.…]$/.test(run.text) ? run.text : `${run.text}.`}`, spin: true } : st.result) : '';
 
-    return `<section class="card st-part st-${p.part}" aria-labelledby="st-h-${p.part}">
-        <div class="card-head"><div class="grow"><h2 id="st-h-${p.part}"><span class="st-dot st-${p.part}" aria-hidden="true"></span>${esc(p.title)}</h2>
-            <p class="small muted">${esc(p.what)} ${esc(p.from)}</p></div>
-            <div class="st-size"><strong>${esc(size(part.bytes))}</strong><span class="small muted">${esc(partCount(p.part, part))}</span></div></div>
-        ${extra}
-        ${result}
-        ${foot ? `<div class="card-foot st-foot">${foot}${why ? `<span class="small faint">${esc(why)}</span>` : ''}</div>` : ''}
-    </section>`;
+    return `<div class="st-part-row st-${p.part}" id="st-row-${p.part}">
+        <div class="st-part-head"><span class="st-dot st-${p.part}" aria-hidden="true"></span>
+            <span class="grow"><strong>${esc(p.title)}</strong>${p.note ? ` <span class="small faint">${esc(p.note)}</span>` : ''}</span>
+            <span class="st-num">${esc(size(part.bytes))}</span></div>
+        <div class="st-part-body">
+            <p class="small m0"><span class="st-kind ${kind.kind}">${esc(kind.text)}</span> <span class="faint">· ${esc(partCount(p.part, part))}</span></p>
+            ${p.clear || p.part === 'memory' ? `<p class="small muted m0">${p.clear ? 'If cleared: ' : ''}${esc(AFTER_CLEAR[p.part])}</p>` : ''}
+            ${gone ? `<p class="small warn-text m0">${icon('alert', 'sm')} ${gone.toLocaleString('en-US')} session${gone === 1 ? ' is' : 's are'} only here: ${gone === 1 ? 'its agent' : 'their agents'} removed the files. Clearing the index or reading it again loses ${gone === 1 ? 'it' : 'them'}.</p>` : ''}
+            ${cleared ? `<p class="small muted m0">${esc(cleared)}</p>` : ''}
+            ${result}
+            <div class="st-ways">${ways}<button class="link small" data-action="st-details" data-part="${p.part}" aria-expanded="${open}">Details</button></div>
+            ${open ? `<div class="st-details">${details}</div>` : ''}
+        </div>
+    </div>`;
 }
 
 function resultHtml(r) {
@@ -360,7 +388,7 @@ function keepHtml() {
     const off = refused() || st.keepBusy || Boolean(st.pruning);
     const chosen = options.find((o) => o.days === pick);
     const apply = chosen && !chosen.current
-        ? `<button class="btn ${chosen.shorter ? 'danger' : 'primary'}" id="st-keep-apply" data-action="st-keep-apply" ${off ? 'disabled' : ''}>${st.keepBusy ? '<span class="spinner"></span> ' : ''}${chosen.days === null ? 'Keep everything' : `Keep ${esc(chosen.label)}`}${chosen.shorter ? '…' : ''}</button>
+        ? `<button class="btn ${chosen.shorter ? 'danger' : 'primary'}" id="st-keep-apply" data-action="st-keep-apply" ${off ? 'disabled' : ''}>${st.keepBusy ? '<span class="spinner"></span> ' : ''}${chosen.days === null ? 'Keep forever' : `Keep ${esc(chosen.label)}`}${chosen.shorter ? '…' : ''}</button>
             <button class="btn ghost" id="st-keep-cancel" data-action="st-keep-cancel" ${st.keepBusy ? 'disabled' : ''}>Cancel</button>`
         : '';
     let status = '';
@@ -402,30 +430,32 @@ function viewStorage() {
     if (!st.usage) return `<div class="page st-page">${head}<p class="muted"><span class="spinner"></span> Reading what KeepPlain keeps…</p></div>`;
     const u = st.usage;
     const parts = shares(u);
-    const bar = parts.filter((p) => p.bytes > 0).map((p) => `<span class="st-seg st-${p.part}" data-grow="${p.share.toFixed(4)}" title="${esc(p.title)}: ${esc(size(p.bytes))}"></span>`).join('');
-    const legend = parts.map((p) => `<li><span class="st-dot st-${p.part}" aria-hidden="true"></span>${esc(p.title)} <span class="muted">${esc(size(p.bytes))}</span></li>`).join('');
-    const index = u.parts.index ?? {};
-    const small = !Number(index.sessions ?? 0) && !loc.status?.built;
+    const bar = parts.filter((x) => x.bytes > 0).map((x) => `<span class="st-seg st-${x.part}" data-grow="${x.share.toFixed(4)}" title="${esc(x.title)}: ${esc(size(x.bytes))}"></span>`).join('');
     const refusedBanner = refused()
         ? `<div class="banner warn"><span class="dot">${icon('lock', 'sm')}</span><div class="grow"><strong>Changes are off in this window</strong><p class="small muted m0">KeepPlain was started from an agent’s environment. Clearing and the keeping time are yours to decide, so this window only shows them: open KeepPlain on its own to change them.</p></div></div>`
         : '';
-    const clearingNote = clearing.busy() === 'index'
-        ? `<div class="note-line" role="status"><span class="spinner"></span><span class="grow"><strong>Clearing the index…</strong> A big index takes a few seconds. Nothing else can be cleared meanwhile.</span></div>`
+    const clearingNote = clearing.busy()
+        ? `<div class="note-line" role="status"><span class="spinner"></span><span class="grow"><strong>Clearing…</strong> A big index takes a few seconds.</span></div>`
         : '';
     const failedRead = st.problem ? alertHtml('warn', `Could not read the sizes again: ${st.problem.text} They are as they were at ${new Date(st.at).toLocaleTimeString()}.`) : '';
+    const why = whyFreeOff();
+    const all = st.result?.part === 'all' ? resultHtml(st.result) : '';
 
     return `<div class="page st-page">${head}
         ${indexNote('Sizes change while indexing; clearing opens once it is done.')}
         ${refusedBanner}${clearingNote}${failedRead}
         ${readBackHtml()}
-        <section class="card st-total" aria-label="Space taken">
+        <section class="card st-overview" aria-label="Space taken">
             <div class="st-total-head"><div class="grow"><p class="eyebrow">On this computer</p><strong class="st-big">${esc(size(u.total))}</strong>
-                <p class="small muted m0">${small ? (Number(u.parts.snapshots?.bytes ?? 0) + Number(u.parts.readers?.bytes ?? 0) ? 'No index yet, so there is no index to clear. ' : 'No index yet, so KeepPlain takes little space here and there is nothing to clear. ') : ''}In <span class="mono st-path" title="${esc(u.home)}">${esc(u.home)}</span></p></div></div>
-            <div class="st-bar" role="img" aria-label="${esc(parts.map((p) => `${p.title} ${size(p.bytes)}`).join(', '))}">${bar}</div>
-            <ul class="st-legend">${legend}</ul>
+                <p class="small muted m0">In <span class="mono st-path" title="${esc(u.home)}">${esc(u.home)}</span></p></div>
+                <div class="st-free"><button class="btn" id="st-free" data-action="st-free" ${why ? 'disabled' : ''}>Free up space…</button>${why ? `<span class="small faint">${esc(why)}</span>` : ''}</div></div>
+            <div class="st-bar" role="img" aria-label="${esc(parts.map((x) => `${x.title} ${size(x.bytes)}`).join(', '))}">${bar}</div>
+            <p class="small m0 st-never">${icon('shield', 'sm')}Your agents’ own files are never changed.</p>
+            ${all}
+            <div class="st-parts">${PARTS.map(partRow).join('')}</div>
         </section>
-        <div class="set-list">${PARTS.map(partHtml).join('')}</div>
         <div class="set-list">${keepHtml()}</div>
+        ${modalHtml()}
     </div>`;
 }
 
@@ -476,7 +506,11 @@ registerScreen({
                 st.problem = null;
                 loadStorage();
             },
-            'st-clear': (el) => clearPart(el.dataset.part),
+            'st-free': () => freeUpWindow(),
+            'st-details': (el) => {
+                st.details[el.dataset.part] = !st.details[el.dataset.part];
+                render();
+            },
             'st-restore': () => restorePart(),
             'st-rebuild': () => rebuild(),
             'st-projects': (el) => {

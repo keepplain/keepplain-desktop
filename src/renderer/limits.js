@@ -164,6 +164,16 @@ export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w',
     </div>`;
 }
 
+/**
+ * The switch that sends the plan's numbers once a day (`keepplain limits share`): one function for Plan limits and
+ * Settings' list of what leaves, drawn from the one state (state.limits.status.share), one action (limits-share).
+ */
+export function shareSwitchHtml(status, { signedIn, busy, label = 'Send my numbers' }) {
+    const s = status?.share ?? {};
+
+    return `<label class="switch"><input type="checkbox" aria-label="${esc(label)}" data-action="limits-share" ${s.on ? 'checked' : ''} ${!signedIn || busy || !status ? 'disabled' : ''}><span></span></label>`;
+}
+
 /** The sharing card: the switch, when it last went, and the two pages on the site. */
 export function shareHtml(status, { site, signedIn, busy }) {
     const s = status.share ?? {};
@@ -173,7 +183,7 @@ export function shareHtml(status, { site, signedIn, busy }) {
     return `<div class="card">
         <div class="setting"><div class="grow"><strong>Send my numbers to KeepPlain once a day</strong>
             <div class="small muted">Only the fitted numbers, the plan and their dates go to your account, never a session. ${signedIn ? esc(when) : 'Sign in from Home first.'}${s.on && s.error ? ` The last try failed: ${esc(s.error)}` : ''}</div></div>
-            <label class="switch"><input type="checkbox" aria-label="Send my numbers" data-action="limits-share" ${s.on ? 'checked' : ''} ${!signedIn || busy ? 'disabled' : ''}><span></span></label></div>
+            ${shareSwitchHtml(status, { signedIn, busy })}</div>
         <div class="row small mt-s"><button class="link" data-action="open" data-url="${esc(mine)}">Your page on ${esc(new URL(site).host)}</button><button class="link" data-action="open" data-url="${esc(`${site}/limits`)}">Everyone's medians by plan</button></div>
     </div>`;
 }

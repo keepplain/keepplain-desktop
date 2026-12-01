@@ -281,7 +281,10 @@ export function createApi({ run, serve = null, git = null, serveMethods = SERVE_
             return run(['discard', id, agentArg(agent)]);
         },
 
-        /** Auto mode for each of these agents: off (ask every time), on (send by itself), team (only team repositories). */
+        /**
+         * Auto mode for each of these agents: off (nothing is sent by itself: a session goes only when the person sends it;
+         * nothing asks at a session's end), on (each session goes as it grows), team (only team repositories).
+         */
         async setAuto({ mode, agents } = {}) {
             if (!AUTO.includes(mode)) return refuse('Unknown auto mode.');
             const chosen = Array.isArray(agents) ? agents.filter((a) => AGENTS.includes(a)) : [];

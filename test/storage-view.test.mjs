@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../src/renderer/storage-view.js';
+import { FREE_APART, freeUp, PARTS, clearConfirm, clearOutcome, createClearing, keepConfirm, keepOptions, partCount, prunedText, readTime, rebuildConfirm, restoreOff, restoreOutcome, restoreState, shares, size, worktreeCleared } from '../src/renderer/storage-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const agents = [{ agent: 'claude-code', agent_name: 'Claude Code', sessions: 1770, bytes: 129_492_965 }];
@@ -64,9 +64,13 @@ test('the window\'s confirmation does not clear on a stray Enter: Cancel is its 
     assert.match(box, /buttons: \[String\(params\?\.yes \?\? 'OK'\), 'Cancel'\]/);
     assert.match(box, /defaultId: 1,/);
     assert.match(box, /cancelId: 1,/);
-    // Every clear, every shorter keeping time and every rebuild goes through it.
+    // Every shorter keeping time and every rebuild goes through it; clearing goes through the app's own window, whose
+    // Cancel has the focus first and Escape closes (parts/modal.js).
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
-    assert.match(screen, /await call\('confirm', ask\)/);
+    assert.match(screen, /openModal\(\{\s*id: 'free-up'/);
+    const modal = readFileSync(join(HERE, '..', 'src', 'renderer', 'parts', 'modal.js'), 'utf8');
+    assert.match(modal, /document\.querySelector\('\.modal \[data-action="modal-cancel"\]'\)\?\.focus\(\)/);
+    assert.match(modal, /if \(e\.key === 'Escape' && state\.modal && !state\.modal\.busy\)/);
     assert.match(screen, /option\.shorter && !\(await call\('confirm', keepConfirm\(option\)\)\)/);
     assert.match(screen, /await call\('confirm', rebuildConfirm\(/);
 });
@@ -111,7 +115,7 @@ test('an index run holding the index is "later", not a failure; files held open 
 test('each keeping time says before it is chosen what it takes out now; a shorter one is confirmed as the index only', () => {
     const keep = { days: null, choices: [{ days: null, sessions: 0, bytes: 0 }, { days: 30, sessions: 362, bytes: 10_525_294 }, { days: 90, sessions: 55, bytes: 2_507_415 }, { days: 365, sessions: 0, bytes: 0 }], pruning: false };
     const options = keepOptions(keep);
-    assert.deepEqual(options.map((o) => o.label), ['Everything', '1 year', '90 days', '30 days']);
+    assert.deepEqual(options.map((o) => o.label), ['Keep forever', '1 year', '90 days', '30 days']);
     assert.ok(options[0].current);
     assert.match(options[2].text, /55 sessions now, about 2.4 MB/);
     assert.match(options[3].text, /362 sessions now, about 10 MB/);
@@ -169,7 +173,7 @@ test('what the snapshots saw change is a part of its own: its line, its share of
     assert.ok(part, 'a line of its own');
     assert.ok(part.clear);
     // Wording table (as accepted): it holds changes in the agents' turns too, so not "between turns" alone, and not "stretches".
-    assert.equal(part.title, 'Changes seen by snapshots');
+    assert.equal(part.title, 'Recorded file changes');
     assert.match(part.what, /changed between two snapshots of the working tree, in your agents’ turns and between them/);
     assert.doesNotMatch(`${part.title} ${part.what} ${part.from}`, /stretch|between your sessions’ turns/);
     assert.match(part.what, /Blame/);
@@ -190,9 +194,9 @@ test('what the snapshots saw change is a part of its own: its line, its share of
     assert.equal(worktreeCleared({ cleared: 0 }), null);
     // Its clear is off with no stretch left, though a small file stays (bytes not 0).
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
-    assert.match(screen, /const clearable = \(name\) => \(name === 'worktree' \? Number\(st\.usage\?\.parts\?\.worktree\?\.intervals \?\? 0\) > 0 :/);
-    assert.match(screen, /\|\| !clearable\(name\) \|\|/);
-    assert.match(screen, /if \(cleared\) extra \+= /);
+    assert.deepEqual(freeUp({ parts: { worktree: { bytes: 4096, intervals: 0 } } }, ['worktree'], { apart: true }).parts, [], 'nothing to clear: not offered');
+    assert.match(screen, /if \(!freeUp\(st\.usage, \[\.\.\.FREE_PARTS, \.\.\.FREE_APART\], \{ apart: true \}\)\.parts\.length\) return 'Nothing here to clear\.';/);
+    assert.match(screen, /const cleared = p\.part === 'worktree' \? worktreeCleared\(part\) : null;/);
     // The bar adds up to the total: every byte the program counts is some part's.
     const s = shares(u);
     assert.equal(s.reduce((sum, p) => sum + p.bytes, 0), u.total);
@@ -221,10 +225,11 @@ test('clearing what the snapshots saw is confirmed with its truth: the only copy
     const clearing = createClearing({ serve: async (method, params) => (sent.push([method, params]), { ok: true, result: { cleared: [{ part: 'worktree', bytes: 11_534_336, files: 1, failed: 0 }], usage: u } }) });
     const done = await clearing.clear('worktree');
     assert.deepEqual(sent, [['storage.clear', { parts: ['worktree'] }]]);
-    assert.match(done.text, /Changes seen by snapshots: cleared: 11 MB back \(1 file\)\./);
+    assert.match(done.text, /Recorded file changes: cleared: 11 MB back \(1 file\)\./);
     const screen = readFileSync(join(HERE, '..', 'src', 'renderer', 'screens', 'storage.js'), 'utf8');
-    const clearPart = screen.slice(screen.indexOf('async function clearPart('), screen.indexOf('async function rebuild('));
-    assert.match(clearPart, /const ask = clearConfirm\(name, st\.usage[^;]*;\s*if \(!\(await call\('confirm', ask\)\)\) return;[\s\S]*clearing\.clear\(name\)/, 'the confirmation first, the clear after a yes');
+    // The window first; the clear after its yes, with the recorded changes only with their own yes.
+    assert.match(screen, /onYes: \(\) => clearParts\(freeUp\(u, pick\.ticked, \{ apart: pick\.apart \}\)\.parts\)/);
+    assert.match(screen, /const r = await clearing\.clearMany\(parts\);/);
     // An index run holds what it is cleared under: "later", said of it, not of the index.
     const later = clearOutcome('worktree', { ok: false, code: -32004, error: 'An index run is going on', details: { why: 'indexing' } });
     assert.equal(later.kind, 'later');
@@ -259,7 +264,7 @@ test('19. what was cleared is brought back by the person’s button: its honest 
     // One stop at the end of the run's words, whatever they end with (seen live: "waits for it..", "folders….").
     assert.match(screen, /\$\{\/\[\.…\]\$\/\.test\(run\.text\) \? run\.text : `\$\{run\.text\}\.`\}/);
     assert.match(screen, /Bring back \(\$\{back\.count\.toLocaleString\('en-US'\)\} \$\{back\.count === 1 \? 'session' : 'sessions'\}\)/);
-    assert.match(screen, /worktree: 'Clear these changes…'/);
+    assert.deepEqual(FREE_APART, ['worktree'], 'cleared in the window, a step apart');
 });
 
 test('the memory is never cleared from the app', () => {

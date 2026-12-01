@@ -72,21 +72,23 @@ export const PARTS = [
     },
     {
         part: 'worktree',
-        title: 'Changes seen by snapshots',
+        title: 'Recorded file changes',
+        note: 'used by Blame',
         what: 'Which files changed between two snapshots of the working tree, in your agents’ turns and between them: what Blame tells of lines no edit call wrote (an agent’s command, another session at work, by hand).',
         from: 'Kept after the snapshots go. Clearing or reading the index again leaves it; the keeping time below takes a session’s part with the session.',
         clear: true,
     },
     {
         part: 'readers',
-        title: 'Copies for readers',
+        title: 'Copies of other agents’ sessions',
+        note: 'Copilot, Gemini CLI, OpenCode and others',
         what: 'Sessions of agents KeepPlain reads through a reader (Copilot, Gemini CLI, OpenCode and others), written out by KeepPlain.',
         from: 'Written again from the agent’s own store whenever its session is listed, as long as the agent keeps it.',
         clear: true,
     },
     {
         part: 'other',
-        title: 'Other',
+        title: 'Program and settings',
         what: 'The program itself, settings and sign-in, logs, and small files of the hooks.',
         from: 'Not cleared here.',
         clear: false,
@@ -331,7 +333,7 @@ export function clearOutcome(name, r) {
 
 /* ---------- the keeping time ---------- */
 
-const KEEP_LABELS = { null: 'Everything', 365: '1 year', 90: '90 days', 30: '30 days' };
+const KEEP_LABELS = { null: 'Keep forever', 365: '1 year', 90: '90 days', 30: '30 days' };
 export const keepLabel = (days) => KEEP_LABELS[days ?? null] ?? `${days} days`;
 /** Longest first: the default, then each shorter one. */
 const KEEP_ORDER = [null, 365, 90, 30];
@@ -377,7 +379,7 @@ export function keepConfirm(option) {
  * the same).
  */
 export function prunedText(p) {
-    const label = keepLabel(p?.keep_days ?? null);
+    const label = p?.keep_days ? keepLabel(p.keep_days) : 'forever';
     if (p?.error) return { kind: 'bad', text: `The keeping time is set to ${label}, but taking the older sessions out failed: ${p.error}` };
     if (p?.by_run) {
         const removed = Number(p.removed ?? 0);
@@ -410,6 +412,26 @@ export function createClearing({ serve, onChange = () => {} }) {
 
     return {
         busy: () => going,
+        /**
+         * Several parts in one storage.clear ("Free up space…"): {kind, text, ok, usage}, the text a line for each part
+         * as clearOutcome says it; kind the worst of them.
+         */
+        async clearMany(names) {
+            if (going) return { kind: 'busy', text: 'Something is being cleared: wait for it to finish.' };
+            going = names[0];
+            onChange();
+            try {
+                const r = await serve('storage.clear', { parts: names });
+                const each = names.map((name) => clearOutcome(name, r));
+                const order = ['failed', 'old', 'refused', 'later', 'partly', 'ok'];
+                const kind = order.find((k) => each.some((x) => x.kind === k)) ?? 'ok';
+                const text = r.ok ? each.map((x) => x.text).join(' ') : each[0].text;
+                return { kind, text, ok: Boolean(r.ok), usage: r.ok ? r.result.usage : null };
+            } finally {
+                going = null;
+                onChange();
+            }
+        },
         async clear(name) {
             if (going) return { kind: 'busy', text: `The ${going === 'index' ? 'index' : partOf(going)?.title.toLowerCase()} is being cleared: wait for it to finish.` };
             going = name;
@@ -423,4 +445,53 @@ export function createClearing({ serve, onChange = () => {} }) {
             }
         },
     };
+}
+
+/* ---------- Дополнение 19: what kind of data each part is, what clearing it costs, the one window to free space ---------- */
+
+/**
+ * What kind of data each part is, as the program keeps it (serve-storage.mjs; storage.* in serve.mjs): read again from
+ * the agents' own files (the index; the copies, from the agents' stores), temporary (the snapshots, 14 days), only here
+ * (the memory; the recorded changes, of which only the last 14 days can come back from the snapshots), the program.
+ */
+export const KIND_WORDS = {
+    rebuild: 'Can be rebuilt from your agents’ files',
+    temp: 'Temporary: kept 14 days',
+    only: 'Only here: cannot be rebuilt',
+    program: 'The program and its settings',
+};
+export const PART_KIND = { index: 'rebuild', memory: 'only', snapshots: 'temp', worktree: 'only', readers: 'rebuild', other: 'program' };
+
+/** A part's kind in words; the index's sessions whose files their agents removed are said apart (gone: only here). */
+export function kindOf(name, part = {}) {
+    const kind = PART_KIND[name] ?? 'program';
+    const gone = Number(part.gone ?? 0);
+    const extra = name === 'index' && gone ? ` (but ${sessions(gone)} only here)` : name === 'worktree' ? ' (the last 14 days can come back from the snapshots)' : '';
+
+    return { kind, text: `${KIND_WORDS[kind]}${extra}` };
+}
+
+/** What stops working, or gets poorer, once a part is cleared: one line. */
+export const AFTER_CLEAR = {
+    index: 'Sessions, Search, Tasks, Statistics and Blame are empty until you read your sessions back.',
+    snapshots: '/keepplain:build no longer shows what changed at each turn of these sessions.',
+    worktree: 'Blame no longer tells which lines a command, another session or your own hand changed, and sent sessions go without these changes.',
+    readers: 'Nothing is lost while the agents keep their sessions: each copy is written again when its session is next listed.',
+    memory: 'Never cleared here: archive records one by one in Memory.',
+    other: 'Not cleared here.',
+};
+
+/** The parts "Free up space…" offers in its list; the recorded changes, which cannot all come back, are a step apart. */
+export const FREE_PARTS = ['index', 'snapshots', 'readers'];
+export const FREE_APART = ['worktree'];
+
+/**
+ * What the window frees: the parts ticked (and the recorded changes only with their own yes), never the memory or the
+ * program; {parts, bytes}. A part with nothing in it is not sent.
+ */
+export function freeUp(usage, ticked = [], { apart = false } = {}) {
+    const has = (name) => (name === 'worktree' ? Number(usage?.parts?.worktree?.intervals ?? 0) > 0 : Number(usage?.parts?.[name]?.bytes ?? 0) > 0);
+    const parts = [...FREE_PARTS.filter((x) => ticked.includes(x)), ...(apart ? FREE_APART.filter((x) => ticked.includes(x)) : [])].filter(has);
+
+    return { parts, bytes: parts.reduce((sum, x) => sum + Number(usage?.parts?.[x]?.bytes ?? 0), 0) };
 }

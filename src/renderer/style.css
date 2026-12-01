@@ -2623,6 +2623,170 @@ input.text:disabled {
     color: var(--tok-f);
 }
 
+/* ================================================================ Settings (Дополнение 19) */
+
+/* The page's own list of its sections, beside them; on a narrow window, above them in a row. */
+.set-layout {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: var(--s6);
+    align-items: start;
+}
+.set-nav {
+    position: sticky;
+    top: var(--s4);
+}
+.set-nav ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.set-nav button {
+    all: unset;
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    padding: 6px var(--s3);
+    border-radius: var(--r);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    cursor: pointer;
+}
+.set-nav button:hover {
+    color: var(--fg);
+    background: var(--sunken);
+}
+.set-nav button.on {
+    color: var(--fg);
+    background: var(--surface);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.set-nav button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+.set-main [id^='set-'] {
+    scroll-margin-top: var(--s4);
+}
+@media (max-width: 900px) {
+    .set-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .set-nav {
+        position: static;
+    }
+    .set-nav ul {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+    .set-nav button {
+        width: auto;
+    }
+}
+.set-applies {
+    margin-top: var(--s1);
+}
+/* What leaves this computer: a row each, its state in a word, where it is changed and shown. */
+.out-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: var(--s3);
+    border-top: 1px solid var(--line);
+}
+.out-row {
+    padding: var(--s3) 0;
+    border-bottom: 1px solid var(--line);
+}
+.out-main {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s3);
+}
+.out-state {
+    flex: none;
+    font-size: var(--fs-sm);
+    padding: 1px var(--s2);
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    color: var(--muted);
+}
+.out-state.on {
+    color: var(--accent-text);
+    border-color: var(--accent-line);
+}
+.out-state.off {
+    color: var(--faint);
+}
+.out-ways {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s4);
+    margin-top: var(--s1);
+}
+.out-ways .switch {
+    margin-right: var(--s2);
+}
+/* Words to hide: several at once. */
+.words-add {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s2);
+    margin-top: var(--s3);
+}
+.words-add textarea.text {
+    flex: 1;
+    min-height: 56px;
+    resize: vertical;
+    font: inherit;
+}
+
+/* The app's own window over the page (parts/modal.js). */
+.modal-back {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: color-mix(in srgb, var(--fg) 28%, transparent);
+}
+.modal {
+    position: fixed;
+    z-index: 41;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, calc(100vw - 2 * var(--s6)));
+    max-height: calc(100vh - 2 * var(--s6));
+    overflow-y: auto;
+    padding: var(--card-pad);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop, var(--shadow-2));
+}
+.modal h2 {
+    margin: 0 0 var(--s3);
+}
+.modal-body {
+    font-size: var(--fs-sm);
+}
+.modal-body ul {
+    margin: var(--s1) 0 var(--s3);
+    padding-left: var(--s5);
+}
+.modal-body li + li {
+    margin-top: var(--s1);
+}
+.modal-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s2);
+    margin-top: var(--s4);
+}
+
 /* ================================================================ Plan limits */
 
 .lm-grid {
