@@ -9,7 +9,7 @@
     min-width: 0;
     min-height: 62px;
     display: flex;
-    gap: 14px;
+    gap: var(--s4);
     align-items: center;
     padding: var(--s3) var(--s4);
     border: 0;
@@ -129,10 +129,10 @@
     padding-left: var(--s2);
 }
 .ix-row.lvl-1 {
-    padding-left: 28px;
+    padding-left: var(--s7);
 }
 .ix-row.lvl-2 {
-    padding-left: 56px;
+    padding-left: var(--s9);
 }
 .ix-row.lvl-3 {
     padding-left: 84px;
@@ -181,11 +181,11 @@
 }
 @media (max-width: 700px) {
     .ix-row.lvl-1 {
-        padding-left: 16px;
+        padding-left: var(--s4);
     }
     .ix-row.lvl-2,
     .ix-row.lvl-3 {
-        padding-left: 32px;
+        padding-left: var(--s7);
     }
     .ix-row.lvl-1::before {
         left: 12px;

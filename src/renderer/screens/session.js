@@ -20,7 +20,7 @@ import { startedWords } from '../session-tree.js';
 import { tokens } from '../stats-view.js';
 import { visibleRange } from '../lib/vlist.js';
 import { render, serve, siteHost, state, toast } from '../core.js';
-import { indexNote, turnOn, newerHtml } from '../parts/local-index.js';
+import { turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
 import { sentHtml } from '../sent-view.js';
@@ -1541,7 +1541,7 @@ function viewSession() {
     if (!sv) return `<div class="page">${backButton(null)}</div>`;
     if (sv.phase !== 'ready') return stateHtml(sv);
 
-    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${indexNote('Sessions indexed later show up in the list as the run goes.', { rebuild: 'This session is read; the sessions it links to may not be yet.' })}${barHtml(sv)}<div data-keep="sv-body"></div></div>`;
+    return `<div class="page sv-page">${backButton(sv)}${headHtml(sv)}${barHtml(sv)}<div data-keep="sv-body"></div></div>`;
 }
 
 /* ---------- the screen ---------- */

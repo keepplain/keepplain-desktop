@@ -81,8 +81,11 @@
     --r-pill: 999px;
 
     /* The page's margins: the same on every screen (the frame narrows them in a narrow window). */
-    --page-x: 44px;
-    --page-top: 36px;
+    --page-x: var(--s7);
+    --page-top: var(--s7);
+    /* A card: one inside margin for its head, its rows and its foot (one left and one right line); blocks apart. */
+    --card-pad: var(--s5);
+    --block-gap: var(--s6);
     --page-bottom: 56px;
     --page-max: 920px;
     --side-w: 236px;
@@ -110,12 +113,19 @@
     --ok: #2a7347;
     --ok-soft: #e5f0e6;
     --ok-line: #a9cdb3;
-    --warn: #8c5a00;
-    --warn-soft: #f9eed6;
-    --warn-line: #e4c47d;
+    /* Attention: olive-amber, apart from the brand's brown (buttons, links), so a warning does not read as an action. */
+    --warn: #7a5d00;
+    --warn-soft: #faf1d4;
+    --warn-line: #e0c66e;
     --danger: #b03a2f;
     --danger-soft: #fcefeb;
     --danger-line: #e7b5ab;
+    /* Information: work going on (the index being read), a note that is neither good nor bad. */
+    --info: #2c5a85;
+    --info-soft: #e8eef4;
+    --info-line: #b4c6d8;
+    /* The brand (buttons, links): the accent. Success --ok, error --danger, attention --warn, information --info. */
+    --brand: var(--accent);
 
     --focus: #945500;
     /* Subagents on the Session screen (the renderer's --sub: their mark, rail and links). A shade darker than the
@@ -160,12 +170,15 @@
         --ok: #74c493;
         --ok-soft: #15231a;
         --ok-line: #2e5a3d;
-        --warn: #e6b04f;
+        --warn: #dcc25e;
         --warn-soft: #2a2213;
         --warn-line: #5b4620;
         --danger: #ec7468;
         --danger-soft: #2a1a17;
         --danger-line: #5d332d;
+        --info: #8fb9e2;
+        --info-soft: #141d26;
+        --info-line: #2c4459;
 
         --focus: #f0b04e;
         --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -442,11 +455,12 @@ svg.i.sm {
     width: 30px;
     height: 30px;
     border-radius: var(--r);
-    border: 1px solid var(--line-strong);
+    /* In its agent's colour (.ag-*, lib/html.js agentClass), as Blame draws it. */
+    border: 1px solid color-mix(in srgb, var(--ag, var(--line-strong)) 45%, var(--line));
     display: inline-grid;
     place-items: center;
-    font: 500 11px var(--mono);
-    color: var(--accent-text);
+    font: 600 11px var(--mono);
+    color: var(--ag, var(--accent-text));
     flex: none;
     background: var(--raised);
 }
@@ -496,7 +510,6 @@ svg.i.sm {
     font-size: 13.5px;
     font-weight: 500;
     white-space: nowrap;
-    box-shadow: var(--shadow-1);
     transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s;
 }
 .btn:hover:not(:disabled) {
@@ -538,6 +551,10 @@ svg.i.sm {
     border-color: transparent;
     color: var(--muted);
     box-shadow: none;
+}
+/* A quiet button that starts a line of a card: its icon on the card's left line, with the text above it (no step in). */
+.card :is(.row, .card-foot) > .btn.ghost:first-child {
+    margin-left: calc(-1 * var(--s4) - 1px);
 }
 .btn.ghost:hover:not(:disabled) {
     background: var(--sunken);
@@ -602,7 +619,7 @@ svg.i.sm {
     border: 0;
     background: none;
     color: var(--muted);
-    padding: 4px 8px 4px 4px;
+    padding: 4px var(--s2) 4px 4px;
     margin: 0 0 var(--s4) -4px;
     font-size: 13px;
     font-weight: 500;
@@ -643,6 +660,11 @@ svg.i.sm {
     border-color: var(--ok-line);
     color: var(--ok);
 }
+.badge.info {
+    background: var(--info-soft);
+    color: var(--info);
+    border-color: var(--info-line);
+}
 .badge.warn {
     background: var(--warn-soft);
     border-color: var(--warn-line);
@@ -664,10 +686,9 @@ svg.i.sm {
     gap: 7px;
     border: 1px solid var(--line);
     border-radius: var(--r-md);
-    padding: 3px 10px 3px 3px;
+    padding: 3px var(--s3) 3px 3px;
     font-size: 13px;
     background: var(--raised);
-    box-shadow: var(--shadow-1);
 }
 .chip.off {
     color: var(--faint);
@@ -682,9 +703,8 @@ svg.i.sm {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    padding: var(--s5) var(--s6);
-    margin-bottom: var(--s4);
-    box-shadow: var(--shadow-1);
+    padding: var(--card-pad);
+    margin-bottom: var(--block-gap);
 }
 .card > h2:first-child,
 .card > .card-head:first-child {
@@ -716,6 +736,34 @@ svg.i.sm {
     flex-wrap: wrap;
     gap: var(--s3);
     margin-top: var(--s5);
+}
+/* Settings: one card, its parts flat rows with a line between (no card in a card); a choice in it, a flat row too. */
+.set-list {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    margin-bottom: var(--block-gap);
+}
+.set-list > .card {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    padding: var(--card-pad);
+}
+.set-list > .card + .card {
+    border-top: 1px solid var(--line);
+}
+.set-list .option {
+    border-color: transparent;
+    background: none;
+    padding: var(--s2) var(--s3);
+    margin-left: calc(-1 * var(--s3));
+    margin-right: calc(-1 * var(--s3));
+}
+.set-list .option:has(input:checked) {
+    border-color: transparent;
+    box-shadow: none;
 }
 /* A card that is one line: an icon, its words, its button. */
 .row-card {
@@ -750,7 +798,6 @@ svg.i.sm {
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     overflow: hidden;
-    box-shadow: var(--shadow-1);
 }
 .stats {
     display: grid;
@@ -813,7 +860,7 @@ dl.facts dd {
     gap: var(--s3);
     align-items: flex-start;
     border-radius: var(--r-md);
-    padding: var(--s3) 14px;
+    padding: var(--s3) var(--s4);
     margin: var(--s3) 0;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -842,6 +889,15 @@ dl.facts dd {
 .notice.warn > .i {
     color: var(--warn);
 }
+.alert.info,
+.notice.info {
+    background: var(--info-soft);
+    border-color: var(--info-line);
+}
+.alert.info > .i,
+.notice.info > .i {
+    color: var(--info);
+}
 .alert.ok,
 .notice.ok {
     background: var(--ok-soft);
@@ -853,7 +909,7 @@ dl.facts dd {
 }
 .alert ul {
     margin: var(--s1) 0 0;
-    padding-left: 18px;
+    padding-left: var(--s5);
 }
 .alert li + li {
     margin-top: 2px;
@@ -879,6 +935,10 @@ dl.facts dd {
 .banner.ok {
     background: var(--ok-soft);
     border-color: var(--ok-line);
+}
+.banner.info {
+    background: var(--info-soft);
+    border-color: var(--info-line);
 }
 .banner.warn {
     background: var(--warn-soft);
@@ -913,12 +973,17 @@ dl.facts dd {
     align-items: center;
     gap: var(--s3);
     margin: 0 0 var(--s5);
-    padding: 9px 14px;
+    padding: var(--s2) var(--s4);
     border-radius: var(--r-md);
     background: var(--accent-soft);
     border: 1px solid var(--accent-line);
     font-size: 13px;
     color: var(--fg);
+}
+/* Work going on (an index run): information, not the brand's colour or a warning. */
+.note-line.info {
+    background: var(--info-soft);
+    border-color: var(--info-line);
 }
 .note-line .link {
     font-size: var(--fs-sm);
@@ -941,7 +1006,7 @@ dl.facts dd {
     background: var(--fg);
     color: var(--bg);
     border-radius: var(--r-md);
-    padding: 10px 16px;
+    padding: var(--s3) var(--s4);
     font-size: 13px;
     box-shadow: var(--shadow-pop);
     animation: rise 0.18s ease-out;
@@ -974,7 +1039,7 @@ dl.facts dd {
 .empty-state > .i {
     width: 44px;
     height: 44px;
-    padding: 11px;
+    padding: var(--s3);
     border-radius: 50%;
     background: var(--accent-soft);
     color: var(--accent-text);
@@ -1142,7 +1207,6 @@ input.text:disabled {
     background: var(--raised);
     color: var(--fg);
     font-weight: 600;
-    box-shadow: var(--shadow-1);
 }
 .toolbar {
     display: flex;
@@ -1219,7 +1283,7 @@ input.text:disabled {
     align-items: flex-start;
     border: 1px solid var(--line-strong);
     border-radius: var(--r-lg);
-    padding: 14px var(--s4);
+    padding: var(--s4) var(--s4);
     background: var(--raised);
     transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
 }
@@ -1282,7 +1346,7 @@ input.text:disabled {
 .boot {
     height: 100%;
     display: flex;
-    gap: 10px;
+    gap: var(--s3);
     align-items: center;
     justify-content: center;
     color: var(--muted);
@@ -1304,7 +1368,7 @@ input.text:disabled {
     min-height: 0;
 }
 .side-brand {
-    padding: 2px 10px 0;
+    padding: 2px var(--s3) 0;
 }
 .mac .side {
     padding-top: 50px;
@@ -1323,11 +1387,11 @@ input.text:disabled {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--s3);
     height: 38px;
     border: 1px solid transparent;
     background: none;
-    padding: 0 10px;
+    padding: 0 var(--s3);
     border-radius: var(--r-md);
     color: var(--muted);
     font-size: 13.5px;
@@ -1343,7 +1407,6 @@ input.text:disabled {
     border-color: var(--line);
     color: var(--fg);
     font-weight: 600;
-    box-shadow: var(--shadow-1);
 }
 .nav button.on::before {
     content: '';
@@ -1379,7 +1442,7 @@ input.text:disabled {
 .side-foot {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--s3);
     width: 100%;
     padding: var(--s2);
     border: 1px solid transparent;
@@ -1424,16 +1487,15 @@ input.text:disabled {
 .ix-line {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--s3);
     width: 100%;
-    padding: 9px 10px;
+    padding: var(--s2) var(--s3);
     border: 1px solid var(--line);
     border-radius: var(--r-md);
     background: var(--surface);
     color: var(--muted);
     font-size: var(--fs-sm);
     text-align: left;
-    box-shadow: var(--shadow-1);
 }
 .ix-line:hover {
     border-color: var(--accent-line);
@@ -1466,6 +1528,10 @@ input.text:disabled {
 }
 .ix-line.done > .i {
     color: var(--ok);
+}
+.ix-line.info > .i,
+.ix-line.going > .i {
+    color: var(--info);
 }
 .ix-line.warn {
     border-color: var(--warn-line);
@@ -1526,14 +1592,49 @@ input.text:disabled {
     display: flex;
     gap: var(--s2);
 }
+/* The sidebar's groups (menu.js): a quiet title over each; folded, a line between them instead. */
+.nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.nav-group + .nav-group {
+    margin-top: var(--s4);
+}
+.nav-title {
+    margin: 0 0 var(--s1);
+    padding: 0 10px;
+    font: 600 11.5px/1.4 var(--sans);
+    letter-spacing: 0.02em;
+    /* --muted: on the sidebar's colour --faint reads 4.4:1, under 4.5. */
+    color: var(--muted);
+}
+.shell.mini .nav-title {
+    display: none;
+}
+.shell.mini .nav-group + .nav-group {
+    margin-top: var(--s2);
+    padding-top: var(--s2);
+    border-top: 1px solid var(--line);
+}
+@media (max-width: 900px) {
+    .nav-title {
+        display: none;
+    }
+    .nav-group + .nav-group {
+        margin-top: var(--s2);
+        padding-top: var(--s2);
+        border-top: 1px solid var(--line);
+    }
+}
 /* The sidebar folded to its icons (its button, Ctrl+B; kept: room.js): the screens get its room. The same look as a
    narrow window's sidebar (900 px, below). */
 .side-fold {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--s3);
     height: 32px;
-    padding: 0 10px;
+    padding: 0 var(--s3);
     border: 1px solid transparent;
     border-radius: var(--r-md);
     background: none;
@@ -1549,7 +1650,7 @@ input.text:disabled {
     --side-w: 68px;
 }
 .shell.mini .side {
-    padding: var(--s4) 10px var(--s3);
+    padding: var(--s4) var(--s3) var(--s3);
     align-items: stretch;
 }
 .shell.mini .side-brand {
@@ -1589,14 +1690,14 @@ input.text:disabled {
     flex-direction: column;
     justify-content: center;
     gap: 0;
-    padding: 10px 8px;
+    padding: var(--s3) var(--s2);
 }
 .shell.mini .ix-text {
     width: 100%;
 }
 .shell.mini .update {
     justify-content: center;
-    padding: 9px 0;
+    padding: var(--s2) 0;
 }
 .shell.mini .side-foot {
     justify-content: center;
@@ -1606,8 +1707,8 @@ input.text:disabled {
 .update {
     display: flex;
     align-items: flex-start;
-    gap: 9px;
-    padding: 9px 10px;
+    gap: var(--s2);
+    padding: var(--s2) var(--s3);
     border-radius: var(--r-md);
     font-size: var(--fs-sm);
     color: var(--muted);
@@ -1748,7 +1849,7 @@ input.text:disabled {
     align-items: center;
     gap: var(--s2);
     min-width: 0;
-    padding-top: 10px;
+    padding-top: var(--s3);
     border-top: 3px solid var(--line-strong);
     color: var(--faint);
     font-size: 13px;
@@ -1798,7 +1899,6 @@ input.text:disabled {
 }
 .step-card {
     padding: var(--s7) var(--s8) var(--s7);
-    box-shadow: var(--shadow-2);
 }
 .step-card h1 {
     font-size: var(--fs-3xl);
@@ -1836,7 +1936,7 @@ input.text:disabled {
     align-items: center;
     gap: var(--s2);
     margin: 0;
-    padding: 6px 12px;
+    padding: 6px var(--s3);
     border-radius: var(--r-pill);
     background: var(--sunken);
     color: var(--muted);
@@ -1885,7 +1985,7 @@ input.text:disabled {
 .compare td {
     text-align: left;
     vertical-align: top;
-    padding: 10px 14px;
+    padding: var(--s3) var(--s4);
     border-top: 1px solid var(--line);
 }
 .compare thead th {
@@ -1966,8 +2066,7 @@ input.text:disabled {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    padding: 14px var(--s4);
-    box-shadow: var(--shadow-1);
+    padding: var(--s4) var(--s4);
     min-width: 0;
 }
 .agent > .row {
@@ -1998,7 +2097,7 @@ input.text:disabled {
 }
 .agent-note details p {
     margin: var(--s2) 0 0;
-    padding: var(--s2) 10px;
+    padding: var(--s2) var(--s3);
     background: var(--sunken);
     border-radius: var(--r);
     font: 11.5px/1.55 var(--mono);
@@ -2013,7 +2112,7 @@ input.text:disabled {
 }
 .absent-line .chip {
     font-size: var(--fs-sm);
-    padding-right: 8px;
+    padding-right: var(--s2);
 }
 .mini {
     list-style: none;
@@ -2096,7 +2195,7 @@ input.text:disabled {
 }
 .session {
     display: flex;
-    gap: 14px;
+    gap: var(--s4);
     align-items: center;
     padding: var(--s3) var(--s4);
     min-height: 62px;
@@ -2159,11 +2258,11 @@ input.text:disabled {
 }
 .choice {
     display: flex;
-    gap: 10px;
+    gap: var(--s3);
     align-items: center;
     border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 10px var(--s3);
+    padding: var(--s3) var(--s3);
     background: var(--raised);
     text-align: left;
 }
@@ -2209,11 +2308,11 @@ input.text:disabled {
 .findings {
     list-style: none;
     padding: 0;
-    margin: 14px 0 0;
+    margin: var(--s4) 0 0;
 }
 .findings li {
     display: flex;
-    gap: 10px;
+    gap: var(--s3);
     align-items: center;
     padding: var(--s2) 0;
     border-top: 1px solid var(--line);
@@ -2231,13 +2330,13 @@ input.text:disabled {
     position: sticky;
     bottom: 0;
     margin: var(--s5) calc(-1 * var(--page-x)) calc(-1 * var(--page-bottom));
-    padding: 14px var(--page-x) 18px;
+    padding: var(--s4) var(--page-x) var(--s5);
     background: color-mix(in srgb, var(--bg) 92%, transparent);
     backdrop-filter: blur(6px);
     border-top: 1px solid var(--line);
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--s3);
     align-items: center;
 }
 .bar .note {
@@ -2267,7 +2366,7 @@ input.text:disabled {
 .welcome-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--s3);
     margin-top: var(--s5);
 }
 
@@ -2281,8 +2380,8 @@ input.text:disabled {
 }
 .setting + .setting {
     border-top: 1px solid var(--line);
-    margin-top: 14px;
-    padding-top: 14px;
+    margin-top: var(--s4);
+    padding-top: var(--s4);
 }
 .words {
     display: flex;
@@ -2307,7 +2406,7 @@ input.text:disabled {
     background: var(--sunken);
     border: 1px solid var(--line);
     border-radius: var(--r);
-    padding: 1px 3px 1px 8px;
+    padding: 1px 3px 1px var(--s2);
     font: 12.5px var(--mono);
 }
 .word button {
@@ -2333,7 +2432,7 @@ input.text:disabled {
     padding: 5px;
 }
 
-/* ================================================================ Blame */
+/* ================================================================ agents' colours (every screen's marks, Blame's gutter) */
 
 .ag-claude-code {
     --ag: var(--ag-claude-code);
@@ -2379,7 +2478,7 @@ input.text:disabled {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s4) var(--s6);
-    margin-top: 14px;
+    margin-top: var(--s4);
 }
 .lm-grid.four {
     grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
@@ -2401,6 +2500,16 @@ input.text:disabled {
 }
 .lm-meter > span:first-child {
     background: var(--accent);
+}
+.lm-meter.warn > span:first-child {
+    background: var(--warn);
+}
+.lm-meter.bad > span:first-child {
+    background: var(--danger);
+}
+.lm-big .badge {
+    margin-left: var(--s2);
+    vertical-align: middle;
 }
 .lm-part {
     margin-top: var(--s4);
@@ -2445,11 +2554,11 @@ input.text:disabled {
 @media (max-width: 900px) {
     :root {
         --side-w: 68px;
-        --page-x: 28px;
-        --page-top: 28px;
+        --page-x: var(--s6);
+        --page-top: var(--s6);
     }
     .side {
-        padding: var(--s4) 10px var(--s3);
+        padding: var(--s4) var(--s3) var(--s3);
         align-items: stretch;
     }
     .side-brand {
@@ -2483,14 +2592,14 @@ input.text:disabled {
         flex-direction: column;
         justify-content: center;
         gap: 0;
-        padding: 10px 8px;
+        padding: var(--s3) var(--s2);
     }
     .ix-text {
         width: 100%;
     }
     .update {
         justify-content: center;
-        padding: 9px 0;
+        padding: var(--s2) 0;
     }
     .update span {
         display: none;
@@ -2510,13 +2619,13 @@ input.text:disabled {
     }
     .compare th,
     .compare td {
-        padding: var(--s2) 10px;
+        padding: var(--s2) var(--s3);
     }
 }
 @media (max-width: 700px) {
     :root {
-        --page-x: 20px;
-        --page-top: 22px;
+        --page-x: var(--s4);
+        --page-top: var(--s5);
     }
     h1 {
         font-size: 23px;
@@ -2560,7 +2669,6 @@ input.text:disabled {
 @media (min-width: 1400px) {
     :root {
         --page-max: 1000px;
-        --page-x: 56px;
     }
 }
 @media (prefers-reduced-motion: reduce) {

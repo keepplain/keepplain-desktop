@@ -14,7 +14,6 @@ import {
     kindBadge, memoryEmpty, mergeInbox, originHtml, putBack, projectLabel, rowHtml, sessionLink, siteHtml, sourceTurn, statusBadge, waitingTotal,
 } from '../memory.js';
 import { onStatus, render, serve, state, toast } from '../core.js';
-import { indexNote } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { go, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
@@ -494,8 +493,7 @@ async function saveAdd() {
 
 const head = () => `<header class="page-head"><div class="grow"><h1>Memory</h1>
     <p class="sub">What your agents proposed to remember about your projects, and what they already know. Nothing goes to an agent until you accept it.</p></div>
-    ${mem.problem?.kind === 'old' ? '' : `<button class="btn ghost icon" title="Read again" aria-label="Read again" data-action="mm-reload" ${mem.loading ? 'disabled' : ''}>${mem.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>`}</header>
-    ${indexNote('Quotes are checked against your sessions as they are read.', { rebuild: 'A record’s quote is found in its session once that session is read again; the records themselves are kept apart and are all here.' })}`;
+    ${mem.problem?.kind === 'old' ? '' : `<button class="btn ghost icon" title="Read again" aria-label="Read again" data-action="mm-reload" ${mem.loading ? 'disabled' : ''}>${mem.loading ? '<span class="spinner"></span>' : icon('refresh', 'sm')}</button>`}</header>`;
 
 function noticeHtml() {
     const n = mem.notice;

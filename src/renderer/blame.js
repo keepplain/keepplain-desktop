@@ -4,7 +4,7 @@
 // selected, and the file picker's fuzzy match. The code is the person's own file and the requests and names are from
 // sessions, so everything is escaped. The screen (screens/blame.js) keeps the state and the DOM.
 
-import { AGENTS, LOCALE } from './lib/html.js';
+import { AGENTS, LOCALE, agentClass } from './lib/html.js';
 import { indexStateWords } from './setup.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -18,7 +18,8 @@ const NAMES = Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, a.
 const agentName = (id) => NAMES[id] ?? (id ? String(id) : 'An agent');
 
 /** The class that gives an agent its colour (style.css, --ag-*): the five the app knows, any other, or none. */
-export const agentClass = (agent) => (NAMES[agent] ? `ag-${agent}` : agent ? 'ag-other' : 'ag-none');
+// The agent's colour class: lib/html.js, the one place every screen takes it from.
+export { agentClass };
 
 /** An agent's mark in its colour (its two letters), a person's initials in a circle, a session no longer here. */
 export const agentMark = (agent, cls = '') => `<span class="am ${agentClass(agent)}${cls ? ` ${cls}` : ''}" aria-hidden="true">${esc(AGENTS[agent]?.mark ?? '··')}</span>`;
@@ -53,6 +54,7 @@ export function highlight(line) {
 }
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+const clock = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 export const when = (iso) => (iso ? new Date(iso).toLocaleString(LOCALE, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const n = (v) => Number(v ?? 0).toLocaleString('en-US');
 
@@ -196,7 +198,7 @@ const indexWhy = (doc) => INDEX_WHY[doc?.index?.why] ?? 'the index has not read 
 export function indexNote(doc, going, run = null) {
     if (!unreadIndex(doc)) {
         const ix = indexingNote(doc, going);
-        return ix ? { kind: ix.title.startsWith('Indexing is done') ? 'info' : 'warn', ...ix, action: { name: 'bl-reload', label: 'Blame again' } } : null;
+        return ix ? { kind: 'info', ...ix, action: { name: 'bl-reload', label: 'Blame again' } } : null;
     }
     const why = doc.index.why;
     const unread = (doc.lineEdits ?? []).filter((l) => l.none === 'not_read_yet').length;
@@ -206,7 +208,7 @@ export function indexNote(doc, going, run = null) {
     if (readSince) return { kind: 'info', title: 'Indexing is done.', text: 'This answer is from before it: Blame again for what it read.', action: { name: 'bl-reload', label: 'Blame again' } };
     if (going) {
         const title = { new: 'Your sessions are being indexed for the first time.', cleared: 'Your sessions are being read back.', rebuild: 'The index is being read again from the start.', upgrade: 'The index is being updated: it reads your sessions again.', failed: 'The sessions not read are being read.', stopped: 'Indexing goes on where it stopped.' }[why] ?? 'Your sessions are being indexed.';
-        return { kind: 'warn', title, text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
+        return { kind: 'info', title, text: `${lines} Blame again once it is done.`, action: { name: 'ix-toggle', label: 'See how far it is' } };
     }
     // The answer came during a run that is over now: what it read since is not in this answer.
     if (doc.indexing) return { kind: 'info', title: 'Indexing is done.', text: `This answer is from while it was going. ${lines} Blame again for what it read.`, action: { name: 'bl-reload', label: 'Blame again' } };
@@ -1386,7 +1388,8 @@ export function stepTime(v) {
     const began = v?.step?.began_at;
     const e = v?.edit ? v.edits?.[v.edit] : null;
     if (!began) return e?.at ? when(e.at) : '';
-    if (e?.at && e.at !== began && (e.basis === 'snapshot' || e.by === 'person')) return `${when(began)} – ${when(e.at)}`;
+    // One day: its end by its time only ("27 Nov 2026, 20:57 – 21:23"); two days: both whole.
+    if (e?.at && e.at !== began && (e.basis === 'snapshot' || e.by === 'person')) return `${when(began)} – ${day(began) === day(e.at) ? clock(e.at) : when(e.at)}`;
 
     return when(began);
 }
@@ -1436,7 +1439,7 @@ function versionRowHtml(v, vd, open) {
     const removed = v.diff?.hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '-').length, 0) ?? 0;
     const sha = v.kind === 'uncommitted' ? '' : `<span class="mono">${esc(c?.short ?? '')}</span>`;
 
-    return `<button class="v-row" type="button" data-action="bl-v-open" data-v="${esc(v.key)}" aria-expanded="${open}" title="${open ? 'Fold this version' : 'Open this version: its change, the request, the session'}"><svg class="i sm v-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="v-date${v.kind === 'uncommitted' ? ' nc' : ''}">${esc(date)}</span>${versionWho(vd, v)}${sha}${v.diff ? nums(added, removed) : ''}</button>`;
+    return `<button class="v-row" type="button" data-action="bl-v-open" data-v="${esc(v.key)}" aria-expanded="${open}" title="${open ? 'Fold this version' : 'Open this version: its change, the request, the session'}"><svg class="i sm v-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="v-date${v.kind === 'uncommitted' ? ' nc' : ''}">${esc(date)}</span><span class="v-tail">${versionWho(vd, v)}${sha}${v.diff ? nums(added, removed) : ''}</span></button>`;
 }
 
 /** One version: its line; open, its change of the block, who wrote it and why; a step says which of its commit's edits it is. */

@@ -124,7 +124,7 @@
     position: relative;
 }
 .sr-hit-row.with-blame .sr-hit {
-    padding-bottom: calc(var(--s3) + 30px);
+    padding-bottom: calc(var(--s3) + var(--s7));
 }
 .sr-hit-row > .sr-blame {
     position: absolute;

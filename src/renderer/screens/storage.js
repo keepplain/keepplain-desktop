@@ -415,7 +415,7 @@ function viewStorage() {
     const failedRead = st.problem ? alertHtml('warn', `Could not read the sizes again: ${st.problem.text} They are as they were at ${new Date(st.at).toLocaleTimeString()}.`) : '';
 
     return `<div class="page st-page">${head}
-        ${indexNote('The sizes change as it reads, and the index can be cleared once it is done.')}
+        ${indexNote('Sizes change while indexing; clearing opens once it is done.')}
         ${refusedBanner}${clearingNote}${failedRead}
         ${readBackHtml()}
         <section class="card st-total" aria-label="Space taken">
@@ -424,8 +424,8 @@ function viewStorage() {
             <div class="st-bar" role="img" aria-label="${esc(parts.map((p) => `${p.title} ${size(p.bytes)}`).join(', '))}">${bar}</div>
             <ul class="st-legend">${legend}</ul>
         </section>
-        ${PARTS.map(partHtml).join('')}
-        ${keepHtml()}
+        <div class="set-list">${PARTS.map(partHtml).join('')}</div>
+        <div class="set-list">${keepHtml()}</div>
     </div>`;
 }
 

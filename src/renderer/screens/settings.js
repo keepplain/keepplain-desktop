@@ -31,6 +31,8 @@ function viewSettings() {
     return `<div class="page">
         <header class="page-head"><div class="grow"><h1>Settings</h1><p class="sub">These apply on this computer.</p></div></header>
 
+        <div class="set-list">
+
         <div class="card">
             <h2>When to send sessions to the cloud</h2>
             <p class="small muted">${state.local?.status?.enabled && !state.local.problem ? 'Your sessions are indexed and kept on this computer either way.' : 'Your sessions stay on this computer either way; this says only whether they also go to the cloud.'}</p>
@@ -82,6 +84,7 @@ function viewSettings() {
             <div class="setting"><div class="grow"><h2>Disconnect this computer</h2>
                 <div class="small muted">Removes KeepPlain from your agents and signs out here. Your drafts stay on the site.</div></div>
                 <button class="btn danger" data-action="disconnect" ${set.busy ? 'disabled' : ''}>${set.busy === 'disconnect' ? '<span class="spinner"></span> Disconnecting…' : 'Disconnect'}</button></div>
+        </div>
         </div>
     </div>`;
 }

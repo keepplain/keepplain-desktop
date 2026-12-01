@@ -73,7 +73,12 @@ export const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 2
 
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const agentName = (id) => AGENTS[id]?.name ?? id;
-export const mark = (id, cls = '') => `<span class="mark ${esc(id)} ${cls}">${esc(AGENTS[id]?.mark ?? '?')}</span>`;
+/**
+ * An agent's colour class (.ag-*: style.css sets --ag, its colour) and its mark: the one place both are drawn from, for
+ * Blame's gutter, Sessions, Home, Statistics, Search, Storage, Tasks and a session's head alike.
+ */
+export const agentClass = (agent) => (AGENTS[agent] ? `ag-${agent}` : agent ? 'ag-other' : 'ag-none');
+export const mark = (id, cls = '') => `<span class="mark ${agentClass(id)}${cls ? ` ${cls}` : ''}" aria-hidden="true">${esc(AGENTS[id]?.mark ?? '?')}</span>`;
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 

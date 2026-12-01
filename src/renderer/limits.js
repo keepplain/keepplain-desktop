@@ -31,11 +31,24 @@ export function resetsIn(seconds, now = Date.now()) {
     return `resets in ${Math.round(h / 24)} days`;
 }
 
+/**
+ * How full a window is, by its percent: attention from 75 %, an error from 95 % (the bar's colour and a word beside it:
+ * not by colour alone); below, the bar in the brand's colour.
+ */
+export const LIMIT_WARN = 75;
+export const LIMIT_BAD = 95;
+export function meterLevel(percent) {
+    const p = Number(percent);
+    if (!Number.isFinite(p)) return null;
+    return p >= LIMIT_BAD ? 'bad' : p >= LIMIT_WARN ? 'warn' : null;
+}
+const LEVEL_WORDS = { warn: '<span class="badge warn">Close to the limit</span>', bad: '<span class="badge danger">At the limit</span>' };
+
 /** The two windows now, from the last sample: [percent, resets_at]. */
 export function nowHtml(status, now = Date.now()) {
     const one = (title, w) =>
         `<div class="lm-now"><div class="small muted">${title}</div>${
-            w ? `<div class="lm-big">${esc(w[0])}%</div><div class="lm-meter"><span data-grow="${Math.min(100, Math.max(0, w[0]))}"></span><span data-grow="${Math.max(0, 100 - w[0])}"></span></div><div class="small faint">${esc(resetsIn(w[1], now))}</div>` : '<div class="lm-big faint">—</div>'
+            w ? `<div class="lm-big">${esc(w[0])}%${LEVEL_WORDS[meterLevel(w[0])] ?? ''}</div><div class="lm-meter${meterLevel(w[0]) ? ` ${meterLevel(w[0])}` : ''}"><span data-grow="${Math.min(100, Math.max(0, w[0]))}"></span><span data-grow="${Math.max(0, 100 - w[0])}"></span></div><div class="small faint">${esc(resetsIn(w[1], now))}</div>` : '<div class="lm-big faint">—</div>'
         }</div>`;
 
     return `<div class="lm-grid">${one('This week', status.week)}${one('Five hours', status.fiveHour)}</div>`;

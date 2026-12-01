@@ -373,7 +373,7 @@ function problemHtml() {
 
 function viewStats() {
     const going = indexState(state.local.status) === 'going';
-    const note = indexNote('The figures grow as it reads: they are not complete until it is done.');
+    const note = indexNote('Partial data: the figures grow until indexing is done.');
     if (sx.problem) return `<div class="page stx-page">${headHtml()}${note}${problemHtml()}</div>`;
     const u = sx.usage;
     if (!u) return `<div class="page stx-page">${headHtml()}${note}${toolbarHtml()}<div class="stats">${'<div class="stat skeleton"></div>'.repeat(3)}</div></div>`;

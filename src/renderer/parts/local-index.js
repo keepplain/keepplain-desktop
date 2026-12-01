@@ -223,7 +223,6 @@ window.ct.onServe?.(({ method, params } = {}) => {
 
 /** After an update of the program that changed the index's schema (setup.js rebuilding): why, and what that means. */
 const REBUILD_WHY = 'The update changed how the index is kept, so it is read again from your agents’ own files, the oldest first, in the background. Until it is done the lists hold only what is read so far; they fill in by themselves when it is. A session whose file its agent has removed since is not read back. None of them is sent.';
-const REBUILD_LISTS = 'Until it is done, this shows only what is read so far: it fills in by itself when it is.';
 
 const n = (value) => Number(value ?? 0).toLocaleString('en-US');
 const plural = (value, word) => `${n(value)} ${word}${Number(value) === 1 ? '' : 's'}`;
@@ -383,19 +382,15 @@ export function indexSection() {
 }
 
 /**
- * A screen that reads the index while a run goes: one line saying so, under its title. what: what on that screen fills
- * in as the run goes.
+ * A screen whose figures a run going on changes (Statistics, Storage, Sessions: Дополнение 15): one short line saying
+ * what, in the colour of information. How far the run is: the sidebar's line, a click away (Details). Other screens say
+ * nothing of a run; a failed, stopped or newer index keeps its whole card everywhere.
  */
-export function indexNote(what, { rebuild = REBUILD_LISTS } = {}) {
+export function indexNote(what) {
     const st = loc.status;
     if (indexState(st) !== 'going') return '';
-    // After an update: the lists hold only what is read so far (rebuild: what that means on this screen).
-    if (rebuilding(st)) {
-        return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(rebuildProgress(st).text)}.</strong> ${esc(rebuild)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
-    }
-    const p = runShort(st.run);
 
-    return `<div class="note-line">${'<span class="spinner"></span>'}<span class="grow"><strong>${esc(p.text)}${p.text.endsWith('…') ? '' : '.'}</strong> ${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
+    return `<div class="note-line info"><span class="spinner"></span><span class="grow">${esc(what)}</span><button class="link" data-action="ix-toggle">Details</button></div>`;
 }
 
 /**

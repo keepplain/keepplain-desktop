@@ -34,11 +34,10 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    padding: 14px var(--s4);
+    padding: var(--s4) var(--s4);
     display: flex;
     flex-direction: column;
     min-width: 0;
-    box-shadow: var(--shadow-1);
 }
 .mm-count strong {
     font-size: var(--fs-2xl);
@@ -74,8 +73,8 @@
 .mm-notice {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 6px 6px 14px;
+    gap: var(--s3);
+    padding: 6px 6px 6px var(--s4);
     margin-bottom: var(--s4);
     border-radius: var(--r-md);
     border: 1px solid var(--ok-line);
@@ -118,7 +117,7 @@
 .mm-clear {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--s3);
     padding: var(--s4) var(--s5);
     margin: 0 0 var(--s4);
     border: 1px dashed var(--line-strong);
@@ -144,10 +143,9 @@
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     overflow: hidden;
-    box-shadow: var(--shadow-1);
 }
 .mm-item {
-    padding: var(--s4) var(--s5);
+    padding: var(--s4) var(--card-pad);
 }
 .mm-item + .mm-item {
     border-top: 1px solid var(--line);
@@ -233,18 +231,18 @@ button.mm-id:hover {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 10px;
+    gap: 6px var(--s3);
 }
 .mm-quote figcaption {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 10px;
+    gap: 4px var(--s3);
 }
 .mm-quote blockquote,
 .mm-evidence blockquote {
     margin: 0;
-    padding: 2px 0 2px 12px;
+    padding: 2px 0 2px var(--s3);
     border-left: 2px solid var(--accent-line);
     color: var(--muted);
     font-size: 13.5px;
@@ -255,7 +253,7 @@ button.mm-id:hover {
     border: 1px solid var(--line);
     border-radius: var(--r-md);
     background: var(--bg);
-    padding: 10px 14px;
+    padding: var(--s3) var(--s4);
     margin-bottom: var(--s3);
 }
 .mm-replaced .mm-label {
@@ -297,7 +295,7 @@ button.mm-id:hover {
     color: var(--warn);
 }
 .mm-changed {
-    margin: 0 0 10px;
+    margin: 0 0 var(--s3);
 }
 .mm-changed s {
     color: var(--muted);
@@ -361,18 +359,17 @@ button.mm-id:hover {
 
 /* the site's rules */
 .mm-site {
-    margin-top: var(--s6);
+    margin-top: var(--block-gap);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    box-shadow: var(--shadow-1);
 }
 .mm-site-head {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--s3) var(--s4);
-    padding: 14px var(--s5);
+    padding: var(--s4) var(--card-pad);
     border-bottom: 1px solid var(--line);
 }
 .mm-site-head h2 {
@@ -392,7 +389,7 @@ button.mm-id:hover {
     display: flex;
     gap: var(--s3);
     align-items: flex-start;
-    padding: var(--s3) var(--s5);
+    padding: var(--s4) var(--card-pad);
 }
 .mm-rule + .mm-rule {
     border-top: 1px solid var(--line);
@@ -422,7 +419,7 @@ button.mm-id:hover {
 }
 .mm-select {
     height: 36px;
-    padding: 0 10px;
+    padding: 0 var(--s3);
     min-width: 180px;
     max-width: 100%;
 }
@@ -444,7 +441,7 @@ button.mm-id:hover {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-md);
-    padding: var(--s3) 14px;
+    padding: var(--s3) var(--s4);
     margin-bottom: 6px;
 }
 .mm-row:hover {
@@ -485,8 +482,8 @@ button.mm-id:hover {
 .mm-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s3) 14px;
-    margin-top: 14px;
+    gap: var(--s3) var(--s4);
+    margin-top: var(--s4);
 }
 .mm-field {
     display: flex;
@@ -503,7 +500,7 @@ button.mm-id:hover {
     font-family: var(--sans);
 }
 .mm-textarea {
-    padding: var(--s2) 10px;
+    padding: var(--s2) var(--s3);
     resize: vertical;
     min-height: 58px;
     font-size: var(--fs-base);
@@ -533,7 +530,7 @@ button.mm-id:hover {
     flex-wrap: wrap;
     align-items: center;
     gap: 6px var(--s2);
-    margin-bottom: 10px;
+    margin-bottom: var(--s3);
 }
 .mm-rec-text {
     font-size: var(--fs-xl);
@@ -557,7 +554,7 @@ button.mm-id:hover {
 }
 .mm-evidence {
     list-style: none;
-    margin: 10px 0 0;
+    margin: var(--s3) 0 0;
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -589,7 +586,7 @@ button.mm-id:hover {
     display: flex;
     gap: var(--s3);
     position: relative;
-    padding-bottom: 14px;
+    padding-bottom: var(--s4);
 }
 .mm-history li:not(:last-child)::before {
     content: '';
@@ -615,7 +612,7 @@ button.mm-id:hover {
 }
 .mm-step-text {
     margin: var(--s1) 0 0;
-    padding: 6px 10px;
+    padding: 6px var(--s3);
     border-radius: var(--r);
     background: var(--sunken);
     font-size: 13px;

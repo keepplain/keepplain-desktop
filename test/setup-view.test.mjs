@@ -98,11 +98,12 @@ test('after a restart the app shows the run where it is, never starts it again; 
     assert.equal(launchAction(going), null);
     assert.equal(launchAction(going, { connecting: true }), null);
     assert.deepEqual(runProgress(going.run), { text: '412 of 1,994 sessions looked at', value: 412, max: 1994 });
-    assert.deepEqual(runShort(going.run), { text: 'Indexing 412 of 1,994', value: 412, max: 1994 });
+    // The sidebar's one line (Дополнение 15): "Indexing sessions · 1,357 of 2,027", its thin bar, the details on a click.
+    assert.deepEqual(runShort(going.run), { text: 'Indexing sessions · 412 of 1,994', value: 412, max: 1994 });
     assert.equal(runProgress(run({ status: 'running', done: 412, indexed: 7, failed: 2 })).text, '412 of 1,994 sessions looked at, 7 of them new or changed, 2 could not be read');
     // Listing first: no total yet, no bar.
     assert.deepEqual(runProgress(run({ status: 'listing', total: 0, done: 0 })), { text: 'Looking through your agents’ folders…', value: null, max: null });
-    assert.deepEqual(runShort(run({ status: 'listing', total: 0, done: 0 })), { text: 'Indexing…', value: null, max: null });
+    assert.deepEqual(runShort(run({ status: 'listing', total: 0, done: 0 })), { text: 'Indexing sessions…', value: null, max: null });
     // Its process gone half way (the computer restarted): said so, with the person's own button to go on, and never
     // started again unasked.
     const stopped = index({ enabled: true, built: true, sessions: 900, run: run({ status: 'stopped', done: 900 }) });
@@ -239,7 +240,7 @@ test('step 10: one place says the index not read through, by its cause, the same
     assert.equal(idleIndexLine({ enabled: true, built: true, sessions: 5, run: { ...done, status: 'running' }, index: ix('failed', f({ disk_full: 1 })) }), null);
     // The run's state not written: the count is not shown as one that stands.
     assert.match(runProgress({ status: 'running', done: 10, total: 1800, state_unwritten: 'disk_full' }).text, /how far it is could not be written \(the disk is full\): the count may be behind/);
-    assert.deepEqual(runShort({ status: 'running', done: 10, total: 1800, state_unwritten: 'disk_full' }), { text: 'Indexing…', value: null, max: null });
+    assert.deepEqual(runShort({ status: 'running', done: 10, total: 1800, state_unwritten: 'disk_full' }), { text: 'Indexing sessions…', value: null, max: null });
     // index.finished's index is kept (its end, from the index itself), and Home, Storage and Blame ask the one place.
     const part = readFileSync(new URL('../src/renderer/parts/local-index.js', import.meta.url), 'utf8');
     assert.match(part, /loc\.status = \{ \.\.\.\(loc\.status \?\? \{\}\), run: params\.run, \.\.\.\('index' in params \? \{ index: params\.index \} : \{\}\) \};/);

@@ -190,7 +190,8 @@ test('15. while the index has not read the sessions through, a line no edit read
     assert.doesNotMatch(text(whyHtml(fd, { from: 2, to: 2 })), /by hand|no session found/);
     assert.deepEqual(cleared.action, { name: 'ix-run', label: 'Read my sessions back' });
     assert.equal(indexNote(withEdits(file, { lines: [], edits: {}, index: { complete: false, why: 'cleared', sessions: 0 } }), false).title, 'The index is empty: it was cleared.');
-    assert.deepEqual(indexNote(answer('cleared'), true), { kind: 'warn', title: 'Your sessions are being read back.', text: '2 lines are of sessions it has not read: they say so, not who wrote them. Blame again once it is done.', action: { name: 'ix-toggle', label: 'See how far it is' } });
+    // Indexing going on is work in progress: information, not a warning (Дополнение 15).
+    assert.deepEqual(indexNote(answer('cleared'), true), { kind: 'info', title: 'Your sessions are being read back.', text: '2 lines are of sessions it has not read: they say so, not who wrote them. Blame again once it is done.', action: { name: 'ix-toggle', label: 'See how far it is' } });
     assert.equal(indexNote(answer('new'), true).title, 'Your sessions are being indexed for the first time.');
     assert.equal(indexNote(answer('upgrade'), true).title, 'The index is being updated: it reads your sessions again.');
     assert.equal(indexNote(answer('upgrade'), false).action.name, 'ix-toggle');
@@ -1010,7 +1011,12 @@ test('step 11: a step of Earlier versions is timed by began_at — a snapshot’
     const call = { key: 's1', kind: 'step', step: { n: 1, of: 2, began_at: '2026-11-22T15:40:00Z' }, edit: 'e', edits: { e: { at: '2026-11-22T15:40:00Z' } } };
     assert.equal(stepTime(call), when('2026-11-22T15:40:00Z'));
     const snap = { key: 's2', kind: 'step', step: { n: 2, of: 2, began_at: '2026-11-22T15:36:00Z' }, edit: 'h', edits: { h: { at: '2026-11-22T15:51:00Z', basis: 'snapshot' } } };
-    assert.equal(stepTime(snap), `${when('2026-11-22T15:36:00Z')} – ${when('2026-11-22T15:51:00Z')}`);
+    // The owner's word: an interval of one day ends with its time only, so the line fits; of two days, both whole.
+    const end = new Date('2026-11-22T15:51:00Z').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    assert.equal(stepTime(snap), `${when('2026-11-22T15:36:00Z')} – ${end}`);
+    assert.doesNotMatch(stepTime(snap), /2026.*2026/);
+    const late = { ...snap, edits: { h: { at: '2026-11-24T08:00:00Z', basis: 'snapshot' } } };
+    assert.equal(stepTime(late), `${when('2026-11-22T15:36:00Z')} – ${when('2026-11-24T08:00:00Z')}`);
     assert.equal(stepTime({ ...call, step: { n: 1, of: 2 } }), when('2026-11-22T15:40:00Z'), 'an older program: the edit’s time');
     const h = history();
     h.versions[1].step.began_at = '2026-11-19T09:00:00Z';
@@ -1155,6 +1161,13 @@ test('Blame’s workspace: Earlier versions is a short list, one line a version,
     assert.match(line('b'), /No agent edit\s*bbbbbbb\+0 −1$/);
     assert.match(line('b'), /^20 Nov 2026/);
     assert.match(line('s2'), /Claude Code\s*aaaaaaa\+1 −1$/);
+    // The owner's word: nothing past the panel's edge — the who, the commit and the counts one group with gaps between,
+    // under the date when the line is short of room.
+    assert.match(html, /<span class="v-date">[^<]*<\/span><span class="v-tail">/);
+    const vcss = readFileSync(new URL('../src/renderer/screens/blame.css', import.meta.url), 'utf8');
+    assert.match(vcss, /\.bl-page \.v-row \{[^}]*flex-wrap: wrap;/);
+    assert.match(vcss, /\.bl-page \.v-row \.v-tail \{[^}]*gap: var\(--s2\);/);
+    assert.doesNotMatch(vcss, /\.v-row \.am \{\s*margin-right: -4px;/);
     // Opened by the person: kept on the list itself, as more pages come.
     h.open = new Set(['c']);
     h.versions.push({ key: 'z', kind: 'commit', commit: { sha: 'e'.repeat(40), short: 'eeeeeee', author: 'Olga', committed_at: '2025-01-01T00:00:00Z' }, diff: null, lines: [], edits: {} });

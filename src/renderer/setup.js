@@ -5,6 +5,32 @@
 // parts/cloud.js; the screens screens/welcome.js and screens/home.js, and the sidebar (shell.js).
 import { agentName, esc, icon } from './lib/html.js';
 
+/**
+ * The welcome's steps (Дополнение 15): each one's words are what its page shows — first the agents on this computer are
+ * looked for (not "Sign in": no sign-in is on that page), then the browser's sign-in, the agents connected, the cloud.
+ */
+export const WELCOME_STEPS = ['Find your agents', 'Sign in', 'Connect agents', 'Cloud sync'];
+
+/** Each step of the welcome at $phase: done, current, failed or pending. A sign-in that failed is shown on its step. */
+export function welcomeSteps({ phase, loginError = null, error = null }) {
+    const failedLogin = phase === 'idle' && Boolean(loginError || error);
+    const at = failedLogin ? 1 : ({ idle: 0, login: 1, connect: 2, done: 2, cloud: 3 }[phase] ?? 0);
+    const failed = phase === 'done' || failedLogin ? at : -1;
+
+    return WELCOME_STEPS.map((_, i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
+}
+
+/**
+ * The line under the first step's button: nothing while the agents are still being looked for (searching), what
+ * Get started does once some are found, and that one needs installing only once the search found none.
+ */
+export function welcomePromise({ searching, found = [], statusError = null }) {
+    if (searching || (statusError && !found.length)) return null;
+    if (!found.length) return 'Install a coding agent first: Claude Code, Codex, Cursor, Pi or Antigravity.';
+
+    return null;
+}
+
 /** A run still at work: started by a server that has not seen it write yet, listing the agents' folders, or reading. */
 export const runGoing = (run) => ['starting', 'listing', 'running'].includes(run?.status);
 
@@ -316,9 +342,9 @@ export function idleIndexLine(st) {
 export function runShort(run) {
     if (!run) return null;
     const total = Number(run.total ?? 0);
-    if (run.status === 'starting' || run.status === 'listing' || !total || run.state_unwritten) return { text: 'Indexing…', value: null, max: null };
+    if (run.status === 'starting' || run.status === 'listing' || !total || run.state_unwritten) return { text: 'Indexing sessions…', value: null, max: null };
 
-    return { text: `Indexing ${n(run.done)} of ${n(total)}`, value: Number(run.done ?? 0), max: total };
+    return { text: `Indexing sessions · ${n(run.done)} of ${n(total)}`, value: Number(run.done ?? 0), max: total };
 }
 
 /** Why a run ended without finishing, in words a person can act on. */

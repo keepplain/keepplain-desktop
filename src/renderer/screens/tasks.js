@@ -16,7 +16,7 @@
 import { LOCALE, addIcons, agentName, ago, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
 import { mountLists, redrawList, refreshLists, virtualList } from '../lib/vlist.js';
 import { render, serve, state, toast } from '../core.js';
-import { indexNote, newerHtml } from '../parts/local-index.js';
+import { newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
@@ -768,7 +768,7 @@ function problemHtml(p) {
 function viewTasks() {
     return `<div class="page tk-page">
         <header class="page-head"><div class="grow"><h1>Tasks</h1><p class="sub">Your sessions gathered into tasks by what they share: the repository and branch, the files, a task number, a session continued. Where KeepPlain was unsure, it asks you.</p></div></header>
-        ${tk.problem ? problemHtml(tk.problem) : `${indexNote('The sessions it reads are grouped into tasks when it is done: until then the list may be incomplete.')}<div data-keep="tasks-body"></div>`}
+        ${tk.problem ? problemHtml(tk.problem) : `<div data-keep="tasks-body"></div>`}
     </div>`;
 }
 
@@ -1010,7 +1010,7 @@ function viewTask() {
     const label = BACKS[state.task?.back?.view]?.() ?? 'Back';
 
     return `<div class="page tk-page"><button class="back" data-action="tk-back">${icon('back', 'sm')}${esc(label)}</button>
-        ${indexNote('The sessions it reads are grouped again when it is done.')}<div data-keep="task-body"></div></div>`;
+        <div data-keep="task-body"></div></div>`;
 }
 
 function taskKeydown(event) {

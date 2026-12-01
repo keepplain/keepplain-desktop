@@ -26,6 +26,7 @@ import { brand, esc, icon } from './lib/html.js';
 import { mountLists, refreshLists } from './lib/vlist.js';
 import { openBlame } from './blame-link.js';
 import { call, loadStatus, setRenderer, siteHost, state } from './core.js';
+import { menuOf } from './menu.js';
 import { room } from './room.js';
 
 const REFRESH_ON_FOCUS_MS = 30_000;
@@ -150,17 +151,24 @@ function sidebar() {
     const expired = Boolean(state.account?.expired);
     const away = state.account?.ok === false && !expired;
 
+    const byId = new Map(tabs.map((s) => [s.id, s]));
+    const button = (id) => {
+        const { nav } = byId.get(id);
+        const badge = nav.badge?.();
+        const on = active === id;
+        return `<button class="${on ? 'on' : ''}" data-action="go" data-view="${id}" title="${nav.label}${badge ? `: ${esc(badge)} waiting` : ''}" ${on ? 'aria-current="page"' : ''}>${icon(nav.icon)}<span class="nav-label">${nav.label}</span>${badge ? `<span class="nav-badge">${esc(badge)}</span>` : ''}</button>`;
+    };
+    // The groups of menu.js: a quiet title over each but the first; Settings at the bottom, with the account.
+    const { groups, bottom } = menuOf(tabs.map((s) => s.id));
+
     return `<aside class="side">
         <div class="side-brand">${brand(20)}</div>
-        <nav class="nav" aria-label="Screens">${tabs.map(({ id, nav }) => {
-            const badge = nav.badge?.();
-            const on = active === id;
-            return `<button class="${on ? 'on' : ''}" data-action="go" data-view="${id}" title="${nav.label}${badge ? `: ${esc(badge)} waiting` : ''}" ${on ? 'aria-current="page"' : ''}>${icon(nav.icon)}<span class="nav-label">${nav.label}</span>${badge ? `<span class="nav-badge">${esc(badge)}</span>` : ''}</button>`;
-        }).join('')}</nav>
+        <nav class="nav" aria-label="Screens">${groups.map((g) => `<div class="nav-group" role="group"${g.title ? ` aria-label="${g.title}"` : ''}>${g.title ? `<p class="nav-title" aria-hidden="true">${g.title}</p>` : ''}${g.ids.map(button).join('')}</div>`).join('')}</nav>
         <div class="side-bottom">
+            ${bottom.length ? `<nav class="nav" aria-label="Settings">${bottom.map(button).join('')}</nav>` : ''}
+            <button class="side-fold" type="button" data-action="side-fold" aria-expanded="${!room.sideMini}" title="${room.sideMini ? 'Expand the menu (Ctrl+B)' : 'Collapse the menu to icons (Ctrl+B)'}">${icon('panel', 'sm')}<span class="nav-label">Collapse menu</span></button>
             ${sideStatus()}
             ${updateBadge()}
-            <button class="side-fold" type="button" data-action="side-fold" aria-expanded="${!room.sideMini}" title="${room.sideMini ? 'Expand the menu (Ctrl+B)' : 'Collapse the menu to icons (Ctrl+B)'}">${icon('panel', 'sm')}<span class="nav-label">Collapse menu</span></button>
             <button class="side-foot" data-action="go" data-view="settings" title="${user ? `@${esc(user)}: account and settings` : 'Not signed in: settings'}"><span class="avatar">${esc((user ?? '?').charAt(0).toUpperCase())}</span><span class="who"><span class="who-name">${user ? `@${esc(user)}` : 'Not signed in'}</span>
                 <span class="${expired ? 'warn-text' : 'who-host'}">${expired ? 'Sign-in expired' : away ? 'Site not answering' : esc(siteHost())}</span></span>
                 ${state.loading ? '<span class="spinner"></span>' : ''}</button>

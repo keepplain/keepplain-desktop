@@ -9,11 +9,10 @@ import { call, connectedAgents, friendly, loadStatus, render, siteHost, state } 
 import { agentSteps, onAgentEvent, outcomesHtml, todo } from '../parts/agent-steps.js';
 import { answerCloud, cloudOptionsHtml, resetCloudChoice } from '../parts/cloud.js';
 import { indexBrief, startLocal } from '../parts/local-index.js';
-import { agentOutcomes, comparisonHtml } from '../setup.js';
+import { WELCOME_STEPS, agentOutcomes, comparisonHtml, welcomePromise, welcomeSteps } from '../setup.js';
 import { takeLinks } from '../blame-link.js';
 import { go, registerScreen } from '../shell.js';
 
-const STEPS = ['Sign in', 'Connect your agents', 'Cloud sync'];
 
 async function getStarted() {
     const w = state.wizard;
@@ -87,20 +86,12 @@ async function finish() {
     takeLinks(call);
 }
 
-/** Each step: done, current, failed or pending. */
-function stepStates(w) {
-    const at = { idle: 0, login: 0, connect: 1, done: 1, cloud: 2 }[w.phase] ?? 0;
-    const failed = w.phase === 'done' || (w.phase === 'idle' && (w.loginError || w.error)) ? at : -1;
-
-    return STEPS.map((_, i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
-}
-
 function stepperHtml(w) {
-    const s = stepStates(w);
+    const s = welcomeSteps(w);
     const at = s.findIndex((x) => x === 'current' || x === 'failed');
 
-    return `<div class="stepper-wrap"><p class="eyebrow">Step ${at + 1} of ${STEPS.length}</p>
-        <ol class="stepper">${STEPS.map((label, i) => `<li class="${s[i]}" ${s[i] === 'current' ? 'aria-current="step"' : ''}><span class="dot">${s[i] === 'done' ? icon('check', 'sm') : i + 1}</span><span>${label}</span></li>`).join('')}</ol></div>`;
+    return `<div class="stepper-wrap"><p class="eyebrow">Step ${at + 1} of ${WELCOME_STEPS.length}</p>
+        <ol class="stepper">${WELCOME_STEPS.map((label, i) => `<li class="${s[i]}" ${s[i] === 'current' ? 'aria-current="step"' : ''}><span class="dot">${s[i] === 'done' ? icon('check', 'sm') : i + 1}</span><span>${label}</span></li>`).join('')}</ol></div>`;
 }
 
 function introHtml(w) {
@@ -108,12 +99,15 @@ function introHtml(w) {
     const found = agents.filter((a) => a.present);
     const busy = w.phase === 'login';
     const names = found.map((a) => esc(a.name)).join(', ');
+    // Still looking for the agents: nothing is said of what is missing until the search is done.
+    const searching = !state.status || (state.loading && !agents.length);
+    const none = welcomePromise({ searching, found, statusError: state.statusError });
 
     return `<h1>Welcome to KeepPlain</h1>
         <p class="lead">Your agents’ past work and what they learned, searchable on this computer.</p>
         <div class="field-label">Agents on this computer</div>
         ${
-            state.loading && !agents.length
+            searching
                 ? '<p class="muted small"><span class="spinner"></span> Looking on this computer…</p>'
                 : `<div class="chips">${agents.map((a) => `<span class="chip ${a.present ? '' : 'off'}">${mark(a.id, `sm ${a.present ? '' : 'off'}`)}${esc(a.name)}${a.present ? '' : ' · not installed'}</span>`).join('')}</div>`
         }
@@ -121,7 +115,7 @@ function introHtml(w) {
         <div class="step-actions">
             <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.loginError || w.error ? 'Try again' : 'Get started'}${icon('arrow', 'sm')}</button>
         </div>
-        ${state.statusError && !found.length ? '' : `<p class="promise">${icon('lock', 'sm')}<span>${found.length ? `Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. The sessions are not sent.` : 'Install a coding agent first: Claude Code, Codex, Cursor, Pi or Antigravity.'}</span></p>`}`;
+        ${found.length ? `<p class="promise">${icon('lock', 'sm')}<span>Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. The sessions are not sent.</span></p>` : none ? `<p class="promise">${icon('lock', 'sm')}<span>${esc(none)}</span></p>` : ''}`;
 }
 
 function loginHtml(w) {

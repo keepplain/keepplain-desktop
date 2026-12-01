@@ -10,7 +10,7 @@
 // answer to an older question dropped. Its state is state.search.
 import { agentName, ago, esc, icon, mark, plural } from '../lib/html.js';
 import { render, serve, state, toast } from '../core.js';
-import { indexNote, newerHtml } from '../parts/local-index.js';
+import { newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
@@ -572,7 +572,7 @@ window.ct.onServe?.(({ method, params } = {}) => {
 function viewSearch() {
     return `<div class="page sr-page">
         <header class="page-head"><div class="grow"><h1>Search</h1><p class="sub">Your work in every session on this computer: what you asked, what the agents said, ran and changed. Open a result to read the session at that turn.</p></div></header>
-        ${sr.problem && !failedHere() ? problemHtml(sr.problem) : `${indexNote('Results may be incomplete until it is done.')}<div data-keep="search-body"></div>`}
+        ${sr.problem && !failedHere() ? problemHtml(sr.problem) : `<div data-keep="search-body"></div>`}
     </div>`;
 }
 

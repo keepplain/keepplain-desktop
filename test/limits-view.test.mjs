@@ -1,7 +1,8 @@
 // The Plan limits screen (src/renderer/limits.js), from what `keepplain limits status --json` and `limits fit --json` give.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { money, nowHtml, planName, resetsIn, shareHtml, tokens, windowHtml } from '../src/renderer/limits.js';
+import { meterLevel, money, nowHtml, planName, resetsIn, shareHtml, tokens, windowHtml } from '../src/renderer/limits.js';
+import { readFileSync } from 'node:fs';
 
 const NOW = Date.parse('2026-11-08T12:00:00Z');
 
@@ -97,4 +98,19 @@ test('a window says how many stale samples were left out, and takes a fall witho
     assert.match(html, /fell 1 time\(s\) where no reset time came with it/);
     assert.match(html, /3 sample\(s\) lower than one before them were left out/);
     assert.doesNotMatch(html, /may roll/);
+});
+
+test('Дополнение 15: a window’s bar is attention from 75 %, an error from 95 %, said in words too', () => {
+    assert.equal(meterLevel(74.9), null);
+    assert.equal(meterLevel(75), 'warn');
+    assert.equal(meterLevel(94.9), 'warn');
+    assert.equal(meterLevel(95), 'bad');
+    assert.equal(meterLevel(null), null);
+    const html = nowHtml({ week: [80, NOW / 1000 + 86400], fiveHour: [97, NOW / 1000 + 3600] }, NOW);
+    assert.match(html, /80%<span class="badge warn">Close to the limit<\/span><\/div><div class="lm-meter warn">/);
+    assert.match(html, /97%<span class="badge danger">At the limit<\/span><\/div><div class="lm-meter bad">/);
+    assert.match(nowHtml({ week: [40, NOW / 1000 + 86400], fiveHour: null }, NOW), /40%<\/div><div class="lm-meter">/);
+    const css = readFileSync(new URL('../src/renderer/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.lm-meter\.warn > span:first-child \{\s*background: var\(--warn\);/);
+    assert.match(css, /\.lm-meter\.bad > span:first-child \{\s*background: var\(--danger\);/);
 });
