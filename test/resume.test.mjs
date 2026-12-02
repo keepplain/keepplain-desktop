@@ -185,8 +185,59 @@ test('whether its file is there, unknown to the program (null) or not said (a pr
     }
 });
 
-test('an agent with no confirmed way (Cursor, Pi, Antigravity): no way at all, no words', () => {
-    for (const agent of ['cursor', 'pi', 'antigravity']) assert.equal(resumeWay(session({ agent }), AGENTS, here(FOLDER)), null);
+test('Cursor, Antigravity (no confirmed way): no button and no words, whatever keepplain says of them', () => {
+    // Not even "KeepPlain does not know how…": that is for agents that can have a way; here it would stand under
+    // every session of theirs.
+    for (const agent of ['cursor', 'antigravity']) {
+        for (const resume of [null, false, undefined, ['C:\\bin\\agent.exe', '--resume', '{session}']]) {
+            const agents = [{ id: agent, cli: 'C:\\bin\\agent.exe', ...(resume === undefined ? {} : { resume }) }];
+            assert.equal(resumeWay(session({ agent }), agents, { ...here(FOLDER), hasHandler: () => true }), null, `${agent} ${JSON.stringify(resume)}`);
+        }
+        assert.equal(resumeWay(session({ agent }), [], here(FOLDER)), null);
+    }
+});
+
+// Pi: `pi --session <uuid>` in the session's folder (app-resume-others.md: its help, resolveSessionPath, a run in a
+// sandbox). The command is keepplain's alone; from another folder Pi asks whether to fork the session there.
+const PI = 'C:\\nvm4w\\nodejs\\pi.cmd';
+const PI_AGENT = { id: 'pi', cli: PI, resume: [PI, '--session', '{session}'] };
+
+test('Pi: keepplain’s command, the id in its place, started in the session’s folder; no app', () => {
+    const way = resumeWay(session({ agent: 'pi' }), [PI_AGENT], { ...here(FOLDER), hasHandler: () => true });
+    assert.equal(way.name, 'Pi');
+    assert.deepEqual([way.program, ...way.args], [PI, '--session', ID]);
+    assert.equal(way.open, true);
+    assert.equal(way.app, null);
+    assert.equal(way.first, 'terminal');
+    assert.equal(way.line, `Set-Location -LiteralPath '${FOLDER}'; & '${PI}' --session ${ID}`);
+    const plan = launchPlan(way, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
+    assert.equal(plan.options.cwd, FOLDER);
+    assert.equal(plan.args.at(-1), `"start "" /D "${FOLDER}" "${PS}" -NoLogo -NoExit -Command "${way.line}""`);
+});
+
+test('Pi without its folder (unknown, not a full path, gone): no button and no command', () => {
+    for (const [cwd, dirs] of [[null, [FOLDER]], [undefined, [FOLDER]], ['shop-site', ['shop-site']], [FOLDER, []]]) {
+        const way = resumeWay(session({ agent: 'pi', cwd }), [PI_AGENT], here(...dirs));
+        assert.equal(way.open, false, String(cwd));
+        assert.equal(way.line, null, String(cwd));
+        assert.equal(way.program, null);
+        assert.ok(launchPlan(way, { platform: 'win32' }).error);
+    }
+});
+
+test('Pi with no command from keepplain (none on this computer, not known, a program before step 22): no button and no command', () => {
+    const none = resumeWay(session({ agent: 'pi' }), [{ id: 'pi', cli: PI, resume: false }], here(FOLDER));
+    assert.equal(none.why, 'No program of Pi on this computer can continue it in a terminal.');
+    // Before step 22 there was no way for Pi: its cli is not taken for one.
+    for (const agents of [[{ id: 'pi', cli: PI, resume: null }], [{ id: 'pi', cli: PI }], []]) {
+        const way = resumeWay(session({ agent: 'pi' }), agents, here(FOLDER));
+        assert.equal(way.open, false, JSON.stringify(agents));
+        assert.equal(way.line, null, JSON.stringify(agents));
+        assert.equal(way.program, null);
+        assert.equal(way.why, 'KeepPlain does not know how to continue it in a terminal on this computer.');
+    }
+    assert.equal(none.open, false);
+    assert.equal(none.line, null);
 });
 
 test('an id with anything more than a UUID never reaches a command', () => {

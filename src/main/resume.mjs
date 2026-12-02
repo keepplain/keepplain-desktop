@@ -6,8 +6,10 @@
  * in a terminal, and how; Codex's own copy from its app needs --no-daemon). Only for the agents with a known way
  * (notes: app-resume.md, with the sources), each started in the session's own folder, where it works:
  *   - Claude Code (`claude --resume <id>`; code.claude.com/docs/en/sessions);
- *   - Codex (`codex resume <id>`; it asks which folder when the session's differs from the current one).
- * Cursor, Pi, Antigravity: no confirmed way, no button.
+ *   - Codex (`codex resume <id>`; it asks which folder when the session's differs from the current one);
+ *   - Pi (`pi --session <uuid>`: its sessions of the current folder first; one of another folder it offers to fork
+ *     there, an unknown id ends with 1; notes: app-resume-others.md).
+ * Cursor, Antigravity: no confirmed way (app-resume-others.md), no button and no words.
  *
  * Nothing goes through a shell line built of the session's words: the id is a UUID or nothing, the folder is the spawn's
  * cwd, the program is the path keepplain gave (checked: toldCommand), each argument apart. Where a system has
@@ -18,14 +20,15 @@ import { delimiter, join } from 'node:path';
 
 /**
  * The agents with a confirmed way. The command itself is the program's (status: agents[].resume, step 22); command and
- * args here only for a program before it (legacyWay).
+ * args here only for a program before it (legacyWay). Pi has none: before step 22 there was no way for Pi at all.
  */
 export const RESUME = {
     'claude-code': { name: 'Claude Code', command: 'claude', args: (id) => ['--resume', id] },
     codex: { name: 'Codex', command: 'codex', args: (id) => ['resume', id] },
+    pi: { name: 'Pi' },
 };
 
-/** Both agents name their sessions by a UUID; anything else never reaches a command. */
+/** These agents name their sessions by a UUID; anything else never reaches a command. */
 export const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A path from the root: C:\…, \\server\…, or /…. */
@@ -119,8 +122,9 @@ function terminalWay(session, agents, { isDir, platform }) {
     if (!folder) return no('KeepPlain does not know which folder it ran in, so it cannot go on from here.');
     if (!isDir(folder)) return no(`Its folder is no longer on this computer: ${folder}`);
     const found = agents.find((a) => a?.id === session.agent);
-    // A program before step 22 tells no command (no resume field): its cli and RESUME's arguments, as before then.
-    if (found && !('resume' in found)) return legacyWay({ ...base, args: way.args(session.id) }, folder, found.cli, way, platform);
+    // A program before step 22 tells no command (no resume field): its cli and RESUME's arguments, as before then;
+    // an agent with no arguments here (Pi) has no command then, as with null below.
+    if (found && !('resume' in found) && way.args) return legacyWay({ ...base, args: way.args(session.id) }, folder, found.cli, way, platform);
     const told = toldCommand(found?.resume, session.id);
     if (told === false) return no(`No program of ${way.name} on this computer can continue it in a terminal.`);
     // null (the program does not know), no word of the agent, or a command this app does not take: no terminal and no
