@@ -17,7 +17,7 @@ state.confirm = null;
 export async function openConfirm(id, agent, { session: given = null, back = 'sessions' } = {}) {
     const session = given ?? state.sessions.list?.find((s) => s.id === id && s.agent === agent);
     if (!session) return;
-    state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, offered: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
+    state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
     // Entered as every screen is (shell.js go): the screen it leaves keeps its place (Sessions its row and scroll).
     go('confirm');
     await runPreview(null);
@@ -32,12 +32,6 @@ async function runPreview(space) {
     if (state.confirm !== c) return;
     c.loading = false;
     c.preview = r.ok ? r.result : null;
-    // The teams the program offered for this session (its repository's), kept while the person picks among them: its
-    // answer to --private names none, and "Only me" is not to take the way back to the team away.
-    const g = c.preview?.goes_to;
-    if (space === null || !r.ok) c.offered = null;
-    if (g?.choices) c.offered = g.choices;
-    else if (g?.space === 'team' && g.team) c.offered = [g.team];
     c.error = r.ok ? null : friendly(r.error, r.code);
     render();
 }
@@ -95,13 +89,16 @@ const chainHtml = (p) => {
 };
 
 /**
- * Where the person may choose that the session goes (preview's goes_to, the program's step 26). It goes to the team of
- * its repository, and who there sees it is the team's settings: the app lists no other team. A choice only where the
- * program offers one: the repository's teams when it is several of the person's (choices), and "Only me" where the
- * team lets a member keep it (keep_private true) and the session would otherwise go to a team. Fewer than two: none.
+ * Where the person may choose that the session goes (preview's goes_to, the program's steps 26 and 27). It goes to the
+ * team of its repository, and who there sees it is the team's settings: the app lists no other team. A choice only
+ * where the program offers one: the repository's teams when it is several of the person's (choices), and "Only me"
+ * where the team lets a member keep it (keep_private true). The repository's teams come from repository_teams (step
+ * 27: wherever the session goes, so kept private it still names the team to go back to); a program before it (step
+ * 26) has only the team it goes to, and once kept private names none. hint (the terminal's flags) is not shown.
+ * Fewer than two: none.
  */
-export function whereOptions(g, offered = null) {
-    const teams = g?.choices ?? (g?.space === 'team' && g.team ? [g.team] : g?.space === 'personal' ? (offered ?? []) : []);
+export function whereOptions(g) {
+    const teams = g?.choices ?? g?.repository_teams ?? (g?.space === 'team' && g.team ? [g.team] : []);
     const options = teams.map((t) => ({ value: t.slug, name: t.name ?? t.slug }));
     if (options.length && g.keep_private === true) options.push({ value: 'personal', name: 'Only me' });
 
@@ -151,7 +148,7 @@ function viewConfirm() {
     const team = g.space === 'team' ? (g.team?.name ?? g.team?.slug) : null;
     const choose = g.space === 'choose';
     const locked = c.loading || c.sending;
-    const where = whereOptions(g, c.offered);
+    const where = whereOptions(g);
     const current = g.space === 'team' ? g.team?.slug : g.space === 'personal' ? 'personal' : null;
 
     const picker = where.length

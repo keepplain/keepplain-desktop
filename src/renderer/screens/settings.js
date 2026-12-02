@@ -14,11 +14,11 @@ import { SEND_MODES, modeOf } from '../send-words.js';
 import { APPLIES, SECTIONS, THEME_CHOICES, disconnectWords, exactHtml, goesShort, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
-import { signInHtml } from '../parts/signin.js';
+import { afterAnySignIn, signInHtml } from '../parts/signin.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
 
-state.settings = { busy: null, input: '', at: null, rules: null, theme: null, trial: { open: false, text: '', result: null, busy: false, error: null } };
+state.settings = { busy: null, input: '', at: null, rules: null, theme: null, usageOffBySignOut: false, trial: { open: false, text: '', result: null, busy: false, error: null } };
 const set = state.settings;
 
 /** The choices the program takes from here (`keepplain auto` off, on, team); "When you push" is set in a terminal. */
@@ -56,8 +56,10 @@ export const exact = (id, short, full, { inline = false } = {}) => exactHtml({ i
 function accountHtml(st) {
     const user = st.account?.username ?? state.account?.username ?? null;
     const expired = st.signed_in && Boolean(state.account?.expired);
+    // Usage reports go with the account: signing out turns them off (the program's logout, step 27: usage_off), said
+    // once it is done, by its answer: a program before step 27 keeps them on, so nothing is promised beforehand.
     const body = !st.signed_in
-        ? signInHtml('settings', `You are not signed in. Everything on this computer works without an account; signing in to ${siteHost()} lets you send sessions, get your rules from there and send your plan limits’ numbers.`)
+        ? `${signInHtml('settings', `You are not signed in. Everything on this computer works without an account; signing in to ${siteHost()} lets you send sessions, get your rules from there and send your plan limits’ numbers.`)}${set.usageOffBySignOut ? '<p class="small muted m0 mt-s set-usage-off">Usage reports were turned off with the sign-out: they go with an account. Once you sign in again, you can turn them on in Usage reports below.</p>' : ''}`
         : expired
           ? signInHtml('settings', `${siteHost()} did not accept your sign-in. Sending waits until you sign in again; everything on this computer keeps working.`, { label: 'Sign in again' })
           : `<div class="setting"><div class="grow"><strong>${user ? `Signed in as @${esc(user)}` : 'Signed in'}</strong><div class="small muted">To ${esc(siteHost())}. Signing out keeps your agents connected and everything on this computer as it is.</div></div>
@@ -67,15 +69,19 @@ function accountHtml(st) {
 }
 
 async function signOut() {
-    const r = await setting('sign-out', () => call('signOut'), 'Signed out');
+    const r = await setting('sign-out', () => call('signOut'), (done) => (done.result?.usage_off ? 'Signed out. Usage reports are off too.' : 'Signed out'));
     if (r.ok) {
-        // What was read for the account that was signed in: read again for none.
+        // What was read for the account that was signed in: read again for none. The reports' state too: the program
+        // turned them off with the sign-out when they were on (usage_off), and the card says so.
+        set.usageOffBySignOut = Boolean(r.result?.usage_off);
         state.account = null;
         state.cloud.saved = undefined;
         state.usage.saved = undefined;
-        loadUsage();
+        await loadUsage();
+        render();
     }
 }
+afterAnySignIn(() => (set.usageOffBySignOut = false));
 
 function sendingHtml(agents, st) {
     const mode = agents.length ? modeOf(agents) : null;
@@ -262,7 +268,7 @@ async function setting(name, work, done) {
     const r = await work();
     set.busy = null;
     await loadStatus({ quiet: true });
-    toast(r.ok ? done : friendly(r.error, r.code), r.ok ? '' : 'bad');
+    toast(r.ok ? (typeof done === 'function' ? done(r) : done) : friendly(r.error, r.code), r.ok ? '' : 'bad');
 
     return r;
 }

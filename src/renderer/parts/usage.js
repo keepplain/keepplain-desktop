@@ -8,7 +8,7 @@
 // off, and a value the program does not take (a screen or an action newer than its list) is refused once, with the list
 // it takes (-32602, data.allowed), and not sent again. The app keeps no list of its own.
 import { alertHtml, esc, icon } from '../lib/html.js';
-import { call, onServeOutdated, render, serve, siteHost, state, toast } from '../core.js';
+import { call, friendly, loadStatus, onServeOutdated, render, serve, siteHost, state, toast } from '../core.js';
 import { onViewShown, registerActions } from '../shell.js';
 import { USAGE_GOES, countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
 import './usage.css';
@@ -147,8 +147,13 @@ export async function answerUsage(on) {
     const r = await serve('usage.consent', { on });
     u.busy = null;
     if (!r.ok) {
-        u.outcome = { kind: 'bad', text: r.code === -32001 ? refusedHere : r.error || 'KeepPlain could not change this.' };
+        // Not signed in after all (signed out in a terminal meanwhile): the program refuses a yes with no account (step
+        // 27: -32009, data.why not_connected). Said as every place that needs the account says it, and read again, so
+        // the switch is the one for a person not signed in.
+        const unsigned = r.code === -32009 || r.details?.why === 'not_connected';
+        u.outcome = { kind: 'bad', text: r.code === -32001 ? refusedHere : unsigned ? friendly(r.error, 'not_connected') : r.error || 'KeepPlain could not change this.' };
         render();
+        if (unsigned) loadStatus({ quiet: true }).then(() => loadUsage());
         return false;
     }
     u.status = r.result;

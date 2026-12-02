@@ -149,8 +149,8 @@ function computedStyle(w, rules) {
 }
 
 const ANSWER = Symbol('answer');
-/** A failure as the app returns one. */
-export const fail = (error = 'It failed.', code = 'error') => ({ [ANSWER]: 'fail', error, code });
+/** A failure as the app returns one; details: what a serve error carries beside its words (its data). */
+export const fail = (error = 'It failed.', code = 'error', details = null) => ({ [ANSWER]: 'fail', error, code, details });
 /** Returned as it is. */
 export const raw = (value) => ({ [ANSWER]: 'raw', value });
 /** The program has no such method (an older program). */
@@ -274,7 +274,7 @@ export async function openApp({ answers = {}, now = null, storage = {} } = {}) {
             return { ok: false, result: null, error: `No answer in the test for ${name}`, code: 'test' };
         }
         if (value?.[ANSWER] === 'raw') return value.value;
-        if (value?.[ANSWER] === 'fail') return { ok: false, result: null, events: [], error: value.error, code: value.code, details: null };
+        if (value?.[ANSWER] === 'fail') return { ok: false, result: null, events: [], error: value.error, code: value.code, details: value.details ?? null };
         if (value?.[ANSWER] === 'events') return { ok: true, result: value.result, events: value.events, error: null, details: null };
         if (PLAIN.has(method)) return value;
 

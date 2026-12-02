@@ -18,7 +18,7 @@ function signedOut({ login = fail('Could not reach http://127.0.0.1:9: Unable to
     answers.cloudAnswer = null;
     answers.usageAnswer = null;
     answers.signOut = () => ((signedIn = false), { signed_out: true });
-    return { answers, signIn: () => (signedIn = true) };
+    return { answers, signIn: () => (signedIn = true), signOut: () => (signedIn = false) };
 }
 
 const loginOk = (signIn) => () => (signIn(), withEvents({ username: 'tester' }, [{ event: 'opened', user_code: 'ABCD-EFGH', url: 'http://127.0.0.1:9/connect' }, { event: 'connected', username: 'tester' }]));
@@ -87,6 +87,57 @@ test('Settings, signed in: Sign out keeps the agents and asks nothing else; then
     assert.equal(app.calls('signOut').length, 1);
     assert.equal(app.calls('disconnect').length, 0, 'the agents stay connected');
     assert.ok(app.has('#set-account [data-action="sign-in"]'));
+    app.close();
+});
+
+// Usage reports go with an account (the program's step 27): logout turns them off (usage_off), and the app says so.
+test('Sign out with usage reports on: the program’s usage_off said after it, and the reports read again as off', async () => {
+    const box = signedOut();
+    box.signIn();
+    let on = true;
+    box.answers['usage.status'] = () => ({ ...result('usage.status'), on, signed_in: on });
+    box.answers.signOut = () => ((on = false), box.signOut(), { signed_out: true, site: 'http://127.0.0.1:9', usage_off: true });
+    const app = await openApp({ answers: box.answers });
+    await app.go('settings');
+    assert.doesNotMatch(app.text('#set-account'), /usage reports/i, 'nothing promised before: a program before step 27 keeps them on');
+    const read = app.calls('usage.status').length;
+    await app.click('#set-account [data-action="sign-out"]');
+    assert.ok(app.calls('usage.status').length > read, 'the reports’ state read again');
+    assert.match(app.text('#set-account'), /Usage reports were turned off with the sign-out/);
+    assert.equal(app.$('[data-action="usage-switch"]').checked, false);
+    assert.equal(app.$('[data-action="usage-switch"]').disabled, true, 'and not to be turned on without an account');
+    app.close();
+});
+
+test('Sign out, and the program did not turn the reports off (they were off, or a program before step 27): nothing is said of them', async () => {
+    const box = signedOut();
+    box.signIn();
+    box.answers['usage.status'] = () => ({ ...result('usage.status'), on: true });
+    // Step 26b's answer: no usage_off, and the reports stay on.
+    box.answers.signOut = () => (box.signOut(), { signed_out: true });
+    const app = await openApp({ answers: box.answers });
+    await app.go('settings');
+    assert.doesNotMatch(app.text('#set-account'), /usage reports/i);
+    await app.click('#set-account [data-action="sign-out"]');
+    assert.ok(app.has('#set-account [data-action="sign-in"]'));
+    assert.doesNotMatch(app.text('#set-account'), /Usage reports were turned off/);
+    app.close();
+});
+
+test('usage reports turned on while the program finds no account: its refusal in the words every place uses, read again', async () => {
+    const box = signedOut();
+    box.signIn();
+    box.answers['usage.status'] = () => ({ ...result('usage.status'), on: false, signed_in: true });
+    const words = 'Usage reports go with your KeepPlain account: without one nothing is counted or sent. Sign in to http://127.0.0.1:9 first.';
+    box.answers['usage.consent'] = fail(words, -32009, { why: 'not_connected', site: 'http://127.0.0.1:9' });
+    const app = await openApp({ answers: box.answers });
+    await app.go('settings');
+    const status = app.calls('status').length;
+    await app.click('[data-action="usage-switch"]');
+    assert.equal(app.calls('usage.consent').length, 1);
+    assert.match(app.text('.usage-card'), /This needs your 127\.0\.0\.1:9 account: sign in first\./);
+    assert.ok(app.calls('status').length > status, 'whether anyone is signed in, read again');
+    assert.equal(app.$('[data-action="usage-switch"]').checked, false);
     app.close();
 });
 
