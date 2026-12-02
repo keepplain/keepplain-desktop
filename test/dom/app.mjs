@@ -175,7 +175,8 @@ export async function openApp({ answers = {}, now = null, storage = {} } = {}) {
     const virtualConsole = new VirtualConsole();
     // jsdom's own CSS parser does not know every rule the app's Chromium does: not an error of the page.
     virtualConsole.on('jsdomError', (e) => e.type !== 'css-parsing' && !/Could not parse CSS stylesheet/.test(e.message) && errors.push(e));
-    virtualConsole.on('error', (...a) => errors.push(new Error(`console.error: ${a.map(String).join(' ')}`)));
+    // The window's console stays clean (L3 gate): anything the page writes there fails the test, not only errors.
+    for (const level of ['error', 'warn', 'info', 'log', 'debug', 'trace']) virtualConsole.on(level, (...a) => errors.push(new Error(`console.${level}: ${a.map(String).join(' ')}`)));
     const html = readFileSync(join(SRC, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '');
     const dom = new JSDOM(html, { url: 'https://app.localhost/index.html', pretendToBeVisual: true, runScripts: 'outside-only', virtualConsole });
     const w = dom.window;

@@ -10,6 +10,8 @@ test('the welcome: looking for the agents, then signing in, then connecting, the
     assert.deepEqual(welcomeSteps({ phase: 'idle' }), ['current', 'pending', 'pending', 'pending'], 'the agents’ search: its own step, not “Sign in”');
     assert.deepEqual(welcomeSteps({ phase: 'login' }), ['done', 'current', 'pending', 'pending']);
     assert.deepEqual(welcomeSteps({ phase: 'idle', loginError: 'cancelled' }), ['done', 'failed', 'pending', 'pending'], 'a sign-in that failed: on Sign in');
+    // No agent found, back on the first page: its step, not Sign in's (L3 gate, finding 4).
+    assert.deepEqual(welcomeSteps({ phase: 'idle', error: 'No coding agent was found on this computer.' }), ['failed', 'pending', 'pending', 'pending']);
     assert.deepEqual(welcomeSteps({ phase: 'connect' }), ['done', 'done', 'current', 'pending']);
     assert.deepEqual(welcomeSteps({ phase: 'done' }), ['done', 'done', 'failed', 'pending']);
     assert.deepEqual(welcomeSteps({ phase: 'cloud' }), ['done', 'done', 'done', 'current']);

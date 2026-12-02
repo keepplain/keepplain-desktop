@@ -284,10 +284,14 @@ export function sourceText(prices, { locale = 'en-GB', url = null } = {}) {
 }
 
 /** The stats.prices notification after "Check now", for the person: {kind: ok | warn, text}. */
-export function checkedText(note, { locale = 'en-GB' } = {}) {
+export function checkedText(note, { locale = 'en-GB', words = (error) => error } = {}) {
     const a = note?.asked ?? {};
     const version = note?.prices?.version ? dateOf(note.prices.version, locale) : null;
-    if (a.status === 'failed' || a.error) return { kind: 'warn', text: `The site did not answer${a.error ? ` (${a.error})` : ''}. The costs stay at the table you have.` };
+    if (a.status === 'failed' || a.error) {
+        // The program's error in the app's words when it has them (core.js friendly: the site not reached); else as it is.
+        const said = a.error ? words(a.error) : null;
+        return { kind: 'warn', text: said && said !== a.error ? `${said} The costs stay at the table you have.` : `The site did not answer${a.error ? ` (${a.error})` : ''}. The costs stay at the table you have.` };
+    }
     if (a.asked === false) return { kind: 'warn', text: a.why === 'no_site' ? 'There is no site to ask.' : 'The site was not asked: asking is off.' };
     const moved = note?.thresholds_changed ? ' A model’s long-prompt threshold moved: its sessions are counted again at the next indexing.' : '';
     if (a.changed) return { kind: 'ok', text: `A new price table${version ? ` of ${version}` : ''} came: the costs are counted with it.${moved}` };

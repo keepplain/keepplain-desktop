@@ -14,6 +14,21 @@ async function settings(answers = typicalAnswers()) {
 
 const ok = () => ({});
 
+// L3 gate, finding 2: with no network, Check now said "connect ECONNREFUSED 127.0.0.1:9 (through the proxy …)".
+test('prices: Check now with the site not reached says so in words, not the program’s error', async () => {
+    const answers = typicalAnswers();
+    const now = result('stats.prices');
+    answers['stats.prices'] = (p) => ({ ...now, asking: Boolean(p?.refresh) });
+    const app = await settings(answers);
+    await app.click('[data-action="prices-check"]');
+    const error = 'connect ECONNREFUSED 127.0.0.1:9 (through the proxy 127.0.0.1:9)';
+    await app.notify('stats.prices', { prices: now.prices, asked: { asked: true, status: 'failed', error }, thresholds_changed: false });
+    const card = app.$$('.card').find((c) => c.querySelector('[data-action="prices-check"]')).textContent.replace(/\s+/g, ' ');
+    assert.match(card, /Can't reach 127\.0\.0\.1:9\. Check your internet connection and try again\. The costs stay at the table you have\./);
+    assert.doesNotMatch(card, /ECONNREFUSED|through the proxy/);
+    app.close();
+});
+
 test('where sessions go: the choice is sent for every connected agent, and the status read again', async () => {
     const answers = { ...typicalAnswers(), setAuto: ok };
     const app = await settings(answers);

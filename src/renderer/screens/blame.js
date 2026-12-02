@@ -147,11 +147,9 @@ async function askEdits(seq, t0 = performance.now()) {
     // When it came: an index run that read every session after it makes it old (indexNote).
     with_.answeredAt = new Date().toISOString();
     b.doc = with_;
-    if (b.times) {
-        b.times.edits = Math.round(performance.now() - t0);
-        // For the developer's console and the checks, not the page: how long git blame took, and the index after it.
-        console.debug(`blame ${doc.file}: code ${b.times.file} ms, gutter ${b.times.edits} ms`);
-    }
+    // How long the index took after git blame (b.times.file): kept for the checks, which read the state; the console
+    // stays quiet.
+    if (b.times) b.times.edits = Math.round(performance.now() - t0);
     rebuild();
     // Opened at an edit (from a session, a search): its longest run of lines selected, its panel open.
     const g = b.at ? groupOfEdit(with_, view.groups, b.at) : null;
@@ -210,10 +208,8 @@ async function loadHistory({ more = false } = {}) {
     h.indexing = r.result.indexing;
     h.index = r.result.index ?? null;
     paintWhy();
-    if (h.firstMs === null) {
-        h.firstMs = Math.round(performance.now() - h.t0);
-        console.debug(`blame history ${b.sel.from}-${b.sel.to}: ${h.versions.length} versions, first page ${h.firstMs} ms`);
-    }
+    // How long the first page took: kept in the state for the checks, not said in the console.
+    if (h.firstMs === null) h.firstMs = Math.round(performance.now() - h.t0);
 }
 
 /**
@@ -228,8 +224,6 @@ async function renewTicket() {
     const lines = r.result.lines ?? [];
     if (lines.length === d.lines.length && lines.every((l, i) => l.text === d.lines[i].text)) {
         d.ticket = r.result.ticket;
-        // For the developer's console and the checks, not the page.
-        console.debug(`blame ${d.file}: the ticket was too old; blame.file asked again, the same lines`);
         return true;
     }
     blameAgain();

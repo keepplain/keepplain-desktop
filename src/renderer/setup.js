@@ -11,11 +11,14 @@ import { agentName, esc, icon } from './lib/html.js';
  */
 export const WELCOME_STEPS = ['Find your agents', 'Sign in', 'Connect agents', 'Cloud sync'];
 
-/** Each step of the welcome at $phase: done, current, failed or pending. A sign-in that failed is shown on its step. */
+/**
+ * Each step of the welcome at $phase: done, current, failed or pending. A sign-in that failed is shown on its step (its
+ * page: screens/welcome.js); no agent found (error, back on the first page) on the first.
+ */
 export function welcomeSteps({ phase, loginError = null, error = null }) {
-    const failedLogin = phase === 'idle' && Boolean(loginError || error);
+    const failedLogin = phase === 'idle' && Boolean(loginError);
     const at = failedLogin ? 1 : ({ idle: 0, login: 1, connect: 2, done: 2, cloud: 3 }[phase] ?? 0);
-    const failed = phase === 'done' || failedLogin ? at : -1;
+    const failed = phase === 'done' || failedLogin || (phase === 'idle' && error) ? at : -1;
 
     return WELCOME_STEPS.map((_, i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
 }

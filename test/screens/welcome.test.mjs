@@ -47,13 +47,49 @@ test('Get started: sign in, connect every agent found without the past, then the
     app.close();
 });
 
-test('the sign-in fails: its words, and the welcome stays at the start', async () => {
+test('the sign-in fails: its words and Try again on the sign-in’s own step, nothing connected', async () => {
     const answers = newcomer();
     answers.login = fail('Could not reach keepplain.com', 'offline');
     const app = await openApp({ answers });
     await app.click('[data-action="get-started"]');
     assert.match(app.text('.welcome'), /Can.t reach 127.0.0.1:9/);
     assert.equal(app.calls('connect').length, 0);
+    // L3 gate, finding 4: the step said is the step whose page is shown.
+    assert.match(app.text('.stepper-wrap .eyebrow'), /^Step 2 of 4$/);
+    assert.match(app.text('.step-card h1'), /^Sign in with your browser$/);
+    assert.match(app.text('.step-card [data-action="get-started"]'), /Try again/);
+    app.close();
+});
+
+/** Signed in before, its agents not connected yet (the welcome opens again): the site answers whoami with $whoami. */
+function signedInBefore(whoami) {
+    const answers = newcomer();
+    const status = answers.status;
+    answers.status = () => ({ ...status(), signed_in: true, account: result('status').account });
+    answers.login = fail('Could not reach keepplain.com', 'offline');
+    if (whoami) answers.whoami = whoami;
+    return answers;
+}
+
+test('signed in before, with no network: Get started does not sign in again; the agents are connected and the cloud asked', async () => {
+    // L3 gate, finding 1: connecting, indexing and the cloud answer are all on this computer.
+    const app = await openApp({ answers: signedInBefore(fail('Could not reach http://127.0.0.1:9: Unable to connect.', 'offline')) });
+    assert.equal(app.has('.welcome'), true);
+    await app.click('[data-action="get-started"]');
+    assert.equal(app.calls('login').length, 0);
+    const found = result('status').agents.filter((a) => a.present).map((a) => a.id);
+    assert.deepEqual(app.calls('connect'), [{ agents: found, importPast: false }]);
+    assert.match(app.text('.welcome'), /Send your sessions to the cloud too\?/);
+    await app.click('[data-action="cloud-answer"]');
+    assert.equal(app.screen(), 'home');
+    app.close();
+});
+
+test('signed in before, the site says the sign-in expired: Get started signs in again', async () => {
+    const app = await openApp({ answers: signedInBefore(fail('The saved token was not accepted.', 'unauthorized')) });
+    await app.click('[data-action="get-started"]');
+    assert.equal(app.calls('login').length, 1);
+    assert.equal(app.calls('connect').length, 0, 'the sign-in failed here (no network): nothing past it');
     app.close();
 });
 

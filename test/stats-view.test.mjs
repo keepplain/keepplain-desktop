@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { COST_WORDS, NOTES, costOf, familyNote, familyOf, fillDays, kinds, longModels, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, usageParams } from '../src/renderer/stats-view.js';
+import { COST_WORDS, NOTES, checkedText, costOf, familyNote, familyOf, fillDays, kinds, longModels, noteText, priceRows, recountText, sourceText, subagentsPart, tokens, usageParams } from '../src/renderer/stats-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const spend = (over) => ({ input: 0, cache_write: 0, cache_read: 0, output: 0, tokens: 0, cache_write_5m: 0, cache_write_1h: 0, long_tokens: 0, usd: 0, unpriced: 0, notes: [], ...over });
@@ -84,6 +84,18 @@ test('sessions counted at an old long-prompt threshold are said, with the run th
     assert.match(screen, /id="stx-recount" data-action="ix-run"/);
     // The long-prompt line names the models whose calls went past it.
     assert.deepEqual(longModels([{ model: 'claude-haiku-5-5', name: 'Haiku 5.5', long_tokens: 58_733_339 }, { model: 'x', long_tokens: 0 }]), ['Haiku 5.5 (58.7M)']);
+});
+
+// L3 gate, finding 2: after Check now with no network Settings said "(connect ECONNREFUSED 127.0.0.1:9 (through the proxy …))".
+test('Check now that did not reach the site: said as the app says a site it cannot reach; another failure as it is', async () => {
+    const { friendly, state } = await import('../src/renderer/core.js');
+    state.status = { site: 'http://127.0.0.1:9' };
+    const failed = (error) => checkedText({ asked: { asked: true, status: 'failed', error } }, { words: friendly }).text;
+    assert.equal(failed('connect ECONNREFUSED 127.0.0.1:9 (through the proxy 127.0.0.1:9)'), "Can't reach 127.0.0.1:9. Check your internet connection and try again. The costs stay at the table you have.");
+    // No proxy: the program's runtime says it so.
+    assert.equal(failed('Unable to connect. Is the computer able to access the url?'), "Can't reach 127.0.0.1:9. Check your internet connection and try again. The costs stay at the table you have.");
+    assert.equal(failed('the site answered 503'), 'The site did not answer (the site answered 503). The costs stay at the table you have.');
+    state.status = null;
 });
 
 test('where the price table is from is said for each source, and why it is not the site\'s', () => {

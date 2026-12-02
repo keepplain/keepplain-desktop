@@ -2,10 +2,11 @@
 // this computer and starts reading them, in the background), and whether the sessions also go to the cloud (no, unless
 // the person says so). Three steps, one at a time, drawn without the sidebar. Indexing has no step of its own: nothing
 // waits on it, and the sidebar shows how far it is once the person is in the app. A person who signed in and connected
-// their agents before never sees the welcome (app.js, firstScreen). Its state is state.wizard (core.js; Home's sign-in
+// their agents before never sees the welcome (app.js, firstScreen); one signed in who has not is not signed in again
+// (getStarted), so the steps after the sign-in, all on this computer, work with no network too. Its state is state.wizard (core.js; Home's sign-in
 // uses it too); the index's is state.local (parts/local-index.js), the cloud answer's state.cloud (parts/cloud.js).
 import { alertHtml, brand, esc, icon, mark } from '../lib/html.js';
-import { call, connectedAgents, friendly, loadStatus, render, siteHost, state } from '../core.js';
+import { call, checkAccount, connectedAgents, friendly, loadStatus, render, siteHost, state } from '../core.js';
 import { agentSteps, onAgentEvent, outcomesHtml, todo } from '../parts/agent-steps.js';
 import { answerCloud, cloudOptionsHtml, resetCloudChoice } from '../parts/cloud.js';
 import { indexBrief, startLocal } from '../parts/local-index.js';
@@ -16,7 +17,20 @@ import { go, registerScreen } from '../shell.js';
 
 async function getStarted() {
     const w = state.wizard;
-    if (w.phase === 'login' || w.phase === 'connect') return;
+    if (w.phase === 'login' || w.phase === 'connect' || w.checking) return;
+    // Signed in already (the program keeps the sign-in): not again. Its sign-in is asked after as Home asks it
+    // (checkAccount): only the site's no means it expired; a site not reached says nothing of it, and connecting the
+    // agents, indexing and the cloud answer are all on this computer.
+    if (state.status?.signed_in) {
+        Object.assign(w, { checking: true, loginError: null, error: null });
+        render();
+        await checkAccount();
+        w.checking = false;
+        if (state.status?.signed_in && state.account && !state.account.expired) {
+            w.username = state.account.username ?? state.status.account?.username ?? null;
+            return connectAgents();
+        }
+    }
     Object.assign(w, { phase: 'login', login: null, loginError: null, agents: [], error: null, done: null });
     render();
 
@@ -97,7 +111,9 @@ function stepperHtml(w) {
 function introHtml(w) {
     const agents = state.status?.agents ?? [];
     const found = agents.filter((a) => a.present);
-    const busy = w.phase === 'login';
+    const busy = w.phase === 'login' || Boolean(w.checking);
+    // Signed in already: Get started does not sign in again (getStarted).
+    const who = state.status?.signed_in ? (state.status.account?.username ?? null) : null;
     const names = found.map((a) => esc(a.name)).join(', ');
     // Still looking for the agents: nothing is said of what is missing until the search is done. A search that failed
     // is no search going on: its error is said, with a way to look again.
@@ -112,14 +128,21 @@ function introHtml(w) {
                 ? '<p class="muted small"><span class="spinner"></span> Looking on this computer…</p>'
                 : `<div class="chips">${agents.map((a) => `<span class="chip ${a.present ? '' : 'off'}">${mark(a.id, `sm ${a.present ? '' : 'off'}`)}${esc(a.name)}${a.present ? '' : ' · not installed'}</span>`).join('')}</div>`
         }
-        ${state.statusError ? `<div class="alert bad">${icon('alert', 'sm')}<div class="grow">${esc(state.statusError)}</div><button class="btn sm" data-action="welcome-look-again" ${state.loading ? 'disabled' : ''}>${state.loading ? '<span class="spinner"></span> Looking…' : 'Look again'}</button></div>` : ''}${alertHtml('bad', w.loginError)}${alertHtml('bad', w.error)}
+        ${state.statusError ? `<div class="alert bad">${icon('alert', 'sm')}<div class="grow">${esc(state.statusError)}</div><button class="btn sm" data-action="welcome-look-again" ${state.loading ? 'disabled' : ''}>${state.loading ? '<span class="spinner"></span> Looking…' : 'Look again'}</button></div>` : ''}${alertHtml('bad', w.error)}
         <div class="step-actions">
-            <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.loginError || w.error ? 'Try again' : 'Get started'}${icon('arrow', 'sm')}</button>
+            <button class="btn primary lg" data-action="get-started" ${busy || state.loading || !found.length ? 'disabled' : ''}>${w.checking ? '<span class="spinner"></span> ' : ''}${w.error ? 'Try again' : 'Get started'}${w.checking ? '' : icon('arrow', 'sm')}</button>
         </div>
-        ${found.length ? `<p class="promise">${icon('lock', 'sm')}<span>Signs you in with your browser, adds KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. The sessions are not sent.</span></p>` : none ? `<p class="promise">${icon('lock', 'sm')}<span>${esc(none)}</span></p>` : ''}`;
+        ${found.length ? `<p class="promise">${icon('lock', 'sm')}<span>${state.status?.signed_in ? `${who ? `Signed in as <strong>@${esc(who)}</strong>` : 'You are signed in'}: adds` : 'Signs you in with your browser, adds'} KeepPlain to ${names}, and indexes their sessions <strong>on this computer</strong>. The sessions are not sent.</span></p>` : none ? `<p class="promise">${icon('lock', 'sm')}<span>${esc(none)}</span></p>` : ''}`;
 }
 
 function loginHtml(w) {
+    // A sign-in that failed: on its own step's page (the stepper marks Sign in), its words and Try again.
+    if (w.phase === 'idle') {
+        return `<h1>Sign in with your browser</h1>
+            ${alertHtml('bad', w.loginError)}
+            <div class="step-actions"><button class="btn primary lg" data-action="get-started" ${state.loading ? 'disabled' : ''}>Try again${icon('arrow', 'sm')}</button></div>
+            <p class="promise">${icon('shield', 'sm')}<span>No password is typed here.</span></p>`;
+    }
     if (!w.login) return `<h1>Sign in with your browser</h1><p class="lead"><span class="spinner"></span> Opening your browser…</p>`;
 
     return `<h1>Sign in with your browser</h1>
@@ -187,7 +210,7 @@ function viewWelcome() {
         return `<div class="welcome"><div class="welcome-card"><div class="welcome-top">${brand(24)}</div><div class="card step-card">
             <h1>KeepPlain could not start</h1>${alertHtml('bad', state.init.cliError)}<p class="muted small">Reinstalling the app usually fixes this.</p></div></div></div>`;
     }
-    const body = { idle: introHtml, login: loginHtml, connect: connectHtml, done: connectHtml, cloud: cloudHtml }[w.phase] ?? introHtml;
+    const body = w.phase === 'idle' && w.loginError ? loginHtml : ({ idle: introHtml, login: loginHtml, connect: connectHtml, done: connectHtml, cloud: cloudHtml }[w.phase] ?? introHtml);
 
     return `<div class="welcome"><div class="welcome-card ${w.phase === 'cloud' ? 'wide' : ''}">
         <div class="welcome-top">${brand(24)}</div>

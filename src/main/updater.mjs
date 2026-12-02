@@ -12,11 +12,24 @@
  *   none         this is the newest
  *   downloading  {version, percent}
  *   ready        {version}: downloaded and checked, waiting for a restart
- *   error        {error}: said only to someone who asked; the next check tries again
+ *   error        {error, unreached?}: said only to someone who asked; the next check tries again
  */
 import { feedUrl, isUpdate, latestAppRelease, releasesUrl } from './updates.mjs';
 
 const EVERY_MS = 6 * 60 * 60_000;
+
+/** Chromium's network errors that mean GitHub was not reached at all: no network, no name, a proxy or a connection that failed. */
+const UNREACHED = /\bnet::ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|NETWORK_ACCESS_DENIED|NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|ADDRESS_UNREACHABLE|ADDRESS_INVALID|CONNECTION_\w+|TIMED_OUT|PROXY_\w+|TUNNEL_CONNECTION_FAILED|SOCKS_\w+|EMPTY_RESPONSE)\b/;
+
+/**
+ * A failure as the window keeps it: its first line, and unreached when GitHub was not reached (UNREACHED), which the
+ * window says in words (core.js updateLine); any other (GitHub's own answer, a download that did not check) as it is.
+ */
+export function failure(e) {
+    const error = String(e?.message ?? e).split('\n')[0];
+
+    return UNREACHED.test(error) ? { state: 'error', error, unreached: true } : { state: 'error', error };
+}
 
 /**
  * @param {{app: Electron.App, net: Electron.Net, autoUpdater: import('electron-updater').AppUpdater, broadcast: (state: object) => void, env?: object}} deps
@@ -36,7 +49,7 @@ export function createUpdater({ app, net, autoUpdater, broadcast, env = process.
     autoUpdater.on('download-progress', (p) => set({ state: 'downloading', version: current.version, percent: Math.round(p.percent ?? 0) }));
     autoUpdater.on('update-downloaded', (info) => set({ state: 'ready', version: info.version }));
     autoUpdater.on('update-not-available', () => set({ state: 'none', checkedAt: Date.now() }));
-    autoUpdater.on('error', (e) => current.state !== 'ready' && set({ state: 'error', error: String(e?.message ?? e).split('\n')[0] }));
+    autoUpdater.on('error', (e) => current.state !== 'ready' && set(failure(e)));
 
     async function check() {
         if (!enabled || ['checking', 'downloading', 'ready'].includes(current.state)) return current;
@@ -54,7 +67,7 @@ export function createUpdater({ app, net, autoUpdater, broadcast, env = process.
             autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl(release.tag, env) });
             await autoUpdater.checkForUpdates();
         } catch (e) {
-            set({ state: 'error', error: String(e?.message ?? e).split('\n')[0] });
+            set(failure(e));
         }
 
         return current;

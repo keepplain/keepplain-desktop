@@ -21,9 +21,10 @@ export const onServeOutdated = (fn) => (serveOutdated = fn);
 /**
  * The welcome's state as it starts (screens/welcome.js; Home's sign-in uses phase and login too). phase: idle, login,
  * connect, done (no agent was connected: what each said, then try again or go on without them), cloud (the last
- * question). asked: the agents connect was asked for; agents: their steps; done: enable's done event.
+ * question). asked: the agents connect was asked for; agents: their steps; done: enable's done event. checking: a person
+ * signed in already pressed Get started, and whether the sign-in still works is being asked.
  */
-export const freshWizard = () => ({ phase: 'idle', back: false, login: null, loginError: null, asked: [], agents: [], error: null, done: null, username: null });
+export const freshWizard = () => ({ phase: 'idle', back: false, login: null, loginError: null, asked: [], agents: [], error: null, done: null, username: null, checking: false });
 
 export const state = {
     view: 'boot',
@@ -59,7 +60,8 @@ export function failureKind(error, code = null) {
     const text = String(error ?? '');
     if (/not connected to .* yet/i.test(text)) return 'not_connected';
     if (/token was not accepted/i.test(text)) return 'unauthorized';
-    if (/Could not reach|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(text)) return 'offline';
+    // "Unable to connect. Is the computer …": the program's runtime (bun) when nothing answers, as a price check passes it on.
+    if (/Could not reach|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|Unable to connect\. Is the computer able to access/i.test(text)) return 'offline';
     if (/Too many requests/i.test(text)) return 'rate_limited';
 
     return null;
@@ -100,7 +102,8 @@ export function updateLine(u) {
         none: 'You have the latest version.',
         downloading: `Downloading ${u.version ?? 'the update'}… ${u.percent ?? 0}%`,
         ready: `Version ${u.version} is ready: restart to use it.`,
-        error: `Could not check for updates: ${u.error}`,
+        // GitHub not reached is said as every other place says a site it could not reach (friendly).
+        error: u.unreached ? "Can't reach GitHub, where the updates are. Check your internet connection and try again." : `Could not check for updates: ${u.error}`,
     }[u.state] ?? '';
 }
 

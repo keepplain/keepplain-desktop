@@ -70,6 +70,16 @@ async function sendConfirmed() {
     render();
 }
 
+/**
+ * What goes is the session with the earlier ones it continued (preview --whole: includes), as one: its prompts and time
+ * span are of them all, more than the session's own head says. Said beside them, so the two do not look at odds.
+ */
+const chainHtml = (p) => {
+    const n = p.includes?.length ?? 0;
+
+    return n ? `<span class="sep"></span><span>with the ${n === 1 ? 'earlier session' : `${n} earlier sessions`} it continued</span>` : '';
+};
+
 function viewConfirm() {
     const c = state.confirm;
     const s = c.session;
@@ -77,7 +87,7 @@ function viewConfirm() {
     const what = bestTitle(s, s.first_prompt ?? null).text;
     const head = `<button class="back" data-action="cancel-confirm">${icon('back', 'sm')}${c.back === 'session' ? 'Session' : 'Sessions'}</button>
         <h1 class="clamp-2" title="${esc(what)}">${esc(what)}</h1>
-        <div class="metas">${mark(s.agent, 'sm')}<span>${esc(agentName(s.agent))}</span>${s.project ? `<span class="sep"></span><span>${esc(s.project)}</span>` : ''}${p ? `<span class="sep"></span><span>${plural(p.prompts, 'prompt')}</span><span class="sep"></span><span>${esc(p.duration)}</span>` : ''}</div>`;
+        <div class="metas">${mark(s.agent, 'sm')}<span>${esc(agentName(s.agent))}</span>${s.project ? `<span class="sep"></span><span>${esc(s.project)}</span>` : ''}${p ? `<span class="sep"></span><span>${plural(p.prompts, 'prompt')}</span><span class="sep"></span><span>${esc(p.duration)}</span>${chainHtml(p)}` : ''}</div>`;
 
     if (c.done) {
         return `<div class="page">${head}<div class="card success mt">

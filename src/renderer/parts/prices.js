@@ -3,7 +3,7 @@
 // click away (stats-view.js priceStatus); the switch and what the request carries are in Settings (pricesSettingsHtml).
 // Its state is state.prices.
 import { esc, icon, LOCALE } from '../lib/html.js';
-import { render, serve, state, toast } from '../core.js';
+import { friendly, render, serve, state, toast } from '../core.js';
 import { registerActions } from '../shell.js';
 import { checkedText, priceStatus, sourceText } from '../stats-view.js';
 import { exactHtml, goesShort } from '../settings-view.js';
@@ -37,7 +37,7 @@ window.ct.onServe?.(({ method, params } = {}) => {
     if (pr.answer) pr.answer = { ...pr.answer, prices: params?.prices ?? pr.answer.prices };
     if (pr.checking) {
         pr.checking = false;
-        pr.checked = checkedText(params, { locale: LOCALE });
+        pr.checked = checkedText(params, { locale: LOCALE, words: friendly });
     }
     for (const fn of changed) fn();
     render();
@@ -51,7 +51,7 @@ async function checkNow() {
     const r = await serve('stats.prices', { refresh: true });
     if (!r.ok) {
         pr.checking = false;
-        pr.checked = { kind: 'warn', text: `Could not ask: ${r.error}` };
+        pr.checked = { kind: 'warn', text: `Could not ask: ${friendly(r.error, r.code)}` };
     } else {
         pr.answer = r.result;
         // Not asked (asking is off, or no site): no notification follows.

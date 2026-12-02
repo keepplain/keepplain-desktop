@@ -64,3 +64,63 @@ test('no newer release: up to date, and nothing downloads', async () => {
     assert.equal((await updater.check()).state, 'none');
     assert.deepEqual(autoUpdater.feeds, []);
 });
+
+// L3 gate, finding 2: with no network the person read "Could not check for updates: net::ERR_PROXY_CONNECTION_FAILED".
+test('GitHub not reached: said in words, as the app says any site it cannot reach; GitHub’s own answer as it is', async () => {
+    const { updateLine } = await import('../src/renderer/core.js');
+    const failing = (error) =>
+        createUpdater({
+            app: { isPackaged: true, getVersion: () => '0.1.0' },
+            net: {
+                fetch: async () => {
+                    throw error;
+                },
+            },
+            autoUpdater: Object.assign(new EventEmitter(), { setFeedURL() {}, async checkForUpdates() {} }),
+            broadcast: () => {},
+            env: {},
+        });
+    for (const code of ['ERR_PROXY_CONNECTION_FAILED', 'ERR_INTERNET_DISCONNECTED', 'ERR_NAME_NOT_RESOLVED', 'ERR_CONNECTION_REFUSED', 'ERR_TIMED_OUT']) {
+        const state = await failing(new Error(`net::${code}`)).check();
+        assert.equal(state.state, 'error');
+        assert.equal(state.unreached, true, code);
+        assert.equal(updateLine(state), "Can't reach GitHub, where the updates are. Check your internet connection and try again.");
+    }
+    const answered = await failing(new Error('GitHub answered 403.')).check();
+    assert.equal(answered.unreached, undefined);
+    assert.equal(updateLine(answered), 'Could not check for updates: GitHub answered 403.');
+    const cert = await failing(new Error('net::ERR_CERT_AUTHORITY_INVALID')).check();
+    assert.equal(cert.unreached, undefined, 'reached, and not trusted: not the network being down');
+});
+
+// L3 gate, finding 5: GitHub is asked once after the start, then every six hours; a check that failed is not repeated sooner.
+test('one check a little after the start, the next six hours later, failed or not', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    let asked = 0;
+    const updater = createUpdater({
+        app: { isPackaged: true, getVersion: () => '0.1.0' },
+        net: {
+            fetch: async () => {
+                asked += 1;
+                throw new Error('net::ERR_PROXY_CONNECTION_FAILED');
+            },
+        },
+        autoUpdater: Object.assign(new EventEmitter(), { setFeedURL() {}, async checkForUpdates() {} }),
+        broadcast: () => {},
+        env: {},
+    });
+    updater.schedule();
+    const settle = () => new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(14_999);
+    await settle();
+    assert.equal(asked, 0, 'the window comes up first');
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(asked, 1);
+    t.mock.timers.tick(6 * 60 * 60_000 - 15_001);
+    await settle();
+    assert.equal(asked, 1, 'not again before six hours, though it failed');
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(asked, 2);
+});

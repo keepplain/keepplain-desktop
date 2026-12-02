@@ -62,6 +62,19 @@ test('Send… opens the confirmation: the preview of that session, where it goes
     app.close();
 });
 
+// L3 gate, finding 6: the head said "7 prompts · 32 min" of a session whose own head says 3 prompts and 2 min.
+test('a session that continued earlier ones: its head says the prompts and time are of them all', async () => {
+    const answers = sendAnswers();
+    const one = answers.preview;
+    answers.preview = (p) => ({ ...one(p), prompts: 7, duration: '32 min', includes: ['0a1b2c3d-0000-4000-8000-000000000001', '0a1b2c3d-0000-4000-8000-000000000002'] });
+    const { app } = await confirm(answers);
+    assert.match(app.text('.metas'), /7 prompts 32 min with the 2 earlier sessions it continued$/);
+    app.close();
+    const alone = await confirm();
+    assert.doesNotMatch(alone.app.text('.metas'), /earlier session/);
+    alone.app.close();
+});
+
 test('what is included names the title, the check’s summary and the task numbers; the bar says only who you are was asked', async () => {
     // Finding 8 of the recheck, by the program's importForm (session_title, privacy, task_keys) and the preview's /me.
     const { app, id } = await confirm();
