@@ -13,6 +13,7 @@ import { onViewShown, registerActions } from '../shell.js';
 import { USAGE_GOES, countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
 import './usage.css';
 import { exactHtml, goesShort, goesWith } from '../settings-view.js';
+import { afterAnySignIn, signedIn } from './signin.js';
 
 state.usage = {
     /** usage.status as last read: UsageStatus; null: this program has no reports (an older one); undefined: not read yet. */
@@ -38,6 +39,11 @@ state.usage = {
 const u = state.usage;
 
 const who = () => ({ site: state.status?.site ?? 'https://keepplain.com', username: state.status?.account?.username ?? null });
+// Signed in now: the reports' state (it names the account) and the answer kept for it, read again.
+afterAnySignIn(() => {
+    u.saved = undefined;
+    loadUsage().then(() => loadUsageAnswer());
+});
 
 /**
  * Reads whether the reports are on (and sends the counts made before it was known, when they are). One read at a time:
@@ -128,7 +134,8 @@ const refusedHere = 'This window was started from an agent’s terminal, so it c
 
 /** Yes or no. A no needs nothing of the program (the reports are off until a yes): it is only kept as answered. */
 export async function answerUsage(on) {
-    if (u.busy) return false;
+    // Never a yes without an account: the report would go with nobody's (the program takes it all the same, step 25).
+    if (u.busy || (on && !signedIn())) return false;
     u.outcome = null;
     if (!on && !u.status?.on) {
         await keepAnswer('off');
@@ -270,11 +277,15 @@ export function usageSettingsHtml() {
             : `<button class="btn ghost danger" data-action="usage-forget-ask" ${buttonsDisabled()}>Turn off and delete what was sent</button>`
         : '';
 
+    // A report goes with the account: without one it is neither asked for nor turned on here (решение №2: no metrics
+    // without an account). Reports on already (from before a sign-out) can always be turned off.
+    const can = st.on || signedIn();
+
     return `<div class="card usage-card">
         <div class="setting"><div class="grow"><strong>Send daily usage reports</strong>
             ${goesHtml('usage')}
-            <div class="small ${st.blocked ? 'warn-text' : 'faint'}">${esc(statusLine(st))}</div></div>
-            <label class="switch"><input type="checkbox" aria-label="Send daily usage reports" data-action="usage-switch" ${st.on ? 'checked' : ''} ${u.busy ? 'disabled' : ''}><span></span></label></div>
+            <div class="small ${st.blocked ? 'warn-text' : 'faint'}">${esc(can ? statusLine(st) : 'They go with your account: while you are not signed in, none is counted or sent.')}</div></div>
+            <label class="switch"><input type="checkbox" aria-label="Send daily usage reports" data-action="usage-switch" ${st.on ? 'checked' : ''} ${u.busy || !can ? 'disabled' : ''}><span></span></label></div>
         <div class="row mt-s usage-tools"><button class="btn ghost" data-action="usage-show" aria-expanded="${u.open}">${icon(u.open ? 'chevron' : 'file', 'sm')}${u.open ? 'Hide what is sent' : 'Show what is sent'}</button>${u.confirming ? '' : forget}</div>
         ${u.confirming ? forget : ''}
         ${u.outcome ? alertHtml(u.outcome.kind, u.outcome.text) : ''}

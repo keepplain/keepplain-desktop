@@ -19,12 +19,12 @@ let serveOutdated = null;
 export const onServeOutdated = (fn) => (serveOutdated = fn);
 
 /**
- * The welcome's state as it starts (screens/welcome.js; Home's sign-in uses phase and login too). phase: idle, login,
- * connect, done (no agent was connected: what each said, then try again or go on without them), cloud (the last
- * question). asked: the agents connect was asked for; agents: their steps; done: enable's done event. checking: a person
- * signed in already pressed Get started, and whether the sign-in still works is being asked.
+ * The welcome's state as it starts (screens/welcome.js). phase: idle, connect, done (no agent was connected: what each
+ * said, then try again or go on without them), then the last page: cloud (the question, for a person signed in) or
+ * ready (the sessions indexed here, for everyone else). asked: the agents connect was asked for; agents: their steps;
+ * done: enable's done event. No sign-in in it: the account is asked for where the site is needed (parts/signin.js).
  */
-export const freshWizard = () => ({ phase: 'idle', back: false, login: null, loginError: null, asked: [], agents: [], error: null, done: null, username: null, checking: false });
+export const freshWizard = () => ({ phase: 'idle', back: false, asked: [], agents: [], error: null, done: null });
 
 export const state = {
     view: 'boot',
@@ -71,8 +71,9 @@ export function failureKind(error, code = null) {
 export function friendly(error, code = null) {
     const text = String(error ?? '');
     const kind = failureKind(error, code);
-    if (kind === 'not_connected') return 'You are not signed in yet. Sign in from Home first.';
-    if (kind === 'unauthorized') return 'Your sign-in has expired. Sign in again from Home.';
+    // Said where the sign-in itself is offered (parts/signin.js): no way elsewhere to name.
+    if (kind === 'not_connected') return `This needs your ${siteHost()} account: sign in first.`;
+    if (kind === 'unauthorized') return `${siteHost()} did not accept your sign-in: sign in again.`;
     if (kind === 'offline') return `Can't reach ${siteHost()}. Check your internet connection and try again.`;
     if (kind === 'unavailable') return `${siteHost()} is not answering right now. Try again in a while.`;
     if (/nothing to send yet/i.test(text)) return 'This session has no prompts yet, so there is nothing to send.';

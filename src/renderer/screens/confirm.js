@@ -1,7 +1,8 @@
 // The confirmation before a send: who can see the session, the secrets found and hidden, what is included, then Send.
 // Opened from Sessions; leaving it without sending discards what preview prepared. Its state is state.confirm.
 import { agentName, alertHtml, capital, esc, icon, mark, plural } from '../lib/html.js';
-import { call, friendly, loadSessions, loadStatus, render, state } from '../core.js';
+import { call, friendly, loadSessions, loadStatus, render, siteHost, state } from '../core.js';
+import { onSignedIn, signInHtml } from '../parts/signin.js';
 import { countAction } from '../parts/usage.js';
 import { back as stepBack, go, registerScreen } from '../shell.js';
 import { sendFoundLine } from '../session-view.js';
@@ -34,6 +35,13 @@ async function runPreview(space) {
     c.error = r.ok ? null : friendly(r.error, r.code);
     render();
 }
+
+// Signed in from this screen (its own Sign in, the preview said it is not connected): the same session checked again,
+// now with the account, so where it can go is the site's answer (the spaces it offers), and Send is the person's next
+// press. The confirmation is the same one: nothing was sent, nothing to start over.
+onSignedIn('send', () => {
+    if (state.view === 'confirm' && state.confirm && !state.confirm.done && !state.confirm.sending) return runPreview(null);
+});
 
 /**
  * Leaving the confirmation without sending: what preview prepared goes now. Only what is the confirmation's own: the
@@ -164,7 +172,7 @@ function viewConfirm() {
         </div>
 
         ${alertHtml('bad', c.sendError)}
-        ${!p.connected ? alertHtml('warn', 'You are not signed in. Sign in from Home, then come back.') : ''}
+        ${!p.connected ? signInHtml('send', `Sending puts the session in your drafts on ${siteHost()}, so it needs your account. Sign in, and it is checked again here before anything goes.`) : ''}
 
         <div class="bar">
             ${

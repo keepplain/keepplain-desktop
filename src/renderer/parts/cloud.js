@@ -7,6 +7,7 @@ import { call, connectedAgents, friendly, loadStatus, render, state, toast } fro
 import { cloudChoice, cloudNow, comparisonHtml, sendingNow } from '../setup.js';
 import { SEND_MODES } from '../send-words.js';
 import { registerActions } from '../shell.js';
+import { afterAnySignIn } from './signin.js';
 
 state.cloud = {
     /** The answer kept for this account: {answer, at}, null when there is none, undefined until it was read. */
@@ -16,10 +17,18 @@ state.cloud = {
     busy: false,
     error: null,
     compare: false,
+    /** The person signed in in this window: Home's card asks as of now, not as news of this version. */
+    signedInHere: false,
 };
 const cl = state.cloud;
 
-const who = () => ({ site: state.status?.site ?? 'https://keepplain.com', username: state.status?.account?.username ?? state.wizard?.username ?? null });
+const who = () => ({ site: state.status?.site ?? 'https://keepplain.com', username: state.status?.account?.username ?? null });
+// Signed in now (anywhere in the app): the answer kept for this account, read, so Home asks it if it never was.
+afterAnySignIn(() => {
+    cl.saved = undefined;
+    cl.signedInHere = true;
+    loadCloudAnswer();
+});
 
 /** Reads the answer kept for the account signed in now (null for none). */
 export async function loadCloudAnswer() {
@@ -80,12 +89,14 @@ export function cloudOptionsHtml() {
 }
 
 /**
- * Home's card for a person set up before the local version: KeepPlain works on this computer now, and the question,
- * answered or put off here. Nothing on Home waits on it.
+ * Home's card for a person set up before the local version (KeepPlain works on this computer now), or for one who has
+ * just signed in here: the question, answered or put off here. Nothing on Home waits on it.
  */
 export function cloudCardHtml() {
+    const head = cl.signedInHere ? '<h2>Your sessions and the cloud</h2>' : '<p class="eyebrow">New in this version</p><h2>KeepPlain now works on this computer</h2>';
+
     return `<section class="card cloud-card">
-        <div class="card-head"><div class="grow"><p class="eyebrow">New in this version</p><h2>KeepPlain now works on this computer</h2>
+        <div class="card-head"><div class="grow">${head}
             <p class="muted">${state.local?.status?.enabled && !state.local.problem ? 'Your sessions are indexed here and stay here.' : 'Your sessions stay on this computer.'} Should they also go to the cloud?</p></div>
             <button class="btn ghost icon" data-action="cloud-later" title="Decide later in Settings" aria-label="Decide later in Settings">${icon('x', 'sm')}</button></div>
         ${cloudOptionsHtml()}

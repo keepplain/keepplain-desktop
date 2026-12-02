@@ -29,8 +29,8 @@ window.ct.onUpdate((u) => {
 });
 
 /**
- * Where the window opens: the welcome for a person not signed in, or with no agent connected who did not go on without
- * one; Home for everyone else (setup.js, firstScreen). For a person set up before, the index of this computer's
+ * Where the window opens: the welcome for a person with no agent connected who did not go on without one; Home for
+ * everyone else, signed in or not (setup.js, firstScreen). For a person set up before, the index of this computer's
  * sessions starts by itself (or shows where a run is, after a restart) and Home asks the cloud question once
  * (parts/cloud.js): nothing waits on either.
  */
@@ -50,12 +50,11 @@ async function boot() {
     countAction('app_start');
     loadUsage();
     loadBuilds();
-    const signedIn = Boolean(state.status?.signed_in);
     const connected = connectedAgents().length > 0;
-    // Signed in with no agent connected: one who went on without them on the welcome has the index on (it is read here
-    // all the same), and opens on Home. Asked only then: everyone else is decided without serve.
-    const indexOn = signedIn && !connected ? Boolean((await loadLocal())?.enabled) : false;
-    if (firstScreen({ signedIn, connected, indexOn }) === 'home') {
+    // No agent connected: one who went on without them on the welcome has the index on (it is read here all the same),
+    // and opens on Home. Asked only then: everyone else is decided without serve. Signed in or not does not count.
+    const indexOn = !connected ? Boolean((await loadLocal())?.enabled) : false;
+    if (firstScreen({ connected, indexOn }) === 'home') {
         // Home's enter reads the account, the cloud and usage answers, its projects, recent sessions and what waits.
         go('home');
         startLocal();

@@ -1,5 +1,6 @@
 // Settings (Дополнение 22): one column under quiet group headings, each setting once, with its own switch and, in its own
-// words, what goes over the network while it is on (settings-view.js goesWith). Sending sessions (the one dictionary of
+// words, what goes over the network while it is on (settings-view.js goesWith). The account first (signed in or not,
+// both ordinary: Sign in and Sign out here; what needs the site asks on its own spot, parts/signin.js). Sending sessions (the one dictionary of
 // send-words.js), what new sessions get (rules from the site, the sharing suggestion), words to hide, the usage reports,
 // prices, storage, what else goes with no setting (networkLines: no state, no switch; the plan limits' numbers are
 // switched on Plan limits only), the app and its updates, and disconnecting. Each setting says when it applies, as the
@@ -13,6 +14,7 @@ import { SEND_MODES, modeOf } from '../send-words.js';
 import { APPLIES, SECTIONS, THEME_CHOICES, disconnectWords, exactHtml, goesShort, goesWith, networkLines, rulesLine, splitWords, trialLines } from '../settings-view.js';
 import { go, registerActions, registerScreen } from '../shell.js';
 import { openModal } from '../parts/modal.js';
+import { signInHtml } from '../parts/signin.js';
 import { openInbox } from './memory.js';
 import { loadStorage, storageCard } from './storage.js';
 
@@ -47,14 +49,45 @@ const applies = (key) => `<p class="small faint m0 set-applies">${esc(APPLIES[ke
 state.exactOpen ??= {};
 export const exact = (id, short, full, { inline = false } = {}) => exactHtml({ id, short, full, inline, esc, open: Boolean(state.exactOpen[id]) });
 
-function sendingHtml(agents) {
+/**
+ * The account: who is signed in, and Sign out; not signed in, an ordinary state (everything here works without it),
+ * with what signing in gives and Sign in; a sign-in the site refused, Sign in again.
+ */
+function accountHtml(st) {
+    const user = st.account?.username ?? state.account?.username ?? null;
+    const expired = st.signed_in && Boolean(state.account?.expired);
+    const body = !st.signed_in
+        ? signInHtml('settings', `You are not signed in. Everything on this computer works without an account; signing in to ${siteHost()} lets you send sessions, get your rules from there and send your plan limits’ numbers.`)
+        : expired
+          ? signInHtml('settings', `${siteHost()} did not accept your sign-in. Sending waits until you sign in again; everything on this computer keeps working.`, { label: 'Sign in again' })
+          : `<div class="setting"><div class="grow"><strong>${user ? `Signed in as @${esc(user)}` : 'Signed in'}</strong><div class="small muted">To ${esc(siteHost())}. Signing out keeps your agents connected and everything on this computer as it is.</div></div>
+              <button class="btn" data-action="sign-out" ${set.busy ? 'disabled' : ''}>${set.busy === 'sign-out' ? '<span class="spinner"></span> Signing out…' : 'Sign out'}</button></div>`;
+
+    return `<div class="card" id="set-account">${body}</div>`;
+}
+
+async function signOut() {
+    const r = await setting('sign-out', () => call('signOut'), 'Signed out');
+    if (r.ok) {
+        // What was read for the account that was signed in: read again for none.
+        state.account = null;
+        state.cloud.saved = undefined;
+        state.usage.saved = undefined;
+        loadUsage();
+    }
+}
+
+function sendingHtml(agents, st) {
     const mode = agents.length ? modeOf(agents) : null;
+    // Sending needs the account: not signed in, only "off" (what it is) can be picked here, and the ask says why.
+    const off = (m) => !st.signed_in && m !== 'off';
 
     return `<div class="card" id="set-sending">
         <h2>Sending sessions</h2>
         <p class="small muted">${state.local?.status?.enabled && !state.local.problem ? 'Your sessions are indexed and kept on this computer either way.' : 'Your sessions stay on this computer either way; this says only whether they also go to the cloud.'}</p>
         ${agents.length ? '' : '<p class="small muted">Connect an agent on Home first.</p>'}
-        ${CHOICES.map((c) => `<label class="option"><input type="radio" name="auto" value="${c.mode}" data-action="auto" ${mode === c.mode ? 'checked' : ''} ${!agents.length || set.busy ? 'disabled' : ''}>
+        ${agents.length && !st.signed_in ? signInHtml('auto', `Sending sessions by themselves puts them in your drafts on ${siteHost()}, so it needs your account.`) : ''}
+        ${CHOICES.map((c) => `<label class="option"><input type="radio" name="auto" value="${c.mode}" data-action="auto" ${mode === c.mode ? 'checked' : ''} ${!agents.length || set.busy || off(c.mode) ? 'disabled' : ''}>
             <span class="grow"><strong>${esc(SEND_MODES[c.mode].title)}</strong> ${c.tag ? `<span class="badge accent">${c.tag}</span>` : ''}<div class="small muted">${esc(c.text)}${c.asks ? ` <span class="set-team-asks">${esc(c.asks(siteHost()))}</span>` : ''}</div></span></label>`).join('')}
         ${mode === 'push' ? `<p class="small muted mt-s">Right now: ${esc(SEND_MODES.push.title)} (set from the terminal): a session goes when you push its commits, from repositories where KeepPlain put its git hooks.</p>` : ''}
         ${mode === 'mixed' ? '<p class="small muted mt-s">Right now it differs per agent. Picking one applies it to all.</p>' : ''}
@@ -73,6 +106,7 @@ function inSessionsHtml(st) {
             <div class="small muted">The coding rules you keep there for this kind of project come into Memory for you to review; those you accept reach new sessions. Off, none come at a session’s start; the ones you accepted stay in Memory.</div>
             ${exact('rules', goesShort.rules(siteHost()), `<p class="m0">${esc(goesWith.rules(siteHost()))}</p><p class="m0 mt-s set-team-rules">${esc(goesWith.teamRules(siteHost()))}</p><p class="m0 mt-s">Off, keepplain rules --refresh in a terminal asks the site when you run it.</p>`)}
             ${set.rules && rulesLine(set.rules, ago) ? `<div class="small muted m0 set-rules-now">${esc(rulesLine(set.rules, ago))}</div>` : ''}
+            ${st.signed_in ? '' : signInHtml('rules', `Your rules come from your account on ${siteHost()}: none come while you are not signed in. The ones you accepted stay in Memory either way.`)}
             <div class="small m0">${waiting ? `<button class="link" data-action="set-inbox">${plural(waiting, 'rule')} from the site wait for you in Memory</button>` : '<span class="faint">No rule from the site waits in Memory now.</span>'}</div>
             ${applies('rules')}</div>
             <label class="switch"><input type="checkbox" aria-label="Get my rules from the site" data-action="rules" ${st.rules ? 'checked' : ''} ${set.busy ? 'disabled' : ''}><span></span></label></div>
@@ -199,15 +233,17 @@ function viewSettings() {
     return `<div class="page set-page">
         <header class="page-head"><div class="grow"><h1>Settings</h1><p class="sub">These apply on this computer.</p></div></header>
         <div class="set-main">
+        <p class="eyebrow set-group">Account</p>
+        <div class="set-list">${accountHtml(st)}</div>
         <p class="eyebrow set-group">Your sessions</p>
-        <div class="set-list">${sendingHtml(agents)}${inSessionsHtml(st)}${wordsHtml(st)}</div>
+        <div class="set-list">${sendingHtml(agents, st)}${inSessionsHtml(st)}${wordsHtml(st)}</div>
         <p class="eyebrow set-group">Reports and prices</p>
         <div class="set-list"><div id="set-usage">${usageSettingsHtml()}</div><div id="set-prices">${pricesSettingsHtml()}</div></div>
         <p class="eyebrow set-group">This computer</p>
         <div class="set-list">${themeHtml()}<div id="set-storage">${storageCard()}</div>${networkHtml(st)}${aboutHtml(st)}
             <div class="card" id="set-disconnect">
                 <div class="setting"><div class="grow"><h2>Disconnect this computer</h2>
-                    <div class="small muted">Takes KeepPlain out of your agents and signs out here. What stays on this computer and on the site is said before anything happens.</div></div>
+                    <div class="small muted">${st.signed_in ? 'Takes KeepPlain out of your agents and signs out here. What stays on this computer and on the site is said before anything happens.' : 'Takes KeepPlain out of your agents. What stays on this computer is said before anything happens.'}</div></div>
                     <button class="btn danger" data-action="disconnect" ${set.busy ? 'disabled' : ''}>${set.busy === 'disconnect' ? '<span class="spinner"></span> Disconnecting…' : 'Disconnect…'}</button></div>
             </div>
         </div>
@@ -238,7 +274,7 @@ function saveWords(words) {
 /** Disconnect, after the app's own window said what happens and what stays (settings-view.js disconnectWords). */
 function disconnect() {
     const ls = state.limits?.status;
-    const w = disconnectWords(siteHost(), { limits: ls ? Boolean(ls.installed) : null, sharing: ls?.share ? Boolean(ls.share.on) : null });
+    const w = disconnectWords(siteHost(), { limits: ls ? Boolean(ls.installed) : null, sharing: ls?.share ? Boolean(ls.share.on) : null, signedIn: Boolean(state.status?.signed_in) });
     const list = (items) => `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
     openModal({
         id: 'disconnect', title: w.title, yes: w.yes, danger: true,
@@ -286,6 +322,7 @@ registerScreen({
                 saveWords([...state.status.privacy.words, ...more]);
             },
             disconnect: () => disconnect(),
+            'sign-out': () => signOut(),
             'check-updates': () => checkUpdates(),
             'set-inbox': () => openInbox(),
             'try-open': () => {

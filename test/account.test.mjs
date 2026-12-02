@@ -26,7 +26,9 @@ test('a site that does not answer is not an expired sign-in; only the site sayin
 
     const rejected = await check({ ok: false, error: 'The saved token was not accepted (revoked or from another site). Run keepplain login to connect again.' });
     assert.equal(rejected.expired, true);
-    assert.match(rejected.error, /sign-in has expired/);
+    // Said where the sign-in is offered (Home, Settings): no "from Home" sending the person elsewhere (L3 gate).
+    assert.match(rejected.error, /did not accept your sign-in: sign in again/);
+    assert.doesNotMatch(rejected.error, /from Home/);
 
     // A program with failure codes ({"error", "code"}): the code decides, whatever the sentence says.
     const coded = await check({ ok: false, error: 'The site said no.', code: 'unauthorized', status: 401 });

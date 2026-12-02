@@ -225,6 +225,8 @@ export function createApi({ run, serve = null, git = null, serveMethods = SERVE_
             login?.abort();
             return { ok: true };
         },
+        /** Settings' Sign out: this computer's sign-in forgotten; the agents stay connected, everything here stays. */
+        signOut: () => run(['logout']),
 
         /**
          * enable for these agents, each step as an event. importPast: the person left the welcome's tick on, so their

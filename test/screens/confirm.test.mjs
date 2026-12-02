@@ -129,12 +129,44 @@ test('leaving without sending discards what the preview prepared', async () => {
     app.close();
 });
 
-test('not signed in: no Send to press', async () => {
+// The account is optional (решение №2 of 02.12): Send… is reached without it; the sign-in is asked right here, and
+// once signed in the person is on the same confirmation, the session checked again with the account, Send theirs to press.
+test('not signed in: no Send to press; the sign-in is asked here, and after it the same session is checked again', async () => {
     const answers = sendAnswers();
     const base = answers.preview;
-    answers.preview = (p) => ({ ...base(p), connected: false });
-    const { app } = await confirm(answers);
+    let signedIn = false;
+    const status = answers.status;
+    answers.status = () => ({ ...(typeof status === 'function' ? status() : result('status')), signed_in: signedIn, account: signedIn ? result('status').account : null });
+    answers.preview = (p) => ({ ...base(p), connected: signedIn });
+    answers.login = () => ((signedIn = true), withEvents({ username: 'tester' }, [{ event: 'opened', user_code: 'ABCD-EFGH', url: 'http://127.0.0.1:9/connect' }, { event: 'connected', username: 'tester' }]));
+    const { app, id } = await confirm(answers);
     assert.equal(app.$('[data-action="confirm-send"]')?.disabled ?? true, true);
+    assert.match(app.text('.signin-need'), /needs your account/);
+    assert.doesNotMatch(app.text('.main'), /from Home/, 'not sent elsewhere to sign in');
+    const before = app.calls('preview').length;
+    await app.click('.signin-need [data-action="sign-in"]');
+    assert.equal(app.calls('login').length, 1);
+    assert.ok(app.has('[data-action="confirm-send"]'), 'still the same confirmation');
+    assert.equal(app.calls('discard').length, 0, 'nothing prepared was let go');
+    assert.equal(app.calls('preview').length, before + 1, 'checked again, now with the account');
+    assert.equal(app.calls('preview').at(-1).id, id);
+    assert.equal(app.has('.signin-need'), false);
+    assert.equal(app.$('[data-action="confirm-send"]').disabled, false);
+    assert.equal(app.calls('send').length, 0, 'nothing sent by signing in');
+    app.close();
+});
+
+test('not signed in: a sign-in that fails says so here, and Send stays off', async () => {
+    const answers = sendAnswers();
+    const base = answers.preview;
+    answers.status = () => ({ ...result('status'), signed_in: false, account: null });
+    answers.preview = (p) => ({ ...base(p), connected: false });
+    answers.login = fail('Could not reach http://127.0.0.1:9: Unable to connect.', 'offline');
+    const { app } = await confirm(answers);
+    await app.click('.signin-need [data-action="sign-in"]');
+    assert.match(app.text('.main'), /Can.t reach 127\.0\.0\.1:9/);
+    assert.ok(app.has('[data-action="confirm-send"]'), 'still the confirmation');
+    assert.equal(app.$('[data-action="confirm-send"]').disabled, true);
     app.close();
 });
 

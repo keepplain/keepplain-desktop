@@ -127,9 +127,10 @@ export function splitWords(text, have = []) {
  * turns it off (limits/cli.mjs share.json): signed out nothing goes (it needs the sign-in), but once signed in and
  * connected again a Codex turn's end (lib/hooks.mjs stop) or a recording sample (limits record) sends the day's
  * numbers again, Claude Code's from the samples kept (shareNow) (finding 5 of the recheck). The usage reports stay on
- * too and go with the sign-in only (usage-metrics.mjs sendDue: signed_out).
+ * too and go with the sign-in only (usage-metrics.mjs sendDue: signed_out). signedIn false (the account is optional):
+ * nothing is said of signing out or of the site.
  */
-export function disconnectWords(site = 'keepplain.com', { limits = null, sharing = null } = {}) {
+export function disconnectWords(site = 'keepplain.com', { limits = null, sharing = null, signedIn = true } = {}) {
     const recording = 'it stops recording: your own status line in Claude Code is put back, and the samples stay. Connecting again does not start it; Plan limits does.';
     const numbers = 'nothing is sent while you are signed out, but once you sign in and connect again, the day’s numbers go again (at the end of a Codex turn, or once Plan limits records), from the samples kept here, Claude Code’s too. To stop that, turn it off on Plan limits first.';
 
@@ -139,12 +140,13 @@ export function disconnectWords(site = 'keepplain.com', { limits = null, sharing
             'KeepPlain is taken out of every agent: its plugin, hooks and tools, and the git hooks it put in your repositories.',
             ...(limits === false ? [] : [limits ? `Plan limits records: ${recording}` : `If Plan limits records, ${recording}`]),
             ...(sharing === false ? [] : [sharing ? `“Send my numbers” stays on: ${numbers}` : `If “Send my numbers” is on, it stays on: ${numbers}`]),
-            `You are signed out on this computer. The sign-in stays valid on ${site} until you remove it there (Settings → Agent plugins).`,
+            // Not signed in (the account is optional): there is no sign-in to forget, and nothing of the site to say.
+            ...(signedIn ? [`You are signed out on this computer. The sign-in stays valid on ${site} until you remove it there (Settings → Agent plugins).`] : []),
         ],
         stays: [
             'On this computer: the index of your sessions, the memory, the snapshots, your settings and the plan limits’ samples. Connecting again uses them as they are.',
-            'While the app runs, asking for prices (no account). The usage reports, if they are on, stay on, and go only once you sign in again.',
-            `On ${site}: your drafts and Builds.`,
+            signedIn ? 'While the app runs, asking for prices (no account). The usage reports, if they are on, stay on, and go only once you sign in again.' : 'While the app runs, asking for prices (no account).',
+            ...(signedIn ? [`On ${site}: your drafts and Builds.`] : []),
             'Your agents’ own session files.',
         ],
         yes: 'Disconnect',

@@ -151,13 +151,16 @@ test('a window without enough steps says so', () => {
 });
 
 test('sharing: the switch, its state and the two pages; off without a sign-in', () => {
-    const on = shareHtml({ share: { on: true, sentAt: NOW, url: 'https://keepplain.com/limits/mine', error: null } }, { site: 'https://keepplain.com', signedIn: true, busy: false });
+    const on = shareHtml({ share: { on: true, sentAt: NOW, url: 'https://keepplain.com/limits/mine', error: null } }, { site: 'https://keepplain.com', signedIn: true, busy: false, signInAsk: '<div class="signin-need">ask</div>' });
     assert.match(on, /data-action="limits-share" checked/);
     assert.match(on, /data-url="https:\/\/keepplain\.com\/limits\/mine"/);
     assert.match(on, /data-url="https:\/\/keepplain\.com\/limits"/);
-    const out = shareHtml({ share: { on: false } }, { site: 'https://keepplain.com', signedIn: false, busy: false });
-    assert.match(out, /Sign in from Home first/);
+    // Not signed in: off, and the screen's own sign-in in its place (no "from Home": the account is asked for here).
+    const out = shareHtml({ share: { on: false } }, { site: 'https://keepplain.com', signedIn: false, busy: false, signInAsk: '<div class="signin-need">ask</div>' });
+    assert.match(out, /<div class="signin-need">ask<\/div>/);
+    assert.doesNotMatch(out, /from Home/);
     assert.match(out, /data-action="limits-share"  disabled/);
+    assert.doesNotMatch(on, /signin-need/);
     const failed = shareHtml({ share: { on: true, error: '<b>offline</b>' } }, { site: 'https://keepplain.com', signedIn: true, busy: false });
     assert.match(failed, /&lt;b&gt;offline/);
 });

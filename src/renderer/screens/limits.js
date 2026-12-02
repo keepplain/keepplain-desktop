@@ -5,6 +5,7 @@ import { dayText } from '../lib/dates.js';
 import { AGENT_NAMES, nowHtml, planName, shareHtml, windowHtml } from '../limits.js';
 import { call, friendly, render, state, toast } from '../core.js';
 import { registerScreen } from '../shell.js';
+import { signInHtml } from '../parts/signin.js';
 
 /** `keepplain limits status --json`, then `limits fit --json` (it reads the transcripts). */
 state.limits = { agent: 'claude', status: null, fit: null, loading: false, fitting: false, error: null, busy: false, how: {} };
@@ -109,7 +110,8 @@ function viewLimits() {
         body += card('Weekly window', l.fit.seven_day, 'seven_day') + card('Five-hour window', l.fit.five_hour, 'five_hour');
         if (l.fit.fiveHourWindowsPerWeek) body += `<p class="small muted">A week holds about <strong>${l.fit.fiveHourWindowsPerWeek.toFixed(1)}</strong> five-hour windows of the same work.</p>`;
     }
-    body += shareHtml(st, { site: state.status?.site ?? 'https://keepplain.com', signedIn: Boolean(state.status?.signed_in), busy: l.busy, open: Boolean(state.exactOpen?.['limits-share']) });
+    const site = state.status?.site ?? 'https://keepplain.com';
+    body += shareHtml(st, { site, signedIn: Boolean(state.status?.signed_in), busy: l.busy, open: Boolean(state.exactOpen?.['limits-share']), signInAsk: signInHtml('limits-share', `The numbers go to your account on ${new URL(site).host}: sign in to send them. Everything above is measured here and works without it.`) });
     body += `<p class="small faint">${codex ? 'OpenAI API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (ChatGPT, Codex cloud, another computer) is left out where a whole step rose by it; while work ran here it cannot be told apart, and a percent then looks cheaper than it is.' : 'Claude API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (claude.ai, another computer) is left out where a whole step rose by it; while work ran here it cannot be told apart, and a percent then looks cheaper than it is.'}</p>`;
 
     return page(head + body);

@@ -17,14 +17,15 @@ const run = (over) => ({ status: 'done', pid: 4120, scope: 'all', rebuild: false
 const index = (over) => ({ enabled: false, built: false, sessions: 0, tasks: 0, doubts: 0, agents: [], bytes: 0, run: null, waiting: null, counting: false, ...over });
 
 test('a new person starts at the welcome; one set up before goes straight into the app, and indexing starts by itself', () => {
-    assert.equal(firstScreen({ signedIn: false, connected: false }), 'welcome');
-    // Signed in but no agent connected: the welcome again (it connects them)...
-    assert.equal(firstScreen({ signedIn: true, connected: false }), 'welcome');
+    // No agent connected: the welcome (it connects them)...
+    assert.equal(firstScreen({ connected: false }), 'welcome');
     // ...unless the person went on without them, which turned the index on: the app, not the welcome every time.
-    assert.equal(firstScreen({ signedIn: true, connected: false, indexOn: true }), 'home');
-    assert.equal(firstScreen({ signedIn: false, connected: false, indexOn: true }), 'welcome');
-    // Set up before: the app. There is no index step to stop at, whatever the index.
-    assert.equal(firstScreen({ signedIn: true, connected: true }), 'home');
+    assert.equal(firstScreen({ connected: false, indexOn: true }), 'home');
+    // Set up before: the app. There is no index step to stop at, whatever the index. Signed in or not makes no
+    // difference (the account is optional, решение №2 of 02.12): a sign-in is no way in.
+    assert.equal(firstScreen({ connected: true }), 'home');
+    assert.equal(firstScreen({ signedIn: false, connected: true }), 'home');
+    assert.equal(firstScreen({ signedIn: true, connected: false }), 'welcome');
 
     // Set up before the local version, never turned on and never built: KeepPlain now works on this computer, so the
     // index is turned on and read as the app starts.

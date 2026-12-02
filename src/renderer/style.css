@@ -1983,9 +1983,14 @@ input.text:disabled {
 .code-box .code {
     font-size: 24px;
 }
-.page .code-box .code {
+.page .code-box .code,
+.signin-wait .code {
     font-size: 15px;
     letter-spacing: 0.1em;
+}
+/* A spot that needs the site: why, and Sign in beside it (parts/signin.js). */
+.signin-need {
+    align-items: center;
 }
 /* The honest comparison: the default column marked, what leaves first. */
 .compare {

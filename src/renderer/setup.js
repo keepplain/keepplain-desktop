@@ -6,21 +6,22 @@
 import { agentName, esc, icon } from './lib/html.js';
 
 /**
- * The welcome's steps (Дополнение 15): each one's words are what its page shows — first the agents on this computer are
- * looked for (not "Sign in": no sign-in is on that page), then the browser's sign-in, the agents connected, the cloud.
+ * The welcome's steps (Дополнение 15; the account optional, решение №2 of 02.12): each one's words are what its page
+ * shows — the agents on this computer looked for, connected, and the last page: for a person signed in, whether the
+ * sessions also go to the cloud (the cloud needs the account); for everyone else, their sessions indexed here. No step
+ * signs in: that is asked where the site is needed.
  */
-export const WELCOME_STEPS = ['Find your agents', 'Sign in', 'Connect agents', 'Cloud sync'];
+export const welcomeStepNames = ({ signedIn = false } = {}) => ['Find your agents', 'Connect agents', signedIn ? 'Cloud sync' : 'Your sessions'];
 
 /**
- * Each step of the welcome at $phase: done, current, failed or pending. A sign-in that failed is shown on its step (its
- * page: screens/welcome.js); no agent found (error, back on the first page) on the first.
+ * Each step of the welcome at $phase: done, current, failed or pending. No agent found (error, back on the first page) is
+ * shown on the first step; none connected (done) on the second.
  */
-export function welcomeSteps({ phase, loginError = null, error = null }) {
-    const failedLogin = phase === 'idle' && Boolean(loginError);
-    const at = failedLogin ? 1 : ({ idle: 0, login: 1, connect: 2, done: 2, cloud: 3 }[phase] ?? 0);
-    const failed = phase === 'done' || failedLogin || (phase === 'idle' && error) ? at : -1;
+export function welcomeSteps({ phase, error = null }) {
+    const at = { idle: 0, connect: 1, done: 1, cloud: 2, ready: 2 }[phase] ?? 0;
+    const failed = phase === 'done' || (phase === 'idle' && error) ? at : -1;
 
-    return WELCOME_STEPS.map((_, i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
+    return [0, 1, 2].map((i) => (i === failed ? 'failed' : i < at ? 'done' : i === at ? 'current' : 'pending'));
 }
 
 /**
@@ -114,12 +115,13 @@ export function indexState(st) {
 }
 
 /**
- * Where the window opens: the app (Home) for a person signed in with an agent connected, or who went on without one
- * (the welcome's "Go on without them": the index of this computer's sessions turned on, indexOn); the welcome for
- * everyone else. Indexing never has a step of its own: it goes on in the background (launchAction says when it starts).
+ * Where the window opens: the app (Home) for a person with an agent connected, or who went on without one (the
+ * welcome's "Go on without them": the index of this computer's sessions turned on, indexOn); the welcome for everyone
+ * else. Signed in or not makes no difference: the account is optional. Indexing never has a step of its own: it goes
+ * on in the background (launchAction says when it starts).
  */
-export function firstScreen({ signedIn, connected, indexOn = false }) {
-    return signedIn && (connected || indexOn) ? 'home' : 'welcome';
+export function firstScreen({ connected, indexOn = false }) {
+    return connected || indexOn ? 'home' : 'welcome';
 }
 
 const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);

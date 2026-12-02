@@ -1,6 +1,7 @@
 // Home (Дополнение 16): what KeepPlain did for the person, from what `keepplain serve` and `keepplain status` give. The
-// title and one line on where the sessions go; a field that searches them; what needs the person (signing in, the one
-// question about the cloud, an index that wants something); the figures as tiles, each to its screen; what waits for a
+// title and one line on where the sessions go; a field that searches them; what needs the person (a quiet line on what
+// signing in gives, for one not signed in; a sign-in the site refused; the one question about the cloud, an index that
+// wants something); the figures as tiles, each to its screen; what waits for a
 // decision; the recent sessions, to go on with one; the agents, a line each with their switches; the import of past
 // sessions while it goes; and the last session sent, as one line. Words and rules: ../home-view.js.
 import { agentName, ago, alertHtml, esc, icon, mark, plural, LOCALE } from '../lib/html.js';
@@ -12,6 +13,7 @@ import { agentSteps, noteHtml, onAgentEvent, todo } from '../parts/agent-steps.j
 import { answerCloud, cloudCardHtml, loadCloudAnswer } from '../parts/cloud.js';
 import { indexSection } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
+import { signInHtml } from '../parts/signin.js';
 import { loadUsage, loadUsageAnswer, usageQuestionHtml } from '../parts/usage.js';
 import { projectName } from '../projects.js';
 import { sentState } from '../sent-view.js';
@@ -100,21 +102,20 @@ function viewHome() {
     if (!st) return `<div class="page">${alertHtml('bad', state.statusError) || '<p class="muted"><span class="spinner"></span> Loading…</p>'}</div>`;
     const acc = state.account;
     const agents = connectedAgents();
-    // Only the site's no to the saved sign-in asks the person to sign in again; a site that does not answer is said as such.
-    const signedOut = !st.signed_in || Boolean(acc?.expired);
+    // Only the site's no to the saved sign-in asks the person to sign in again; a site that does not answer is said as
+    // such. Not signed in at all is no problem (the account is optional): one quiet line says what signing in gives.
+    const expired = st.signed_in && Boolean(acc?.expired);
     const away = st.signed_in && acc?.ok === false && !acc.expired;
     const askCloud = cloudQuestionNeeded({ signedIn: st.signed_in, connected: agents.length > 0, saved: state.cloud.saved });
     // The usage question after the cloud one, once, for an account signed in (the report goes with its sign-in).
     const askUsage = usageQuestionNeeded({ signedIn: st.signed_in && !acc?.expired, status: state.usage.status, saved: state.usage.saved, cloudAsked: askCloud });
-    const going = state.wizard.phase === 'login';
-    const signIn = signedOut ? `<button class="btn primary" data-action="relogin" ${going ? 'disabled' : ''}>${going ? '<span class="spinner"></span> Waiting…' : 'Sign in'}</button>` : '';
 
     return `<div class="page home">
-        <header class="page-head"><div class="grow"><h1>Home</h1>${statusLine(agents)}</div>${signIn}</header>
+        <header class="page-head"><div class="grow"><h1>Home</h1>${statusLine(agents)}</div></header>
         <div data-keep="home-find"></div>
-        ${signedOut ? `<div class="notice warn">${icon('alert', 'sm')}<div class="grow"><strong>${st.signed_in ? 'Your sign-in has expired' : 'You are not signed in'}</strong> Everything on this computer keeps working. Signing in opens your browser.</div></div>
-            ${going && state.wizard.login ? `<div class="code-box">Check that your browser shows <span class="code">${esc(state.wizard.login.user_code)}</span> then press Connect. <button class="link" data-action="cancel-login">Cancel</button></div>` : ''}` : ''}
-        ${away ? `<div class="notice">${icon('cloud', 'sm')}<div class="grow"><strong>${esc(siteHost())} is not answering right now</strong> You are still signed in, and everything on this computer keeps working; sending waits until it answers.<div class="small faint">${esc(acc.error)}</div></div><button class="btn sm" data-action="recheck" ${acc.checking ? 'disabled' : ''}>${acc.checking ? '<span class="spinner"></span> ' : ''}Try again</button></div>` : ''}
+        ${expired ? signInHtml('home', 'Your sign-in has expired: sending a session waits until you sign in again. Everything on this computer keeps working.', { label: 'Sign in again' }) : ''}
+        ${!st.signed_in ? signInHtml('home', `Everything here works without an account. Sign in to ${siteHost()} to send a session you pick to your private drafts and get your coding rules from there.`) : ''}
+        ${away ?`<div class="notice">${icon('cloud', 'sm')}<div class="grow"><strong>${esc(siteHost())} is not answering right now</strong> You are still signed in, and everything on this computer keeps working; sending waits until it answers.<div class="small faint">${esc(acc.error)}</div></div><button class="btn sm" data-action="recheck" ${acc.checking ? 'disabled' : ''}>${acc.checking ? '<span class="spinner"></span> ' : ''}Try again</button></div>` : ''}
         ${askCloud ? cloudCardHtml() : ''}
         ${askUsage ? usageQuestionHtml() : ''}
         ${indexSection()}
@@ -351,24 +352,6 @@ async function toggleAgent(id, on) {
     await loadStatus({ quiet: true });
 }
 
-async function relogin() {
-    const w = state.wizard;
-    w.phase = 'login';
-    w.login = null;
-    render();
-    const r = await call('login', {}, (e) => {
-        if (e.event === 'opened') {
-            w.login = e;
-            render();
-        }
-    });
-    w.phase = 'idle';
-    if (r.ok) toast('Signed in');
-    else if (!r.cancelled) toast(friendly(r.error, r.code), 'bad');
-    await loadStatus({ quiet: true });
-    await checkAccount();
-}
-
 onStatus(watchPast);
 keepElement('home-find', findField());
 
@@ -386,7 +369,6 @@ registerScreen({
     },
     actions: {
         click: {
-            relogin,
             recheck: () => checkAccount(),
             'past-stop': stopPast,
             'cloud-save': () => answerCloud(),
