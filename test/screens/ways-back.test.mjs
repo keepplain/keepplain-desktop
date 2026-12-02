@@ -202,7 +202,7 @@ test('Blame → a session: its crumbs step back to the lines, to the file withou
 
 test('the confirmation is no step: Cancel returns to Sessions, and back from there goes where Sessions came from', async () => {
     const a = answers();
-    a.preview = () => ({ prompts: 1, duration: '1 min', connected: true, privacy: { findings: [], paths: 0 }, goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] }, folders: [], git: [], includes: [], size: {}, tool_calls: 0 });
+    a.preview = () => ({ prompts: 1, duration: '1 min', connected: true, privacy: { findings: [], paths: 0 }, goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, keep_private: null, choices: null }, folders: [], git: [], includes: [], size: {}, tool_calls: 0 });
     a.discard = {};
     const app = await openApp({ answers: a });
     await app.go('stats');

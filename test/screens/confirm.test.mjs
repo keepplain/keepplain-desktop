@@ -27,7 +27,7 @@ const preview = (s) => ({
     fork: null,
     includes: [],
     continues: null,
-    goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] },
+    goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, keep_private: null, choices: null },
     draft_url: null,
     privacy: { findings: [{ n: 1, type: 'EMAIL', label: 'email address', count: 2, kept: false }], paths: 1, words_file: 'privacy.json' },
     connected: true,
@@ -55,7 +55,7 @@ test('Send… opens the confirmation: the preview of that session, where it goes
     const asked = app.calls('preview').at(-1);
     assert.equal(asked.id, id);
     assert.equal(asked.space, null);
-    assert.match(app.text('.main'), /Who can see it Only you can see the draft\./);
+    assert.match(app.text('.main'), /Who can see it Your private Builds: only you see the draft\./);
     assert.match(app.text('.main'), /1 value replaced with \[REDACTED\]/);
     assert.match(app.text('.main'), /Email address · 2 places/);
     assert.equal(app.calls('send').length, 0, 'nothing sent by opening it');

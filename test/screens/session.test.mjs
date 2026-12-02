@@ -140,7 +140,7 @@ test('back from the confirmation of a send: the list of prompts scrolled where i
     answers.preview = ({ id }) => ({
         session_id: id, agent: 'claude-code', site: 'http://127.0.0.1:9', project: 'project-a', folders: [], repositories: [], prompts: 4, tool_calls: 40, duration: '1 h',
         size: { session: '2.1 MB', trimmed: '900 KB', compressed: '210 KB' }, git: [], code: null, tokens: null, subagents: null, library: null, title: 'A session', fork: null, includes: [], continues: null,
-        goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] }, draft_url: null, privacy: { findings: [], paths: 0, words_file: 'privacy.json' }, connected: true,
+        goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, keep_private: null, choices: null }, draft_url: null, privacy: { findings: [], paths: 0, words_file: 'privacy.json' }, connected: true,
     });
     answers.discard = {};
     // Prompts enough for the list of them beside the turns.

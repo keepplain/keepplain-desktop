@@ -17,7 +17,7 @@ state.confirm = null;
 export async function openConfirm(id, agent, { session: given = null, back = 'sessions' } = {}) {
     const session = given ?? state.sessions.list?.find((s) => s.id === id && s.agent === agent);
     if (!session) return;
-    state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
+    state.confirm = { session, back, folder: session.folder ?? (given ? null : state.sessions.folder), preview: null, offered: null, loading: true, error: null, sending: false, stage: null, progress: 0, done: null, sendError: null };
     // Entered as every screen is (shell.js go): the screen it leaves keeps its place (Sessions its row and scroll).
     go('confirm');
     await runPreview(null);
@@ -32,6 +32,12 @@ async function runPreview(space) {
     if (state.confirm !== c) return;
     c.loading = false;
     c.preview = r.ok ? r.result : null;
+    // The teams the program offered for this session (its repository's), kept while the person picks among them: its
+    // answer to --private names none, and "Only me" is not to take the way back to the team away.
+    const g = c.preview?.goes_to;
+    if (space === null || !r.ok) c.offered = null;
+    if (g?.choices) c.offered = g.choices;
+    else if (g?.space === 'team' && g.team) c.offered = [g.team];
     c.error = r.ok ? null : friendly(r.error, r.code);
     render();
 }
@@ -56,7 +62,7 @@ function dropConfirm() {
 
 async function sendConfirmed() {
     const c = state.confirm;
-    if (!c?.preview || c.sending || c.done || !c.preview.connected) return;
+    if (!c?.preview || c.sending || c.done || !c.preview.connected || c.preview.goes_to?.space === 'choose' || c.loading) return;
     Object.assign(c, { sending: true, sendError: null, stage: 'Sending the checked session…', progress: 15 });
     render();
     const r = await call('send', { id: c.session.id }, (e) => {
@@ -88,6 +94,31 @@ const chainHtml = (p) => {
     return n ? `<span class="sep"></span><span>with the ${n === 1 ? 'earlier session' : `${n} earlier sessions`} it continued</span>` : '';
 };
 
+/**
+ * Where the person may choose that the session goes (preview's goes_to, the program's step 26). It goes to the team of
+ * its repository, and who there sees it is the team's settings: the app lists no other team. A choice only where the
+ * program offers one: the repository's teams when it is several of the person's (choices), and "Only me" where the
+ * team lets a member keep it (keep_private true) and the session would otherwise go to a team. Fewer than two: none.
+ */
+export function whereOptions(g, offered = null) {
+    const teams = g?.choices ?? (g?.space === 'team' && g.team ? [g.team] : g?.space === 'personal' ? (offered ?? []) : []);
+    const options = teams.map((t) => ({ value: t.slug, name: t.name ?? t.slug }));
+    if (options.length && g.keep_private === true) options.push({ value: 'personal', name: 'Only me' });
+
+    return options.length > 1 ? options : [];
+}
+
+/** The program's words for where it goes, as they are: a sentence, and an address in it opened in the browser. */
+function goesToHtml(text) {
+    const words = capital(String(text ?? '').trim());
+    const sentence = /[.!?]$/.test(words) ? words : `${words}.`;
+
+    return sentence
+        .split(/(https?:\/\/[^\s]+?)(?=[.,;:)]?(?:\s|$))/)
+        .map((part, i) => (i % 2 ? `<button class="link" data-action="open" data-url="${esc(part)}">${esc(part)}</button>` : esc(part)))
+        .join('');
+}
+
 function viewConfirm() {
     const c = state.confirm;
     const s = c.session;
@@ -101,7 +132,7 @@ function viewConfirm() {
         return `<div class="page">${head}<div class="card success mt">
             <div class="big-check">${icon('check')}</div>
             <h1>Your draft is ready</h1>
-            <p class="muted">${c.done.team ? `It is in the ${esc(c.done.team)} team’s drafts: only the team can see it.` : 'It is in your private drafts: only you can see it.'} Nothing is published until you do it on the site.</p>
+            <p class="muted">${c.done.team ? `It is in the ${esc(c.done.team)} team’s drafts: who there can see it is up to the team’s settings.` : 'It is in your private drafts: only you can see it.'} Nothing is published until you do it on the site.</p>
             <div class="welcome-actions">${c.done.editUrl ? `<button class="btn primary big" data-action="open" data-url="${esc(c.done.editUrl)}">Review and publish ${icon('out', 'sm')}</button>` : ''}<button class="btn big" data-action="cancel-confirm">${c.back === 'session' ? 'Back to the session' : 'Back to sessions'}</button></div>
         </div></div>`;
     }
@@ -116,25 +147,28 @@ function viewConfirm() {
     }
 
     const findings = p.privacy.findings;
-    const teams = p.goes_to.teams;
-    const current = p.goes_to.space === 'team' ? p.goes_to.team?.slug : 'personal';
-    const team = p.goes_to.space === 'team' ? p.goes_to.team?.name : null;
+    const g = p.goes_to;
+    const team = g.space === 'team' ? (g.team?.name ?? g.team?.slug) : null;
+    const choose = g.space === 'choose';
     const locked = c.loading || c.sending;
+    const where = whereOptions(g, c.offered);
+    const current = g.space === 'team' ? g.team?.slug : g.space === 'personal' ? 'personal' : null;
 
-    const audience = teams
-        ? `<div class="choices">
-            <button class="choice ${current === 'personal' ? 'on' : ''}" data-action="space" data-space="personal" ${locked ? 'disabled' : ''}>${icon('lock', 'sm')}<span><strong>Only me</strong><div class="small muted">Private draft</div></span></button>
-            ${teams.map((t) => `<button class="choice ${current === t.slug ? 'on' : ''}" data-action="space" data-space="${esc(t.slug)}" ${locked ? 'disabled' : ''}>${icon('users', 'sm')}<span><strong>${esc(t.name)}</strong><div class="small muted">Team draft</div></span></button>`).join('')}
-        </div>`
-        : `<p>${esc(capital(p.goes_to.text))}.</p>`;
+    const picker = where.length
+        ? `<div class="choices">${where
+              .map((o) => `<button class="choice ${current === o.value ? 'on' : ''}" data-action="space" data-space="${esc(o.value)}" aria-pressed="${current === o.value}" ${locked ? 'disabled' : ''}>${icon(o.value === 'personal' ? 'lock' : 'users', 'sm')}<span><strong>${esc(o.name)}</strong><div class="small muted">${o.value === 'personal' ? 'Private draft' : 'Team draft'}</div></span></button>`)
+              .join('')}</div>`
+        : '';
 
     return `<div class="page">
         ${head}
         <div class="gap"></div>
         <div class="card">
             <h2>Who can see it</h2>
-            <p class="small muted">${team ? `Members of ${esc(team)} can see the draft. Nobody else.` : 'Only you can see the draft.'} It is not published until you publish it on the site.${p.draft_url ? ' You sent this session before: your draft is updated, not duplicated.' : ''}</p>
-            ${audience}
+            <p>${goesToHtml(g.text)}</p>
+            ${picker}
+            ${choose ? '<p class="small mt-s cf-choose">Pick the team it goes to: Send waits for it.</p>' : ''}
+            <p class="small muted">It is not published until you publish it on the site.${p.draft_url ? ' You sent this session before: your draft is updated, not duplicated.' : ''}</p>
             ${c.loading ? '<p class="small muted mt-s"><span class="spinner"></span> Updating…</p>' : ''}
         </div>
 
@@ -180,7 +214,7 @@ function viewConfirm() {
                     ? `<div class="grow"><div class="small"><span class="spinner"></span> ${esc(c.stage)}</div><progress class="progress" max="100" value="${c.progress}"></progress></div>`
                     : `<div class="grow small faint note">${icon('shield', 'sm')} The session has not left your computer${p.connected ? ': only who you are was asked of the site, to say where it can go' : ''}.</div>
                        <button class="btn" data-action="cancel-confirm">Cancel <span class="kbd">Esc</span></button>
-                       <button class="btn primary big" data-action="confirm-send" ${c.loading || !p.connected ? 'disabled' : ''}>${icon('send', 'sm')} ${team ? `Send to ${esc(team)}` : 'Send to my drafts'}</button>`
+                       <button class="btn primary big" data-action="confirm-send" ${c.loading || !p.connected || choose ? 'disabled' : ''}>${icon('send', 'sm')} ${team ? `Send to ${esc(team)}` : g.space === 'personal' ? 'Send to my drafts' : 'Send'}</button>`
             }
         </div>
     </div>`;
@@ -205,7 +239,14 @@ registerScreen({
         click: {
             'cancel-confirm': () => stepBack(state.confirm?.back ?? 'sessions'),
             'retry-preview': () => runPreview(null),
-            space: (el) => runPreview(el.dataset.space),
+            // Another place among those offered: the program checks it again (--team=<slug> or --private). Refused
+            // (space_refused): its words on the screen, and the earlier preview is gone with nothing marked (runPreview).
+            space: (el) => {
+                const c = state.confirm;
+                const g = c?.preview?.goes_to;
+                const now = g?.space === 'team' ? g.team?.slug : g?.space === 'personal' ? 'personal' : null;
+                if (c && !c.loading && !c.sending && el.dataset.space !== now) runPreview(el.dataset.space);
+            },
             'confirm-send': () => sendConfirmed(),
         },
     },

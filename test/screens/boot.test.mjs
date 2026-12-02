@@ -34,7 +34,7 @@ test('the start asks each thing once: the account, the usage report, the cloud a
 
 test('Send… from Sessions and Cancel: Sessions as it was left, its row taking the keys', async () => {
     const answers = typicalAnswers();
-    answers.preview = () => ({ prompts: 1, duration: '1 min', connected: true, privacy: { findings: [], paths: 0 }, goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] }, folders: [], git: [], includes: [], size: {}, tool_calls: 0 });
+    answers.preview = () => ({ prompts: 1, duration: '1 min', connected: true, privacy: { findings: [], paths: 0 }, goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, keep_private: null, choices: null }, folders: [], git: [], includes: [], size: {}, tool_calls: 0 });
     answers.discard = {};
     const app = await openApp({ answers });
     await app.go('sessions');
