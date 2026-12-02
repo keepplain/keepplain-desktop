@@ -10,7 +10,7 @@
 import { alertHtml, esc, icon } from '../lib/html.js';
 import { call, onServeOutdated, render, serve, siteHost, state, toast } from '../core.js';
 import { onViewShown, registerActions } from '../shell.js';
-import { countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
+import { USAGE_GOES, countable, dayStatus, dayTitle, forgetText, questionHtml, reportHtml, statusLine } from '../usage-view.js';
 import './usage.css';
 import { exactHtml, goesShort, goesWith } from '../settings-view.js';
 
@@ -208,7 +208,7 @@ function exampleHtml() {
 
 /** Home's card: the question, both answers of equal weight, nothing picked before; the example on request. */
 export const usageQuestionHtml = () =>
-    questionHtml({ busy: Boolean(u.busy), outcome: u.outcome, exampleOpen: u.example, example: u.example ? exampleHtml() : null, iconHtml: icon('gauge') });
+    questionHtml({ busy: Boolean(u.busy), outcome: u.outcome, exampleOpen: u.example, example: u.example ? exampleHtml() : null, iconHtml: icon('gauge'), goes: goesHtml('usage-ask') });
 
 function sentListHtml(days) {
     if (!days?.length) return '<p class="small muted">Nothing was sent in the last week.</p>';
@@ -244,6 +244,17 @@ function listOf(text) {
     return `<p class="m0">${esc(text.slice(0, at + 1))}</p><ul class="set-exact-list">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 }
 
+/**
+ * What goes, short, and the whole a click away: one drawing for Home’s question ( usage-ask) and Settings’ card
+ * (usage), from usage-view.js USAGE_GOES: the fields, who sends it and when, what it never holds.
+ */
+function goesHtml(id) {
+    const site = siteHost();
+    const full = `${listOf(goesWith.usage(site))}<p class="m0 mt-s">${esc(USAGE_GOES.who)}</p><p class="m0 mt-s">${esc(USAGE_GOES.never)}</p>`;
+
+    return exactHtml({ id, esc, open: Boolean(state.exactOpen?.[id]), short: goesShort.usage(site), full });
+}
+
 /** Settings' card: the switch, what is sent, turning it off and deleting what went. */
 export function usageSettingsHtml() {
     const st = u.status;
@@ -261,7 +272,7 @@ export function usageSettingsHtml() {
 
     return `<div class="card usage-card">
         <div class="setting"><div class="grow"><strong>Send daily usage reports</strong>
-            ${exactHtml({ id: 'usage', esc, open: Boolean(state.exactOpen?.usage), short: goesShort.usage(siteHost()), full: listOf(goesWith.usage(siteHost())) })}
+            ${goesHtml('usage')}
             <div class="small ${st.blocked ? 'warn-text' : 'faint'}">${esc(statusLine(st))}</div></div>
             <label class="switch"><input type="checkbox" aria-label="Send daily usage reports" data-action="usage-switch" ${st.on ? 'checked' : ''} ${u.busy ? 'disabled' : ''}><span></span></label></div>
         <div class="row mt-s usage-tools"><button class="btn ghost" data-action="usage-show" aria-expanded="${u.open}">${icon(u.open ? 'chevron' : 'file', 'sm')}${u.open ? 'Hide what is sent' : 'Show what is sent'}</button>${u.confirming ? '' : forget}</div>
@@ -274,7 +285,7 @@ export function usageSettingsHtml() {
 registerActions({
     click: {
         'usage-yes': async () => {
-            if (await answerUsage(true)) toast('Usage reports on: one goes once a day. Settings shows each before it goes.');
+            if (await answerUsage(true)) toast('Usage reports on: one goes once a day. Settings shows the one that goes next.');
         },
         'usage-no': async () => {
             if (await answerUsage(false)) toast('No usage reports. You can change this in Settings.');

@@ -394,7 +394,7 @@ function step5() {
     const C = 'c'.repeat(40);
     const D = 'd'.repeat(40);
     const lines = [1, 2, 3, 4].map((n) => ({ n, commit: n < 4 ? C : D, text: `y${n}` }));
-    const file = fileDoc({ file: 'src/lib/site/transcript-html.js', root: 'F:/app', lines, commits: { [C]: { short: '12b010f', subject: 'chore(sync)', author: 'shevt', author_time: '2026-11-29T10:51:59Z' }, [D]: { short: '1111111', subject: 'Old', author: 'Olga', author_time: '2026-11-01T10:00:00Z' } } });
+    const file = fileDoc({ file: 'src/lib/site/transcript-html.js', root: 'F:/app', lines, commits: { [C]: { short: '12b010f', subject: 'chore(sync)', author: 'Dana', author_time: '2026-11-29T10:51:59Z' }, [D]: { short: '1111111', subject: 'Old', author: 'Olga', author_time: '2026-11-01T10:00:00Z' } } });
     const between = { from: '2026-11-29T00:16:00Z', to: '2026-11-29T00:45:00Z' };
     const hunks = (n) => [{ header: `@@ -0,0 +${n},1 @@`, old_start: 0, new_start: n, at: n, lines: [`+y${n}`], places: [n] }];
     const edits = {
@@ -450,13 +450,13 @@ function step6() {
     const C = 'c'.repeat(40);
     const E = 'e'.repeat(40);
     const lines = [1, 2, 3, 4, 5].map((n) => ({ n, commit: n === 2 ? UNCOMMITTED : n === 5 ? E : C, text: `z${n}` }));
-    const file = fileDoc({ file: 'src/a.js', root: 'F:/app', lines, commits: { [C]: { short: '7f20fae', subject: 'feat: the Session screen', author: 'shevt', author_time: '2026-11-28T10:00:00Z' }, [E]: { short: 'eeeeeee', subject: 'Cookies', author: 'shevt', author_time: '2026-11-23T13:00:00Z', agent_sessions: ['b58250a0'] }, [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' } } });
+    const file = fileDoc({ file: 'src/a.js', root: 'F:/app', lines, commits: { [C]: { short: '7f20fae', subject: 'feat: the Session screen', author: 'Dana', author_time: '2026-11-28T10:00:00Z' }, [E]: { short: 'eeeeeee', subject: 'Cookies', author: 'Dana', author_time: '2026-11-23T13:00:00Z', agent_sessions: ['b58250a0'] }, [UNCOMMITTED]: { short: '0000000', author: 'Not Committed Yet' } } });
     const between = { from: '2026-11-27T19:51:00Z', to: '2026-11-27T20:06:00Z' };
     const edits = {
         cutStretch: { key: 'cutStretch', session: '7f2840bb', agent: 'claude-code', title: 'L3: the Session screen', cursor: 109, path: 'src/a.js', op: 'update', at: '2026-11-27T20:06:00Z', basis: 'snapshot', by: 'agent', between, found_by: 'snapshots_before', truncated: true, subagents: [], command: null,
             request: null, then: null, prompts: 4, said: null, additions: 674, deletions: 0, lines: 0, hunks: [] },
         py: { key: 'py', session: 'b58250a0', agent: 'claude-code', title: 'Cookie banner', cursor: 43, path: 'src/a.js', op: 'update', at: '2026-11-23T12:34:00Z', basis: 'snapshot', by: 'agent', between: { from: '2026-11-23T12:32:00Z', to: '2026-11-23T12:34:00Z' }, found_by: 'agent_session', subagents: [],
-            command: { cursor: 16, text: 'Bash {…', command: "cd /f/dev/coders.talk; python - <<'EOF'\np='src/a.js'\nopen(p,'w').write(s)\nEOF", writes: 'writes' },
+            command: { cursor: 16, text: 'Bash {…', command: "cd /f/dev/shop-site; python - <<'EOF'\np='src/a.js'\nopen(p,'w').write(s)\nEOF", writes: 'writes' },
             request: { cursor: 4, text: 'The cookie banner is missing on plain pages', from: 'person', prompt: 1 }, then: null, prompts: 3, said: null, additions: 1, deletions: 0, lines: 1,
             hunks: [{ header: '@@ -4,0 +5,1 @@', old_start: 4, new_start: 5, at: 5, lines: ['+z5'], places: [5] }] },
     };
@@ -743,17 +743,17 @@ test('16. an answer from while the index was being read says so while it goes, a
 test('11, 17. the picker names another project’s file by its project, tells projects of one name apart, and says the list is not whole while the first indexing reads', () => {
     const recent = [
         { path: 'src/a.ts', file: 'F:/shop/src/a.ts', project: { name: 'shop' }, sessions: [], at: '2026-11-29T10:00:00Z' },
-        { path: 'docs/plan.md', file: 'F:/dev/coders.talk/docs/plan.md', project: { name: 'coders.talk' }, sessions: [], at: '2026-11-29T09:00:00Z' },
-        { path: 'scripts/local/blame-edits.mjs', file: null, project: { name: 'coders-talk-plugin' }, sessions: [], at: '2026-11-29T08:00:00Z' },
+        { path: 'docs/plan.md', file: 'F:/dev/shop-site/docs/plan.md', project: { name: 'shop-site' }, sessions: [], at: '2026-11-29T09:00:00Z' },
+        { path: 'scripts/local/blame-edits.mjs', file: null, project: { name: 'shop-plugin' }, sessions: [], at: '2026-11-29T08:00:00Z' },
     ];
     const [lately] = pickSections({ recent, root: 'F:/shop' });
-    assert.deepEqual(lately.items.map((x) => x.project), [null, 'coders.talk', 'coders-talk-plugin']);
+    assert.deepEqual(lately.items.map((x) => x.project), [null, 'shop-site', 'shop-plugin']);
     const rows = lately.items.map((x, i) => text(pickItemHtml(x, i, 0)));
-    assert.match(rows[1], /coders\.talk docs\//);
+    assert.match(rows[1], /shop-site docs\//);
     assert.doesNotMatch(rows[0], /shop src\//);
     // 1, 14: a file no longer on this computer (file null: in no folder where it was edited) says so in place of who
     // changed it, and is drawn so.
-    assert.match(rows[2], /No longer on this computer · coders-talk-plugin/);
+    assert.match(rows[2], /No longer on this computer · shop-plugin/);
     assert.match(pickItemHtml(lately.items[2], 2, 0), /class="pal-item away"[^>]*aria-disabled="true"/);
     // Its name typed: found, said so, not "no file matches".
     const typed = pickSections({ query: 'blame-edits', recent, root: 'F:/shop', files: [] });
@@ -761,19 +761,19 @@ test('11, 17. the picker names another project’s file by its project, tells pr
     assert.equal(typed[0].hint, 'no longer on this computer');
     // 14: a file edited in another folder than its project's (a worktree's): found by its name where it was edited, and
     // opens (no "away"), its project named; the other project's own copy found apart.
-    const wt = [...recent, { path: 'scripts/local/serve.mjs', file: 'F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs', project: { name: 'coders-talk-plugin' }, sessions: [{ agent: 'claude-code', agent_name: 'Claude Code' }], at: '2026-11-29T07:00:00Z', additions: 3, deletions: 1 }];
-    const plugin = { name: 'coders-talk-plugin', root: 'E:/dev/coders-talk-plugin', files: ['scripts/local/serve.mjs'] };
+    const wt = [...recent, { path: 'scripts/local/serve.mjs', file: 'F:/dev/shop-plugin-local/scripts/local/serve.mjs', project: { name: 'shop-plugin' }, sessions: [{ agent: 'claude-code', agent_name: 'Claude Code' }], at: '2026-11-29T07:00:00Z', additions: 3, deletions: 1 }];
+    const plugin = { name: 'shop-plugin', root: 'E:/dev/shop-plugin', files: ['scripts/local/serve.mjs'] };
     const inWt = pickSections({ query: 'serve.mjs', recent: wt, root: 'F:/shop', files: [], others: [plugin] });
     assert.deepEqual(inWt.map((s) => [s.title, s.hint, s.items.map((x) => x.file)]), [
-        ['coders-talk-plugin', '1 file · another project', ['E:/dev/coders-talk-plugin/scripts/local/serve.mjs']],
-        ['Changed by agents lately', 'in other folders', ['F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs']],
+        ['shop-plugin', '1 file · another project', ['E:/dev/shop-plugin/scripts/local/serve.mjs']],
+        ['Changed by agents lately', 'in other folders', ['F:/dev/shop-plugin-local/scripts/local/serve.mjs']],
     ]);
     const wtRow = pickItemHtml(inWt[1].items[0], 0, 0);
     assert.doesNotMatch(wtRow, /away|aria-disabled/);
-    assert.match(text(wtRow), /coders-talk-plugin scripts\/local\/.*Claude Code/);
+    assert.match(text(wtRow), /shop-plugin scripts\/local\/.*Claude Code/);
     // The same file among the other project's found: listed once.
-    const once = pickSections({ query: 'serve.mjs', recent: wt, root: 'F:/shop', files: [], others: [{ ...plugin, root: 'F:/dev/coders-talk-plugin-local' }] });
-    assert.deepEqual(once.flatMap((s) => s.items.map((x) => x.file)), ['F:/dev/coders-talk-plugin-local/scripts/local/serve.mjs']);
+    const once = pickSections({ query: 'serve.mjs', recent: wt, root: 'F:/shop', files: [], others: [{ ...plugin, root: 'F:/dev/shop-plugin-local' }] });
+    assert.deepEqual(once.flatMap((s) => s.items.map((x) => x.file)), ['F:/dev/shop-plugin-local/scripts/local/serve.mjs']);
     // 17. While the first indexing reads, the list says it is not whole.
     assert.match(pickSections({ recent, root: 'F:/shop', indexing: true })[0].hint, /the index is still reading your sessions: more come as it does/);
     assert.equal(pickSections({ recent, root: 'F:/shop' })[0].hint, 'newest first');

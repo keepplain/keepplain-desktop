@@ -13,7 +13,7 @@ import {
 import { setBlameOpener } from '../blame-link.js';
 import { call, friendly, render, serve, state, toast } from '../core.js';
 import { turnOn } from '../parts/local-index.js';
-import { indexState, indexStateWords } from '../setup.js';
+import { indexState, indexStateWords, isNewer, newerIndexWords } from '../setup.js';
 import { back as stepBackTo, before, go, keepElement, registerScreen, step as stepBack } from '../shell.js';
 import { showKeys } from '../parts/shortcuts.js';
 import { openSession } from './session.js';
@@ -860,6 +860,8 @@ async function loadPicker({ fresh = false } = {}) {
     if (recent) picker.recent = recent.ok ? recent.result.files : (picker.recent ?? []);
     if (projects) picker.projects = projects.ok ? projects.result.projects.filter((p) => p.here && p.root) : [];
     picker.recentError = recent && !recent.ok ? recent : null;
+    // The index is a newer version's (-32008): said as every screen says it, not as no file and no project (minor 9).
+    if (recent || projects) picker.newer = [recent, projects].some((r) => r && isNewer(r));
     picker.loading = false;
     picker.project ??= projectNow();
     // The chosen project's recent files asked each time the lists open (an index run reads more meanwhile).
@@ -957,7 +959,7 @@ function drawPicker() {
     const loading = picker.loading || files?.loading;
     list.innerHTML = picker.items.length || sections.some((s) => s.empty)
         ? sections.map((s) => `<div class="pal-sec">${esc(s.title)}${s.hint ? `<span class="hint">· ${esc(s.hint)}</span>` : ''}</div>${s.items.length ? s.items.map((x) => pickItemHtml(x, i++, picker.active, Date.now())).join('') : s.empty ? `<div class="pal-empty pal-sec-empty">${esc(s.empty)}</div>` : ''}`).join('')
-        : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} or of the other projects on this computer matches “${esc(query)}”.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
+        : `<div class="pal-empty">${loading ? '<span class="spinner"></span> Listing the files…' : picker.newer && !query.trim() ? `${esc(newerIndexWords({ store: 'local.db' }).title)} ${esc(newerIndexWords({ store: 'local.db' }).text)} The files agents changed and your projects come from it.` : query.trim() ? `No file of ${esc(p?.name ?? 'this project')} or of the other projects on this computer matches “${esc(query)}”.` : 'No file was changed by an agent lately, and none was opened here.'}</div>`;
     // Some of it shown (opened here) while the rest is read: said under it.
     if (picker.items.length && picker.loading) list.insertAdjacentHTML('beforeend', '<p class="pal-note pal-loading"><span class="spinner"></span> Reading the files agents changed lately…</p>');
     if (files?.error) list.insertAdjacentHTML('beforeend', `<p class="pal-note">The project’s files could not be listed: ${esc(files.error)}</p>`);
@@ -968,7 +970,7 @@ function drawPicker() {
     const choose = input.closest('.pal, .pick')?.querySelector('select.pal-project');
     if (choose) {
         const ps = placeLabels(all);
-        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.label)}</option>`).join('') : picker.projects === null ? '<option>Reading the projects…</option>' : '<option>No project here</option>';
+        const html = ps.length ? ps.map((x) => `<option value="${esc(x.key)}" title="${esc(x.title)}"${x.key === picker.project ? ' selected' : ''}>${esc(x.label)}</option>`).join('') : picker.projects === null ? '<option>Reading the projects…</option>' : picker.newer ? '<option>No project: the index needs a newer app</option>' : '<option>No project here</option>';
         if (choose.dataset.html !== html) {
             choose.innerHTML = html;
             choose.dataset.html = html;

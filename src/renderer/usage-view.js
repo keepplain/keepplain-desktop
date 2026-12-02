@@ -5,10 +5,25 @@
 import { alertHtml, esc, plural } from './lib/html.js';
 import { dayLongText, dayText, momentText } from './lib/dates.js';
 
+/**
+ * What the daily usage report holds and who sends it: one source for Home's question and Settings' card (finding 2 of
+ * the recheck), by the program's code (c8f76a5: lib/usage-metrics.mjs, lib/usage-report.mjs, local/serve-usage.mjs,
+ * lib/hooks.mjs): install, app, program, os, os_version, arch, language, state, size, used, hooks, faults; with the
+ * sign-in only; sent by the program (serve at its start and hourly, and an agent's SessionStart hook in the background
+ * while the app is closed), the days not sent yet together, up to 7. Short: every kind of what goes and who sends it,
+ * never less than the whole; whole: each field, behind "What exactly goes".
+ */
+export const USAGE_GOES = {
+    short: (site) => `Once a day, with your account, to ${site}: a random id of this install, what you use in the app, your system, the state and rough sizes of your index, memory and tasks, whether the hooks ran, and what broke. The program sends it, also from an agent’s session start while the app is closed.`,
+    full: (site) => `Once a day, when a day you used KeepPlain is over, to ${site}, with your sign-in, so it is tied to your account: a random id of this install; the app’s and the program’s versions; your system, its version, the processor and the language; which screens and actions you used and how often; whether the index and sending are on, how many days sessions are kept and which agents are connected; rough sizes of your sessions, memory and tasks; whether the memory and rules hooks ran; and what broke.`,
+    who: 'The program sends it, not the app: while the app runs, at its start and every hour; while the app is closed, an agent’s session start runs it in the background. Days not sent yet go together, up to the last 7. Signed out, nothing goes until you sign in again. Settings shows the report that goes next; it goes without waiting for you to look.',
+    never: 'It never includes your sessions, code, file names or what you search for.',
+};
+
 /** The question, as the site's session proposed it: both answers of equal weight, none picked before. */
 export const QUESTION = {
     title: 'Help us make KeepPlain better?',
-    text: 'Once a day, the app can send us a short report: which screens you opened and how often, the versions you run, your system, and when something broke. It never includes your sessions, code, file names or what you search for. You can see every report before it goes, and turn this off any time in Settings.',
+    after: `${USAGE_GOES.never} You can turn it off any time in Settings.`,
     yes: 'Send usage reports',
     no: 'No thanks',
     example: 'See an example',
@@ -17,13 +32,14 @@ export const QUESTION = {
 /**
  * Home's card with the question: both answers the same kind of button (neither the page's primary one), nothing picked
  * before, and the example on request ($example: its HTML, drawn under the answers). $busy: the yes is being saved.
+ * $goes: what goes, short, with "What exactly goes" opening the whole (USAGE_GOES, drawn as Settings draws it).
  */
-export function questionHtml({ busy = false, outcome = null, example = null, exampleOpen = false, iconHtml = '' } = {}) {
+export function questionHtml({ busy = false, outcome = null, example = null, exampleOpen = false, iconHtml = '', goes = '' } = {}) {
     const dis = busy ? 'disabled' : '';
 
     return `<section class="card usage-ask" aria-labelledby="usage-ask-title">
         <div class="row-card-head">${iconHtml}<div class="grow"><h2 id="usage-ask-title">${esc(QUESTION.title)}</h2>
-            <p class="muted">${esc(QUESTION.text)}</p></div></div>
+            ${goes}<p class="muted">${esc(QUESTION.after)}</p></div></div>
         <div class="usage-answers"><button class="btn" data-action="usage-yes" ${dis}>${busy ? '<span class="spinner"></span>' : ''}${esc(QUESTION.yes)}</button>
             <button class="btn" data-action="usage-no" ${dis}>${esc(QUESTION.no)}</button>
             <button class="link" data-action="usage-example" aria-expanded="${exampleOpen}">${esc(QUESTION.example)}</button></div>
@@ -129,4 +145,3 @@ export function forgetText(r, host = 'keepplain.com') {
  * The line every "what leaves this computer" adds while the reports are on: what goes and what never does. Empty
  * while they are off (then nothing of it goes).
  */
-export const usageLeaves = (on) => (on ? 'With your yes, a daily usage report goes too: counts of screens and actions, never your sessions, code or searches.' : '');

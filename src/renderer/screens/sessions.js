@@ -284,7 +284,7 @@ function fallbackHtml() {
     if (!s.list.length) return '<p class="muted">No sessions in the last 30 days.</p>';
 
     return `<p class="eyebrow group">Last 30 days, from your agents’ folders</p><div class="list">${s.list.map((x) => {
-        const what = x.title || x.first_prompt || 'Untitled session';
+        const what = bestTitle(x, x.first_prompt ?? null).text;
         return `<div class="session ix-row">
         <button class="ix-open" data-action="ix-open-session" data-id="${esc(x.id)}" title="Open ${esc(what)}">
             ${mark(x.agent, 'sm')}
@@ -499,7 +499,13 @@ function keydown(event) {
     const onRow = event.target.closest?.('.session-days [role="row"]');
     if (!onRow && (move === 'ArrowDown' || move === 'ArrowUp') && (!typing || (event.target.id === 'search' && move === 'ArrowDown')) && ix.rows?.length) {
         event.preventDefault();
-        return focusRow(ix.stop ?? ix.rows[0].x.id);
+        // The row the keys were last on while it is drawn (near the view); scrolled away from it, the first row in view:
+        // the keys start where the person looks (minor 14 of the recheck: a stop far above was looked for downwards,
+        // and the first J did nothing).
+        if (ix.stop && rowEl(ix.stop)) return focusRow(ix.stop);
+        const top = document.querySelector('.main')?.getBoundingClientRect().top ?? 0;
+        const seen = [...document.querySelectorAll('.session-days [role="row"]')].find((r) => r.getBoundingClientRect().bottom > top);
+        return seen ? seen.focus({ preventScroll: true }) : focusRow(ix.rows[0].x.id);
     }
     const row = event.target.closest?.('.session-days [role="row"]');
     if (!row || !ix.rows?.length) return;

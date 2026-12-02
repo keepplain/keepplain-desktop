@@ -21,15 +21,38 @@ const back = (app) => app.click('[data-action="sv-back"]');
 const altLeft = (app) => app.key('ArrowLeft', { alt: true, target: app.document.body });
 const altRight = (app) => app.key('ArrowRight', { alt: true, target: app.document.body });
 
-test('Sessions → a session → back: the same filters, the same rows, the row opened takes the keys', async () => {
+test('Sessions → a session → back: the same filters, the same rows, the place, the row opened takes the keys', async () => {
     const app = await openApp({ answers: answers() });
     await app.go('sessions');
     await app.choose('[data-action="ix-agent"]', 'claude-code');
     const rows = app.$$('.ix-row').map((r) => r.dataset.id);
+    // Scrolled down the list before opening (jsdom keeps the place as set: whether the rows there are in view, it
+    // cannot tell; the live window can).
+    app.$('.main').scrollTop = 640;
     await app.click(`.ix-row[data-id="${ID()}"] .ix-open`);
     await back(app);
     assert.equal(app.$('[data-action="ix-agent"]').value, 'claude-code');
     assert.deepEqual(app.$$('.ix-row').map((r) => r.dataset.id), rows);
+    assert.equal(app.$('.main').scrollTop, 640, 'the place in the list is put back');
+    assert.equal(app.document.activeElement?.closest('.ix-row')?.dataset.id, ID(), 'the row opened has the keys');
+    app.close();
+});
+
+test('a session on its Changes tab → Statistics → Alt+←: the session again, on Changes (finding 6 of the recheck)', async () => {
+    const app = await openApp({ answers: answers() });
+    await app.go('sessions');
+    await app.click(`.ix-row[data-id="${ID()}"] .ix-open`);
+    await app.click('[data-action="sv-mode"][data-mode="changes"]');
+    assert.equal(app.$('[data-action="sv-mode"][aria-selected="true"]').dataset.mode, 'changes');
+    await app.go('stats');
+    await altLeft(app);
+    assert.equal(app.screen(), 'sessions');
+    assert.equal(app.$('[data-action="sv-mode"][aria-selected="true"]').dataset.mode, 'changes', 'the tab it was left on');
+    assert.ok(app.has('.sv-mode-panel[aria-label="Changes"]'), 'its panel shown');
+    // And forward and back once more: still Changes.
+    await altRight(app);
+    await altLeft(app);
+    assert.equal(app.$('[data-action="sv-mode"][aria-selected="true"]').dataset.mode, 'changes');
     app.close();
 });
 

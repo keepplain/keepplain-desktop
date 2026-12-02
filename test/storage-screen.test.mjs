@@ -21,7 +21,14 @@ test('each part says what kind of data it is: rebuilt from the agents’ files, 
     assert.equal(KIND_WORDS.only, 'Only here: cannot be rebuilt');
     assert.deepEqual(kindOf('index', { gone: 0 }), { kind: 'rebuild', text: 'Can be rebuilt from your agents’ files' });
     assert.deepEqual(kindOf('index', { gone: 12 }), { kind: 'rebuild', text: 'Can be rebuilt from your agents’ files (but 12 sessions only here)' });
-    assert.match(kindOf('worktree').text, /^Only here: cannot be rebuilt \(the last 14 days can come back from the snapshots\)$/);
+    // The recorded changes: what can come back is what the snapshots hold now (worktreeBack), never a promise of 14 days.
+    const snaps = (bytes, worktree = {}) => ({ parts: { snapshots: { bytes, files: bytes ? 3 : 0 }, worktree: { sessions: 10, ...worktree } } });
+    assert.equal(kindOf('worktree', {}, snaps(0)).text, 'Only here: cannot be rebuilt (there are no snapshots to bring it back from)');
+    assert.equal(kindOf('worktree', {}, snaps(500, { snapshotted: 4 })).text, 'Only here: cannot be rebuilt (4 sessions can come back from their snapshots)');
+    assert.equal(kindOf('worktree', {}, snaps(500)).text, 'Only here: cannot be rebuilt (a session’s can come back while its snapshots are kept: 14 days, unless cleared)');
+    // All of it cleared (seen live on the step 18 program: sessions 0, cleared 227): nothing recorded is here to come
+    // back, and no "0 sessions can come back" beside the card's own way back of what was cleared.
+    assert.equal(kindOf('worktree', {}, snaps(500, { sessions: 0, cleared: 227, restorable: 195, snapshotted: 0 })).text, 'Only here: cannot be rebuilt');
     assert.equal(kindOf('memory').kind, 'only');
     // Every part clearing costs something says it in one line; the agents' own files are said never changed.
     for (const p of PARTS) assert.ok(AFTER_CLEAR[p.part], p.part);
@@ -45,11 +52,18 @@ test('the window adds up what it frees and never takes the memory; what cannot a
 test('one rule of what comes back, for any set of parts: what the recorded changes lose for good', () => {
     assert.deepEqual(COMES_BACK, { index: 'agents', readers: 'agents', snapshots: null, worktree: 'snapshots' });
     const loss = (parts, worktree = {}) => freeLoss({ parts: { worktree: { intervals: 5, ...worktree } } }, parts);
-    assert.deepEqual(loss(['worktree']), ['the recorded changes of sessions older than 14 days do not come back']);
-    assert.deepEqual(loss(['worktree', 'readers']), ['the recorded changes of sessions older than 14 days do not come back']);
+    assert.deepEqual(loss(['worktree']), ['the recorded changes come back only for sessions whose snapshots are still here: none older than 14 days, none whose snapshots were cleared']);
+    assert.deepEqual(loss(['worktree', 'readers']), ['the recorded changes come back only for sessions whose snapshots are still here: none older than 14 days, none whose snapshots were cleared']);
     assert.deepEqual(loss(['snapshots', 'worktree']), ['none of the recorded changes come back: the snapshots they would come back from are cleared too']);
     assert.deepEqual(loss(['index', 'worktree']), ['none of the recorded changes come back: with the index they go whole']);
     assert.deepEqual(loss(['index', 'snapshots', 'worktree']), ['none of the recorded changes come back: with the index they go whole']);
+    // Two passes (finding 1 of the recheck): the snapshots cleared before, the recorded changes now: nothing comes back.
+    const after = (worktree) => freeLoss({ parts: { snapshots: { bytes: 0, files: 0 }, worktree: { intervals: 5, sessions: 230, ...worktree } } }, ['worktree']);
+    assert.deepEqual(after(), ['none of the recorded changes come back: there are no snapshots left to bring them back from']);
+    // When the program says how many have their snapshots here (worktree.snapshotted), the rest by number.
+    const some = (n) => freeLoss({ parts: { snapshots: { bytes: 9, files: 2 }, worktree: { intervals: 5, sessions: 230, snapshotted: n } } }, ['worktree']);
+    assert.deepEqual(some(30), ['the recorded changes of 200 sessions do not come back: their snapshots are gone']);
+    assert.deepEqual(some(230), [], 'all of them come back');
     assert.deepEqual(loss(['snapshots'], { restorable: 1 }), ['the recorded changes cleared before for 1 session can no longer be brought back: their snapshots go now']);
     assert.deepEqual(loss(['snapshots']), [], 'nothing waits to come back from them');
     assert.deepEqual(loss(['index', 'readers'], { restorable: 4 }), [], 'they come back from the agents');

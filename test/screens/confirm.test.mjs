@@ -62,6 +62,43 @@ test('Send… opens the confirmation: the preview of that session, where it goes
     app.close();
 });
 
+test('what is included names the title, the check’s summary and the task numbers; the bar says only who you are was asked', async () => {
+    // Finding 8 of the recheck, by the program's importForm (session_title, privacy, task_keys) and the preview's /me.
+    const { app, id } = await confirm();
+    const s = result('sessions.list:tree').sessions.find((x) => x.id === id);
+    const included = app.text('.more .facts');
+    assert.ok(included.includes(`Title ${s.title}`), included.slice(0, 200));
+    assert.match(included, /The check What it replaced, by kind and how many places: never the values/);
+    assert.match(included, /Task numbers Up to five found in your prompts and commit titles/);
+    assert.match(app.text('.bar'), /The session has not left your computer: only who you are was asked of the site, to say where it can go\./);
+    assert.doesNotMatch(app.text('.main'), /Nothing has left your computer/);
+    app.close();
+});
+
+test('the preview is asked with the session’s folder on this computer, so its repository is found', async () => {
+    const { app, id } = await confirm();
+    const s = result('sessions.list:tree').sessions.find((x) => x.id === id);
+    assert.ok(s.project?.here && s.project.root, 'a session of a project on this computer');
+    assert.equal(app.calls('preview').at(-1).folder, s.project.root);
+    app.close();
+});
+
+test('Send… from a session: the way back says Session and returns to it', async () => {
+    const app = await openApp({ answers: sendAnswers() });
+    await app.go('sessions');
+    // The session recorded whole (its head and turns are in the answers).
+    const id = result('sessions.get').session.id;
+    await app.click(app.$$('.ix-row').find((r) => r.dataset.id === id).querySelector('.ix-open'));
+    assert.ok(app.has('[data-action="sv-send"]'), 'the session is open');
+    await app.click('[data-action="sv-send"]');
+    assert.equal(app.calls('preview').at(-1).id, id);
+    assert.equal(app.text('.main [data-action="cancel-confirm"]'), 'Session');
+    await app.click('.main [data-action="cancel-confirm"]');
+    assert.ok(app.has('[data-action="sv-send"]'), 'back in the session');
+    assert.equal(app.calls('discard').at(-1).id, id);
+    app.close();
+});
+
 test('Send sends that session, once; done, it says so', async () => {
     const { app, id } = await confirm();
     await app.click('[data-action="confirm-send"]');

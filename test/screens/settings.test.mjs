@@ -49,6 +49,34 @@ test('words to hide: several at once, by commas or lines, none twice', async () 
     app.close();
 });
 
+test('a word’s × takes that word away and keeps the others', async () => {
+    const status = result('status');
+    const answers = { ...typicalAnswers(), setWords: ok, status: { ...status, privacy: { ...status.privacy, words: ['Acme', 'Globex', 'Initech'] } } };
+    const app = await settings(answers);
+    await app.click('[data-action="remove-word"][data-word="Globex"]');
+    assert.deepEqual(app.calls('setWords'), [{ words: ['Acme', 'Initech'] }]);
+    app.close();
+});
+
+test('the line of the site’s rules is read on the way in: how many came, for how many repositories', async () => {
+    const answers = typicalAnswers();
+    answers['rules.status'] = { ...result('rules.status'), checked_at: '2026-12-01T10:00:00Z', repositories: [{ rules: 2 }, { rules: 1 }, { rules: 0 }] };
+    const app = await settings(answers);
+    assert.match(app.text('.set-rules-now'), /^3 rules for 2 repositories; checked /);
+    app.close();
+});
+
+test('Disconnect, said yes to: the command runs once and the welcome opens', async () => {
+    const answers = { ...typicalAnswers(), disconnect: ok };
+    answers.status = { ...result('status'), signed_in: true };
+    const app = await settings(answers);
+    await app.click('[data-action="disconnect"]');
+    await app.click('.modal [data-action="modal-yes"]');
+    assert.equal(app.calls('disconnect').length, 1);
+    assert.equal(app.has('.welcome'), true, 'the welcome, not Settings');
+    app.close();
+});
+
 test('a setting the command line refuses: its words, nothing pretends it saved', async () => {
     const answers = { ...typicalAnswers(), setNudge: fail('Settings are locked by the administrator.') };
     const app = await settings(answers);
@@ -121,7 +149,8 @@ test('only your teams’ sessions: decided on this computer, no repository’s a
 
 test('the usage report: a short line with the account; what exactly goes, a list, opened and closed by the keyboard too', async () => {
     const app = await settings();
-    assert.match(app.text('.usage-card'), /Counts of what you use in the app and your system’s details, with your account, once a day/);
+    // The short line names every kind of what goes and who sends it (finding 10 of the recheck): never less than the whole.
+    assert.match(app.text('.usage-card'), /Once a day, with your account, to [^ ]+: a random id of this install, what you use in the app, your system, the state and rough sizes of your index, memory and tasks, whether the hooks ran, and what broke\. The program sends it, also from an agent’s session start while the app is closed\./);
     const whole = await openExact(app, 'usage');
     assert.match(whole, /a random id of this install/);
     assert.ok(app.$$('#exact-usage li').length >= 8, 'a list, an item a line');
@@ -154,7 +183,10 @@ test('Disconnect: the window says the plan limits’ recording stops and the sta
     const modal = app.text('.modal');
     assert.match(modal, /Plan limits records: it stops recording: your own status line in Claude Code is put back, and the samples stay\. Connecting again does not start it; Plan limits does\./);
     assert.doesNotMatch(modal, /goes on recording|keepplain limits uninstall/);
-    assert.match(modal, /the usage reports, if they are on, and asking for prices/);
+    // Signed out, the usage reports wait for a sign-in (finding 8.4 of the recheck's network report).
+    assert.match(modal, /asking for prices \(no account\)\. The usage reports, if they are on, stay on, and go only once you sign in again\./);
+    // Send my numbers is off in the recording: not spoken of (finding 5: only when it is on, or not known).
+    assert.doesNotMatch(modal, /Send my numbers/);
     await app.click('.modal [data-action="modal-cancel"]');
     assert.equal(app.calls('disconnect').length, 0, 'Cancel disconnects nothing');
     app.close();

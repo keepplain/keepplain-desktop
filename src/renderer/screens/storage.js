@@ -316,7 +316,7 @@ const newer = () => Boolean(loc.status?.newer);
  */
 function partRow(p) {
     const part = st.usage.parts[p.part] ?? {};
-    const kind = kindOf(p.part, part);
+    const kind = kindOf(p.part, part, st.usage);
     const open = Boolean(st.details[p.part]);
     let ways = '';
     if (p.part === 'index') {

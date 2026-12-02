@@ -105,6 +105,32 @@ test('the index cleared: the list of sessions held from before is read again whe
     app.close();
 });
 
+test('a shorter keeping time, said yes to: the program is asked for those days, and the choice is now the kept one', async () => {
+    const answers = { ...storageAnswers(), confirm: true };
+    const app = await storage(answers);
+    await app.choose('#st-keep-90', true);
+    await app.click('#st-keep-apply');
+    assert.deepEqual(app.calls('storage.keep').filter((p) => 'days' in p), [{ days: 90 }]);
+    assert.match(app.text(app.$('#st-keep-90').closest('label')), /Now/);
+    assert.equal(app.has('#st-keep-apply'), false, 'nothing left to apply');
+    app.close();
+});
+
+test('the way back says where it goes: Home when opened from Home, Settings from Settings', async () => {
+    const app = await openApp({ answers: storageAnswers() });
+    await app.click('.main [data-action="st-open"]');
+    assert.equal(app.title(), 'Storage');
+    assert.equal(app.text('#st-back'), 'Home');
+    await app.click('#st-back');
+    assert.equal(app.screen(), 'home');
+    await app.go('settings');
+    await app.click('#st-open');
+    assert.equal(app.text('#st-back'), 'Settings');
+    await app.click('#st-back');
+    assert.equal(app.screen(), 'settings');
+    app.close();
+});
+
 test('the program fails to measure: its words and Try again; an older program: what to do', async () => {
     const answers = storageAnswers();
     answers['storage.usage'] = fail('The disk could not be read.');

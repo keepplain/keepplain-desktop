@@ -75,3 +75,41 @@ test('back from a session: the same words and results', async () => {
     assert.equal(hits(app).length, before);
     app.close();
 });
+
+test('Esc in the field: the words and their results go', async () => {
+    const app = await search();
+    await app.type('.sr-input', 'login');
+    assert.ok(hits(app).length > 0);
+    await app.key('Escape', { target: '.sr-input' });
+    assert.equal(app.$('.sr-input').value, '');
+    assert.equal(hits(app).length, 0, 'no results of the words cleared');
+    app.close();
+});
+
+test('the project chosen on Sessions is the one Search first searches in', async () => {
+    const app = await openApp({ answers: typicalAnswers() });
+    await app.go('sessions');
+    const project = app.$$('[data-action="ix-project"] option').find((o) => o.value).value;
+    await app.choose('[data-action="ix-project"]', project);
+    await app.go('search');
+    assert.equal(app.$('[data-action="sr-project"]').value, project);
+    await app.type('.sr-input', 'login');
+    assert.deepEqual(app.calls('search.query').at(-1), { query: 'login', project, scope: 'project', limit: PAGE });
+    app.close();
+});
+
+test('nothing in the project: “Search all projects” asks every project and draws what it finds', async () => {
+    const answers = typicalAnswers();
+    const all = typicalAnswers()['search.query'];
+    answers['search.query'] = (p) => (p.project ? { status: 'not_found_in_project', tasks: [], next_cursor: null, scope: 'project' } : all);
+    const app = await search(answers);
+    const project = app.$$('[data-action="sr-project"] option').find((o) => o.value).value;
+    await app.choose('[data-action="sr-project"]', project);
+    await app.type('.sr-input', 'login');
+    assert.equal(hits(app).length, 0);
+    await app.click(app.button('Search all projects'));
+    assert.deepEqual(app.calls('search.query').at(-1), { query: 'login', scope: 'all', limit: PAGE });
+    assert.equal(app.$('[data-action="sr-project"]').value, '', 'the project list says all projects');
+    assert.ok(hits(app).length > 0, 'what the other projects have, drawn');
+    app.close();
+});

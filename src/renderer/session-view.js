@@ -38,6 +38,18 @@ export function addPart(store, part) {
     return merged.find((r) => r[0] <= from && to <= r[1]);
 }
 
+/**
+ * The session holds fewer turns than when it was opened ($total, from a part's answer: re-read shorter, its rewound turns
+ * dropped): the store ends there. Turns and read stretches past it go, so no gap is left past the end to be read again.
+ */
+export function endAt(store, total) {
+    store.total = total;
+    store.turns.length = total;
+    store.ranges = store.ranges.filter(([from]) => from < total).map(([from, to]) => [from, Math.min(to, total)]);
+
+    return store;
+}
+
 /** Whether the turn at $cursor is here. */
 export const hasTurn = (store, cursor) => store.ranges.some(([from, to]) => from <= cursor && cursor < to);
 

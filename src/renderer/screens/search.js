@@ -14,7 +14,8 @@ import { newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
-import { indexState } from '../setup.js';
+import { bestTitle } from '../sessions-view.js';
+import { GOING_REFRESH_MS, indexState } from '../setup.js';
 import { WHERE, addPage, changedGroups, createSearcher, markedHtml, openAt, outcome, pathParams, queryParams, subagentWhere, whoseTurn } from '../search-view.js';
 import { currentScreen, go, keepElement, registerScreen } from '../shell.js';
 import { openSession } from './session.js';
@@ -158,8 +159,8 @@ function fileHitHtml(s, t, i, g) {
         ...(s.rejected ? [`<span class="badge warn" title="${esc(s.rejected.note ?? '')}">Later found wrong</span>`] : []),
         ...(s.superseded ? [`<span class="badge warn" title="${esc(s.superseded.reason ?? '')}">Changed again later</span>`] : []),
     ];
-    const title = `<span class="what">${esc(s.title || 'Untitled session')}</span>`;
-    const task = s.task?.title && s.task.title !== s.title ? `<span class="small muted sr-hit-task">Task: ${esc(s.task.title)}</span>` : '';
+    const title = `<span class="what">${esc(bestTitle(s).text)}</span>`;
+    const task = s.task?.title && s.task.title !== s.title && s.task.title !== bestTitle(s).text ? `<span class="small muted sr-hit-task">Task: ${esc(s.task.title)}</span>` : '';
     const seen = c.own === false ? '<span class="small faint">Seen, not made here</span>' : '';
     const also = c.also?.length ? `<span class="sr-change small">Also changed ${c.also.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</span>` : '';
     const at = openAt(s);
@@ -446,6 +447,7 @@ async function loadProjects() {
         return false;
     }
     sr.projects = r.result.projects ?? [];
+    sr.projectsStale = false;
     if (sr.project && !projectOf(sr.project)) sr.project = null;
     paintProjects();
     // The index answers now: the field and the results come back.
@@ -567,7 +569,18 @@ document.addEventListener('scroll', (event) => {
 // ends, with what it has read so far) and once it is done.
 const RETRY_WHILE_INDEXING_MS = 3000;
 let retriedAt = 0;
+let projectsAt = 0;
 window.ct.onServe?.(({ method, params } = {}) => {
+    // While a run reads (a first one, or every session again after an update: finding 7 of the recheck), the list of
+    // projects "Where" offers grows with it: read again every GOING_REFRESH_MS on screen, and on the way in when not.
+    if (method === 'index.progress' && !sr.problem && sr.projects) {
+        if (state.view !== 'search') sr.projectsStale = true;
+        else if (Date.now() - projectsAt >= GOING_REFRESH_MS) {
+            projectsAt = Date.now();
+            loadProjects();
+        }
+        return;
+    }
     // The index read again after an update, all of it now: what is shown was found in part of it, and is asked again.
     if (method === 'index.finished' && params?.run?.upgrade && params.run.status === 'done' && !sr.problem) {
         if (state.view === 'search') loadProjects().then((ok) => ok && ask());
@@ -623,6 +636,8 @@ registerScreen({
         if (!sr.projects || sr.problem) loadProjects().then((ok) => ok && ask());
         else {
             paintProjects();
+            // Grown while away (a run read more): the list only, the results and their place stay as they were.
+            if (sr.projectsStale) loadProjects();
             // A step of the history to other words: asked as typed.
             if (sr.stale) ask();
         }

@@ -5,6 +5,7 @@ import { call, friendly, loadSessions, loadStatus, render, state } from '../core
 import { countAction } from '../parts/usage.js';
 import { back as stepBack, go, registerScreen } from '../shell.js';
 import { sendFoundLine } from '../session-view.js';
+import { bestTitle } from '../sessions-view.js';
 
 state.confirm = null;
 
@@ -73,7 +74,7 @@ function viewConfirm() {
     const c = state.confirm;
     const s = c.session;
     const p = c.preview;
-    const what = s.title || s.first_prompt || 'Untitled session';
+    const what = bestTitle(s, s.first_prompt ?? null).text;
     const head = `<button class="back" data-action="cancel-confirm">${icon('back', 'sm')}${c.back === 'session' ? 'Session' : 'Sessions'}</button>
         <h1 class="clamp-2" title="${esc(what)}">${esc(what)}</h1>
         <div class="metas">${mark(s.agent, 'sm')}<span>${esc(agentName(s.agent))}</span>${s.project ? `<span class="sep"></span><span>${esc(s.project)}</span>` : ''}${p ? `<span class="sep"></span><span>${plural(p.prompts, 'prompt')}</span><span class="sep"></span><span>${esc(p.duration)}</span>` : ''}</div>`;
@@ -87,7 +88,7 @@ function viewConfirm() {
         </div></div>`;
     }
     if (c.loading && !p) {
-        return `<div class="page">${head}<div class="card mt"><div class="check-head"><span class="spinner"></span><div><strong>Checking the session for secrets…</strong><div class="small muted">On this computer. Nothing has left yet.</div></div></div></div></div>`;
+        return `<div class="page">${head}<div class="card mt"><div class="check-head"><span class="spinner"></span><div><strong>Checking the session for secrets…</strong><div class="small muted">On this computer. The session does not leave it.</div></div></div></div></div>`;
     }
     if (!p) {
         // A send that failed before the site took it: nothing left, said so; the check runs again before another try.
@@ -136,6 +137,7 @@ function viewConfirm() {
         <div class="card">
             <details class="more"><summary>What’s included</summary>
                 <dl class="facts">
+                    <dt>Title</dt><dd>${p.title ? esc(p.title) : 'The session’s title, as your list of sessions shows it'}</dd>
                     <dt>Project</dt><dd>${esc(p.project ?? 'unknown')} <span class="faint">(name only, never the path)</span></dd>
                     ${p.folders.length ? `<dt>Added folders</dt><dd>${p.folders.map(esc).join(', ')}</dd>` : ''}
                     <dt>Conversation</dt><dd>${plural(p.prompts, 'prompt')}, ${plural(p.tool_calls, 'tool call')}, over ${esc(p.duration)}</dd>
@@ -144,6 +146,8 @@ function viewConfirm() {
                     ${p.code ? `<dt>Code changes</dt><dd>${esc(p.code)}</dd>` : ''}
                     ${p.tokens ? `<dt>Tokens</dt><dd>${esc(p.tokens)}</dd>` : ''}
                     ${p.library ? `<dt>Library</dt><dd>${esc(p.library)}</dd>` : ''}
+                    <dt>The check</dt><dd>What it replaced, by kind and how many places: never the values</dd>
+                    <dt>Task numbers</dt><dd>Up to five found in your prompts and commit titles, if any: tickets such as ABC-123, issues such as #42, a plan’s stage such as “stage 3”</dd>
                     ${p.includes.length ? `<dt>Includes</dt><dd>${plural(p.includes.length, 'earlier session')} it continued</dd>` : ''}
                 </dl>
             </details>
@@ -156,7 +160,7 @@ function viewConfirm() {
             ${
                 c.sending
                     ? `<div class="grow"><div class="small"><span class="spinner"></span> ${esc(c.stage)}</div><progress class="progress" max="100" value="${c.progress}"></progress></div>`
-                    : `<div class="grow small faint note">${icon('shield', 'sm')} Nothing has left your computer yet.</div>
+                    : `<div class="grow small faint note">${icon('shield', 'sm')} The session has not left your computer${p.connected ? ': only who you are was asked of the site, to say where it can go' : ''}.</div>
                        <button class="btn" data-action="cancel-confirm">Cancel <span class="kbd">Esc</span></button>
                        <button class="btn primary big" data-action="confirm-send" ${c.loading || !p.connected ? 'disabled' : ''}>${icon('send', 'sm')} ${team ? `Send to ${esc(team)}` : 'Send to my drafts'}</button>`
             }

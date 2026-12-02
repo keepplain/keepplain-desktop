@@ -96,8 +96,8 @@ export const qualityLine = () => {
 };
 
 /**
- * A weight's place on the chart: the list price (1.00) in the middle, a quarter of it at the left end, four times it at
- * the right (each step twice the one before: 0.5 as far left as 2 is right). 0 to 1.
+ * A weight's place on the chart: the mean of your mix (1.00) in the middle, a quarter of it at the left end, four times
+ * it at the right (each step twice the one before: 0.5 as far left as 2 is right). 0 to 1.
  */
 export const weightPlace = (r) => {
     const v = Number(r);
@@ -107,22 +107,25 @@ export const weightPlace = (r) => {
 };
 
 /**
- * A weight in words, where it is told apart from the list price (its spread does not reach 1.00): "Fable counts about
- * 1.9× its list price against this limit". Thin (too little of the spend to tell) or as priced: null.
+ * A weight in words, where it is told apart from the mean of your mix (its spread does not reach 1.00): "Fable counts
+ * about 1.8× the mean of your mix against this limit". Thin (too little of the spend to tell) or not told apart: null.
  */
 export function weightWords(label, v, first = true) {
     if (!v || v.thin || !Number.isFinite(v.relative)) return null;
     if (!(Number(v.low) > 1 || Number(v.high) < 1)) return null;
     const times = v.relative >= 10 ? Math.round(v.relative) : Number(v.relative.toFixed(1));
 
-    // "Cache reads count … their", "Output counts … its".
+    // "Cache reads count …", "Output counts …".
     const many = /s$/.test(label);
 
-    return first ? `${label} ${many ? 'count' : 'counts'} about ${times}× ${many ? 'their' : 'its'} list price against this limit` : `${label} about ${times}×`;
+    return first ? `${label} ${many ? 'count' : 'counts'} about ${times}× the mean of your mix against this limit` : `${label} about ${times}×`;
 }
 
-/** One weight: its bar from the middle (1.00) toward cheaper or dearer, its spread under it, its figure; thin: grey. */
-function weightRow(label, v) {
+/**
+ * One weight: its bar from the middle (1.00, the mean of your mix) toward less or more, its spread under it, its figure;
+ * a model's own 1% beside it (the price over its weight: what 1% of work by that model alone takes); thin: grey.
+ */
+function weightRow(label, v, price = null) {
     if (v.thin) return `<div class="lm-weight thin"><span>${esc(label)}</span><span class="lm-dev none" aria-hidden="true"></span><span class="small faint">too little to tell</span></div>`;
     const at = weightPlace(v.relative);
     const lo = weightPlace(v.low);
@@ -130,24 +133,41 @@ function weightRow(label, v) {
     const from = Math.min(at, 0.5);
     const to = Math.max(at, 0.5);
     const g = (x) => Math.max(0, x).toFixed(4);
-    const cheaper = v.relative < 1;
+    const less = v.relative < 1;
+    const own = price !== null && v.relative > 0 ? ` <span class="faint">· 1% of its work ≈ ${esc(money(price / v.relative))}</span>` : '';
 
     return `<div class="lm-weight"><span>${esc(label)}</span>
-        <span class="lm-dev" role="img" aria-label="${esc(`${label}: ${v.relative.toFixed(2)} of its list price, from ${Number(v.low).toFixed(2)} to ${Number(v.high).toFixed(2)}`)}">
-            <span class="lm-dev-bar ${cheaper ? 'less' : 'more'}"><span data-grow="${g(from)}"></span><span class="fill" data-grow="${g(to - from)}"></span><span data-grow="${g(1 - to)}"></span></span>
+        <span class="lm-dev" role="img" aria-label="${esc(`${label}: ${v.relative.toFixed(2)} of the mean of your mix, from ${Number(v.low).toFixed(2)} to ${Number(v.high).toFixed(2)}`)}">
+            <span class="lm-dev-bar ${less ? 'less' : 'more'}"><span data-grow="${g(from)}"></span><span class="fill" data-grow="${g(to - from)}"></span><span data-grow="${g(1 - to)}"></span></span>
             <span class="lm-dev-spread"><span data-grow="${g(lo)}"></span><span class="fill" data-grow="${g(hi - lo)}"></span><span data-grow="${g(1 - hi)}"></span></span>
         </span>
-        <span class="mono small">${v.relative.toFixed(2)} <span class="faint">${Number(v.low).toFixed(2)}–${Number(v.high).toFixed(2)}</span></span></div>`;
+        <span class="mono small">${v.relative.toFixed(2)} <span class="faint">${Number(v.low).toFixed(2)}–${Number(v.high).toFixed(2)}</span>${own}</span></div>`;
 }
 
-function partHtml(title, part, names) {
+/** The weights of one part (kinds or models) against their mean at your mix; $price: a model's own 1% beside it. */
+function partHtml(title, part, names, price = null) {
     if (!part) return '';
     const shown = Object.entries(names).filter(([id]) => part.weights[id]);
     const words = shown.map(([id, label]) => [label, part.weights[id]]).filter(([label, v]) => weightWords(label, v)).map(([label, v], i) => weightWords(label, v, i === 0));
 
-    return `<div class="lm-part"><div class="lm-part-head small muted"><span>${title}</span><span class="lm-scale faint" aria-hidden="true"><span>cheaper</span><span>list price</span><span>dearer</span></span></div>
-        ${shown.map(([id, label]) => weightRow(label, part.weights[id])).join('')}
+    return `<div class="lm-part"><div class="lm-part-head small muted"><span>${title}</span><span class="lm-scale faint" aria-hidden="true"><span>counts less</span><span>your mix</span><span>counts more</span></span></div>
+        ${shown.map(([id, label]) => weightRow(label, part.weights[id], price)).join('')}
         ${words.length ? `<p class="small m0 lm-words">${esc(words.join(', '))}.</p>` : ''}</div>`;
+}
+
+/**
+ * The models' weights the steps were read with (fit models: {family: relative}), "Fable 1.84, Opus 0.73"; null: ''. A
+ * model too little of whose work ran here to tell its weight (families.weights[f].thin) is read at its list price, as 1:
+ * said so, not as a weight the plan was found to give it.
+ */
+export function modelWeights(models, families = null) {
+    const all = Object.entries(models ?? {});
+    const thin = (f) => Boolean(families?.weights?.[f]?.thin);
+    const told = all.filter(([f]) => !thin(f)).map(([f, v]) => `${MODELS[f] ?? f} ${Number(v).toFixed(2)}`);
+    const rest = all.filter(([f]) => thin(f)).map(([f]) => MODELS[f] ?? f);
+    const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
+    return [...told, ...(rest.length ? [`${list(rest)} at list price: too little of ${rest.length > 1 ? 'them' : 'it'} to tell`] : [])].join(', ');
 }
 
 /** The steps a fit needs before it is tried (fit.mjs analyze: fewer than three is few). */
@@ -177,6 +197,9 @@ export function notEnoughWords(w, name, unpriced = {}) {
         return `${count(w.unpricedSteps, 'step')} of 1% had work here only by models without a list price${models ? ` (${models})` : ''}, and ${count(usable, 'step')} with priced work; a fit needs ${FIT_STEPS}. A price for those models would make the estimate; more work with them will not.`;
     }
     if (w?.reason === 'few') return `${count(usable, 'step')} of 1% with work here so far; a fit needs ${FIT_STEPS}. A few days of ordinary work in ${name} will give them.`;
+    // A program from before reason (minor 13 of the recheck): as many steps as a fit needs and still none is no matter
+    // of days; this program does not say why, and a newer one does.
+    if (all >= FIT_STEPS) return `${count(all, 'step')} of 1% so far, and no estimate: this keepplain program does not say why. A newer one does.`;
 
     return `${count(all, 'step')} of 1% so far. It takes a few days of ordinary work in ${name}.`;
 }
@@ -191,16 +214,22 @@ export function ambiguousHtml(w, name, { share = false } = {}) {
         ? `<li><strong>${label}: 1% ≈ ${esc(money(x.dollarsPerPercent))}</strong> <span class="muted">(90%: ${esc(money(x.low))} to ${esc(money(x.high))}), from ${esc(count(x.steps, 'step'))} with ${esc(money(x.dollars))} of work</span></li>`
         : '');
 
+    // The models' weights the steps were read with (new 2.12.2026): those models do not explain the two.
+    const read = w.models && Object.keys(w.models).length ? `<p class="small muted m0">Read with the plan’s weights of the models (${esc(modelWeights(w.models))}): the models run here do not explain the two.</p>` : '';
+
     return `<ul class="lm-readings small">${reading('By the dollars of your work here', r.dollars)}${reading('By the steps', r.steps)}</ul>
-        <p class="small muted m0">Either most of the percent rose by use elsewhere (claude.ai, another computer) while you worked here, and then the first is right; or the plan counted much of your work here for little, and then the second. A few days of work in ${name} here, without using the plan elsewhere at the same time, will tell them apart.</p>
+        ${read}<p class="small muted m0">Either most of the percent rose by use elsewhere (claude.ai, another computer) while you worked here, and then the first is right; or the plan counted much of your work here for little, and then the second. A few days of work in ${name} here, without using the plan elsewhere at the same time, will tell them apart.</p>
         ${share ? '<p class="small faint m0 mt-s">Until there is one answer, your numbers go to the site without a price for this window.</p>' : ''}`;
 }
 
 /**
- * One window's fit (fit.mjs analyze): what a typical 1% of the work costs at API list prices, and the window as a
- * hundred such; how good the estimate is; the weights; how it is calculated, a click away (open). Without an answer:
- * why (notEnoughWords), or both readings (ambiguousHtml); the quality word and the weights only with an answer. Not a
- * bill and not a saving: no word says so.
+ * One window's fit (fit.mjs analyze, method 3 of 2.12.2026): what 1% of the work here took at API list prices, at the
+ * mix of models and kinds that ran (the kept steps' dollars over their rise), its 90% band over the days resampled, and
+ * the window at that mix (a hundred of it: true of that price, no more of a typical step's); how good the estimate is;
+ * the weights against their mean at the mix, a model's own 1% beside it; how it is calculated, a short line and the whole
+ * a click away (open). Without an answer: why (notEnoughWords), or both readings (ambiguousHtml). A program from before
+ * (no m0.days: its price was a typical step's, its band over steps) is read as what it is (oldWindowHtml). Not a bill and
+ * not a saving: no word says so.
  */
 export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w', unpriced = {}, share = false } = {}) {
     const name = AGENT_NAMES[agent] ?? AGENT_NAMES.claude;
@@ -212,31 +241,83 @@ export function windowHtml(title, w, agent = 'claude', { open = false, id = 'w',
     if (!w?.enough) {
         return `<div class="card"><div class="lm-head"><h2 class="m0">${title}</h2><span class="lm-quality none">No estimate yet</span></div><p class="small muted m0 mt-s">${esc(notEnoughWords(w, name, unpriced))}</p></div>`;
     }
-    const q = quality(w);
-    const badge = `<span class="lm-quality ${q.word}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(missText(q.miss))}`}</span>`;
-    const left = Object.entries(unpriced ?? {});
+    if (!Number.isInteger(w.m0?.days)) return oldWindowHtml(title, w, agent, { open, id, unpriced });
+    const api = API_NAMES[agent] ?? API_NAMES.claude;
+    const price = w.m0.dollarsPerPercent;
+    const days = Number(w.m0.days);
+    // One day: no band (low and high are the price): said so, not drawn as a spread of nothing.
+    const band = days > 1 ? `90%: ${money(w.m0.low)} to ${money(w.m0.high)}, over ${count(days, 'day')}` : 'one day so far: the 90% band needs more days';
+    const read = w.models && Object.keys(w.models).length ? `, each model’s dollars weighed by how the plan counts that model (${esc(modelWeights(w.models, w.families))})` : '';
     const how = `<ul class="small muted lm-how-list">
-        <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. A rise of the percent is a step; ${esc(w.kept)} steps were fitted, ${esc(w.risen.toFixed(1))}% in all.</li>
-        <li>The typical 1% is the middle of your steps’ prices, each step counted by its dollars: ${esc(money(w.m0.dollarsPerPercent))}, between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))} (90% of resamplings). The typical miss is how far a step lands from it: ${esc(missText(w.m0.error))}.</li>
-        <li>With models the plan weighs differently, a typical step’s price is not the price of the whole mix; the weights of the models below explain the difference.</li>
-        <li>When the steps that hold most of your dollars and the steps that are most of the steps say different prices, beyond what resampling either one can explain, both are shown and none is picked.</li>
-        <li>Left out: ${esc(w.outside ?? 0)} with no work on this computer (use elsewhere), ${esc(w.outliers ?? 0)} far off${w.unpricedSteps ? `, ${esc(w.unpricedSteps)} with work only by models without a list price` : ''}.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
+        <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. Each step of 1% is cut where the percent rose.</li>
+        <li>Its work here is priced at ${api} list prices${read}${read ? ', fitted on the steps that are plainly work here' : ''}.</li>
+        <li>The price is the dollars of the steps that fit over the percent they raised: ${esc(money(price))} from ${esc(count(w.kept, 'step'))}, ${esc(Number(w.risen).toFixed(1))}% in all. That is what 1% took of your work at its mix, and the window is a hundred of it.</li>
+        <li>Left out: ${esc(count(w.outside ?? 0, 'step'))} risen by use elsewhere, with no work here; ${esc(w.outliers ?? 0)} far from that price (the plan counted a heavy answer for little, or the percent rose by use elsewhere while little ran here)${w.unpricedSteps ? `; ${esc(w.unpricedSteps)} with work only by models without a list price` : ''}.${w.falls ? ` The percent fell ${esc(w.falls)} time(s) where no reset time came with it: each is taken as a reset.` : ''}${w.stale ? ` ${esc(w.stale)} sample(s) lower than one before them were left out: another session's older answer.` : ''}</li>
+        <li>${days > 1 ? `The 90% band comes from resampling whole days: ${esc(count(days, 'day'))} here.` : 'The 90% band comes from resampling whole days, and there is one so far.'} The typical miss is how far a step lands from the price: ${esc(missText(w.m0.error))}.</li>
+        <li>The weights of kinds and models are against their mean at your mix, so spread by spend they make 1.00. 1% of one model’s work is the price over its weight.</li>
         ${w.weightSteps && w.kept < w.weightSteps ? `<li>Models and kinds of tokens show from ${esc(w.weightSteps)} steps (${esc(w.kept)} so far): fewer fit noise.</li>` : ''}
-        <li>${left.length ? `No list price for ${left.map(([m, n]) => `${esc(m)} (${esc(n)} answers)`).join(', ')}: their tokens count for nothing here.` : 'Every model has a list price, from the same table as Statistics.'}</li>
+        <li>${unpricedLine(unpriced)}</li>
         <li>${esc(qualityLine())}</li>
     </ul>`;
-    const hundred = 'A hundred typical 1% steps at this price. Not a sum of what you spent: your own steps cost more or less than the typical one.';
+    const whole = 'What the window holds of work like this: a hundred of that 1%. Another mix of models fills it at another price.';
 
-    return `<div class="card lm-window"><div class="lm-head"><h2 class="m0">${title}</h2>${badge}</div>
+    return `<div class="card lm-window"><div class="lm-head"><h2 class="m0">${title}</h2>${qualityBadge(w)}</div>
         <div class="lm-main">
-            <div class="lm-whole"><div class="small muted">A typical 1% of your work</div><div class="lm-huge">≈ ${esc(money(w.m0.dollarsPerPercent))}</div><div class="small faint">at API list prices · 90% between ${esc(money(w.m0.low))} and ${esc(money(w.m0.high))}</div></div>
-            <div class="lm-side"><div title="${esc(hundred)}">The whole window, 100 such ≈ <strong>${esc(money(w.m0.dollarsPerPercent * 100))}</strong></div>
-                <div class="small faint lm-hundred">${esc(hundred)}</div>
-                <div>A typical 1% ≈ <strong>${esc(tokens(w.tokensPerPercent))}</strong> tokens at your mix of models and kinds</div></div>
+            <div class="lm-whole"><div class="small muted">1% of your work here</div><div class="lm-huge">≈ ${esc(money(price))}</div><div class="small faint">at ${api} list prices · ${esc(band)}</div></div>
+            <div class="lm-side"><div title="${esc(whole)}">The whole window, at this mix of work, ≈ <strong>${esc(money(price * 100))}</strong></div>
+                <div class="small faint lm-hundred">${esc(whole)}</div>
+                <div>1% ≈ <strong>${esc(tokens(w.tokensPerPercent))}</strong> tokens of this work</div></div>
         </div>
-        ${partHtml('Models against their list price', w.families, MODELS)}
-        ${partHtml('Kinds of tokens against their list price', w.kinds, KINDS)}
-        <button class="link small lm-how" type="button" data-action="limits-how" data-id="${esc(id)}" aria-expanded="${open}">How this is calculated</button>
+        ${partHtml('Models against their mean at your mix', w.families, MODELS, price)}
+        ${partHtml('Kinds of tokens against their mean at your mix', w.kinds, KINDS)}
+        ${howHtml(id, open, how)}
+    </div>`;
+}
+
+const API_NAMES = { claude: 'Claude API', codex: 'OpenAI API' };
+
+/** The quality word with the typical miss, in the card's head. */
+function qualityBadge(w) {
+    const q = quality(w);
+
+    return `<span class="lm-quality ${q.word}">Estimate: ${esc(q.word)}${q.miss === null ? '' : ` · typical miss ${esc(missText(q.miss))}`}</span>`;
+}
+
+/** The models without a list price, one line of "How this is calculated". */
+function unpricedLine(unpriced) {
+    const left = Object.entries(unpriced ?? {});
+
+    return left.length ? `No list price for ${left.map(([m, n]) => `${esc(m)} (${esc(n)} answers)`).join(', ')}: their tokens count for nothing here.` : 'Every model has a list price, from the same table as Statistics.';
+}
+
+/** "How this is calculated" in two layers: a short line always, the whole a click away. */
+function howHtml(id, open, whole) {
+    return `<p class="small muted m0 lm-how-short">The dollars of the steps that fit, at list prices, over the percent they raised; the band from whole days. <button class="link small lm-how" type="button" data-action="limits-how" data-id="${esc(id)}" aria-expanded="${open}">How this is calculated</button></p>
+        ${open ? whole : ''}`;
+}
+
+/**
+ * A fit of a keepplain program from before method 3 (no m0.days): its price is a typical step's (the middle of the
+ * steps' prices), its band over steps (much too narrow), its weights against list price. Shown as that, with what a newer
+ * program says instead: no window total (a hundred typical steps is not what the window holds), no weights.
+ */
+function oldWindowHtml(title, w, agent, { open, id, unpriced }) {
+    const name = AGENT_NAMES[agent] ?? AGENT_NAMES.claude;
+    const api = API_NAMES[agent] ?? API_NAMES.claude;
+    const how = `<ul class="small muted lm-how-list">
+        <li>Every few minutes of work, the percent ${name} reports and the tokens of the same minutes are kept on this computer. A rise of the percent is a step; ${esc(count(w.kept, 'step'))} were fitted, ${esc(Number(w.risen).toFixed(1))}% in all.</li>
+        <li>This program gives the middle of the steps’ prices: a typical step’s, not what the window holds of your work, and its band is over steps, narrower than the days allow. A newer keepplain program prices your work as a whole, with a band over days, the window at your mix and the weights of models and kinds.</li>
+        <li>Left out: ${esc(count(w.outside ?? 0, 'step'))} with no work here (use elsewhere), ${esc(w.outliers ?? 0)} far off${w.unpricedSteps ? `, ${esc(w.unpricedSteps)} with work only by models without a list price` : ''}.</li>
+        <li>${unpricedLine(unpriced)}</li>
+        <li>${esc(qualityLine())}</li>
+    </ul>`;
+
+    return `<div class="card lm-window"><div class="lm-head"><h2 class="m0">${title}</h2>${qualityBadge(w)}</div>
+        <div class="lm-main">
+            <div class="lm-whole"><div class="small muted">A typical step of 1%</div><div class="lm-huge">≈ ${esc(money(w.m0?.dollarsPerPercent))}</div><div class="small faint">at ${api} list prices · 90% of steps between ${esc(money(w.m0?.low))} and ${esc(money(w.m0?.high))}</div></div>
+            <div class="lm-side"><div class="small muted">This keepplain program prices a typical step, not the window. A newer one says what 1% of your work takes and what the window holds of it.</div></div>
+        </div>
+        <p class="small muted m0 lm-how-short"><button class="link small lm-how" type="button" data-action="limits-how" data-id="${esc(id)}" aria-expanded="${open}">How this is calculated</button></p>
         ${open ? how : ''}
     </div>`;
 }

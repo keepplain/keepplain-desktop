@@ -48,6 +48,27 @@ test('one count of files: its row in Sessions and its head say the same number, 
     app.close();
 });
 
+test('a session a program started, with no name (step 18): its row and its head say what started it, never blank', async () => {
+    const answers = sessionAnswers();
+    const nameless = { title: null, title_from: null, first_prompt_title: null, task: { id: 't-1', title: 'Untitled session' }, started_by: { kind: 'program', id: 'p-1', title: 'Nightly checks', cursor: null } };
+    const tree = structuredClone(result('sessions.list:tree'));
+    tree.sessions = [{ ...result('sessions.get').session, ...nameless, nested: [] }, ...tree.sessions.filter((x) => x.id !== ID())];
+    answers['sessions.list'] = paged(tree, 'sessions');
+    const get = answers['sessions.get'];
+    answers['sessions.get'] = (p) => {
+        const r = typeof get === 'function' ? get(p) : get;
+        return r?.session ? { ...r, session: { ...r.session, ...nameless } } : r;
+    };
+    const words = 'Program run of “Nightly checks”';
+    const list = await openApp({ answers });
+    await list.go('sessions');
+    assert.equal(list.text(`.ix-row[data-id="${ID()}"] .what`), words);
+    await list.click(`.ix-row[data-id="${ID()}"] .ix-open`);
+    assert.equal(list.text('.main h1'), words);
+    assert.match(list.$('.main h1').title, /It has no name of its own: named after what started it/);
+    list.close();
+});
+
 test('a session opens from the list: read by its id, its name and its turns', async () => {
     const app = await session();
     assert.deepEqual(app.calls('sessions.get')[0], { id: ID() });
@@ -77,6 +98,62 @@ test('Changes and Prompts: each from the program, for this session', async () =>
     const prompts = app.calls('sessions.turns').at(-1);
     assert.equal(prompts.id, ID());
     assert.equal(prompts.kind, 'prompt');
+    app.close();
+});
+
+test('Changes of more than a page: Show more brings the next ones after them, each once', async () => {
+    const answers = sessionAnswers();
+    const one = result('sessions.changes').changes[0];
+    const all = Array.from({ length: 150 }, (_, i) => ({ ...one, cursor: i, path: `src/file-${i + 1}.js`, diff: `@@ -1 +1 @@\n-old ${i + 1}\n+new ${i + 1}` }));
+    const changes = paged({ session_id: ID(), changes: all }, 'changes');
+    answers['sessions.changes'] = (p) => {
+        const page = changes(p);
+        const end = (p.offset ?? 0) + (page.changes?.length ?? 0);
+        return page.changes ? { ...page, next_offset: end < all.length ? end : null } : page;
+    };
+    const app = await session(answers);
+    await mode(app, 'changes');
+    const paths = () => app.$$('.sv-changes-whole .p').map((e) => e.textContent).filter((t) => /^src\/file-\d+\.js$/.test(t));
+    assert.equal(new Set(paths()).size, 100, 'the first page');
+    await app.click('[data-action="sv-changes-more"]');
+    const shown = paths();
+    assert.equal(new Set(shown).size, 150, 'all of them');
+    assert.equal(shown.length, new Set(shown).size, 'none twice');
+    assert.equal(app.has('[data-action="sv-changes-more"]'), false, 'nothing more to show');
+    app.close();
+});
+
+test('Changes the program cannot read: its words in the tab, the rest of the session as it was', async () => {
+    const answers = sessionAnswers();
+    answers['sessions.changes'] = fail('The index is busy.');
+    const app = await session(answers);
+    await mode(app, 'changes');
+    assert.match(app.text('.sv-mode-panel'), /The index is busy\./);
+    await mode(app, 'conversation');
+    assert.ok(app.has('[data-action="sv-back"]'));
+    app.close();
+});
+
+test('back from the confirmation of a send: the list of prompts scrolled where it was', async () => {
+    const answers = sessionAnswers();
+    // A preview as `keepplain preview --json` gives it (as confirm.test.mjs has it).
+    answers.preview = ({ id }) => ({
+        session_id: id, agent: 'claude-code', site: 'http://127.0.0.1:9', project: 'project-a', folders: [], repositories: [], prompts: 4, tool_calls: 40, duration: '1 h',
+        size: { session: '2.1 MB', trimmed: '900 KB', compressed: '210 KB' }, git: [], code: null, tokens: null, subagents: null, library: null, title: 'A session', fork: null, includes: [], continues: null,
+        goes_to: { text: 'your private Builds: only you see the draft', space: 'personal', team: null, teams: [] }, draft_url: null, privacy: { findings: [], paths: 0, words_file: 'privacy.json' }, connected: true,
+    });
+    answers.discard = {};
+    // Prompts enough for the list of them beside the turns.
+    const got = answers['sessions.get'];
+    answers['sessions.get'] = { ...got, prompts: [0, 5, 10, 15].map((cursor, i) => ({ kind: 'prompt', cursor, n: i + 1, text: `Prompt number ${i + 1}` })) };
+    const app = await session(answers);
+    const toc = app.$('.sv-toc');
+    toc.scrollTop = 260;
+    await app.click('[data-action="sv-send"]');
+    assert.ok(app.has('[data-action="cancel-confirm"]'), 'the confirmation');
+    await app.click('[data-action="cancel-confirm"]');
+    assert.ok(app.has('[data-action="sv-back"]'), 'the session again');
+    assert.equal(app.$('.sv-toc').scrollTop, 260);
     app.close();
 });
 
@@ -138,6 +215,50 @@ test('an older program: no Tool calls to look at, the rest as before', async () 
     const app = await session(answers);
     assert.equal(app.has('[data-action="sv-mode"][data-mode="calls"]'), false);
     assert.ok(app.has('[data-action="sv-mode"][data-mode="conversation"]'));
+    app.close();
+});
+
+test('a session that holds fewer turns than when it was opened: read once to its end, said, Open it again', async () => {
+    // sessions.get says 217 turns (as when it was opened); the session read now holds the recorded 40.
+    const answers = sessionAnswers();
+    answers['sessions.get'] = { ...answers['sessions.get'], total: 217 };
+    const app = await session(answers);
+    await app.settle(50);
+    const reads = app.calls('sessions.turns').length;
+    assert.ok(reads <= 2, `the parts asked for: ${reads}, not again and again`);
+    assert.match(app.text('.main'), /This session changed since you opened it: it holds fewer turns now\./);
+    const opened = app.calls('sessions.get').length;
+    await app.click('[data-action="sv-reload"]');
+    assert.ok(app.calls('sessions.get').length > opened, 'opened again');
+    app.close();
+});
+
+/** A subagent its first turn's call started, as the program gives its head (serve.mjs SubagentHead). */
+function withSubagent(answers) {
+    const got = answers['sessions.get'];
+    const turnsOf = answers['sessions.turns'];
+    const at = got.session.started ?? 0;
+    const head = { id: 'agent-1', parent: null, run: null, label: 'Look around', phase: '', description: 'Look around the code', agentType: 'Explore', model: 'claude-haiku-5-5', background: false, started: at, ended: at + 60_000, status: 'done', task: 'Look around the code', report: 'Found the file', stats: { calls: 2, files: 0, lines: 0 }, usage: null, omitted: null, cut: { task: false, report: false }, cursor: 1, unplaced: false, turn_count: 2, files_outside: 0, report_cursor: null, report_at: null, turns: 3, usd: null };
+    answers['sessions.get'] = { ...got, subagents: { subagents: [head], workflows: [] } };
+    // Its call: the first tool turn, an Agent call that names it.
+    answers['sessions.turns'] = (p, app) => {
+        const r = structuredClone(turnsOf(p, app));
+        for (const t of r.turns) if (t.cursor === 1) Object.assign(t, { call: 'Agent', text: 'Agent {"description":"Look around the code"}', sub: head.id });
+        return r;
+    };
+    answers['sessions.subagent'] = (p) => ({ session_id: got.session.id, agent: head.id, cursor: 1, task: head.task, report: head.report, from: p.cursor ?? 0, to: 3, total: 3, turns: [{ cursor: 0, role: 'user', text: 'Look around the code', at, flags: [] }, { cursor: 1, role: 'assistant', text: 'The subagent says where the file is', at: at + 1000, flags: [] }, { cursor: 2, role: 'assistant', text: 'Found the file', at: at + 2000, flags: [] }], next_cursor: null, before: null });
+    return answers;
+}
+
+test('a subagent’s block opened: its conversation asked from its start, and drawn in the block', async () => {
+    const app = await session(withSubagent(sessionAnswers()));
+    await app.settle(50);
+    const block = app.$('details.kt-sa');
+    assert.ok(block, 'its block at the call that started it');
+    await app.click(block.querySelector('summary'));
+    await app.settle(50);
+    assert.deepEqual(app.calls('sessions.subagent')[0], { id: ID(), agent: 'agent-1', cursor: 0, limit: app.calls('sessions.subagent')[0].limit });
+    assert.match(app.text('details.kt-sa'), /The subagent says where the file is/);
     app.close();
 });
 

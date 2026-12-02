@@ -149,6 +149,44 @@ test('a row opens its session; back on Sessions, the filters and the order are a
     app.close();
 });
 
+test('a list longer than a page: every session the program has comes, each once, scrolled through to the end', async () => {
+    const answers = typicalAnswers();
+    const tree = result('sessions.list:tree');
+    const one = { ...tree.sessions[0], nested: [], children: 0 };
+    const hex = (i) => i.toString(16).padStart(12, '0');
+    const all = Array.from({ length: 1100 }, (_, i) => ({ ...one, id: `00000000-0000-4000-8000-${hex(i)}`, title: `Session number ${i + 1}`, first_prompt_title: null, task: null }));
+    answers['sessions.list'] = paged({ ...tree, sessions: all }, 'sessions');
+    const app = await sessions(answers);
+    const main = app.$('.main');
+    const seen = new Set();
+    for (let top = 0; top <= all.length * 40 + 900; top += 800) {
+        main.scrollTop = top;
+        main.dispatchEvent(new app.window.Event('scroll'));
+        await app.settle();
+        for (const r of app.$$('.ix-row')) seen.add(r.dataset.id);
+    }
+    assert.equal(seen.size, all.length, 'none missing between the pages');
+    assert.ok(app.$$('.ix-row').some((r) => r.dataset.id === all.at(-1).id), 'the last one at the end');
+    app.close();
+});
+
+test('back from a session opened from the list: the list where it was scrolled, the row opened takes the keys', async () => {
+    const app = await sessions();
+    const main = app.$('.main');
+    main.scrollTop = 120;
+    main.dispatchEvent(new app.window.Event('scroll'));
+    await app.settle();
+    const open = app.$$('.ix-row .ix-open')[4];
+    const id = open.closest('.ix-row').dataset.id;
+    app.clearLog();
+    await app.click(open);
+    assert.deepEqual(app.calls('sessions.get')[0], { id });
+    await app.click('[data-action="sv-back"]');
+    assert.equal(app.$('.main').scrollTop, 120, 'the place kept');
+    assert.equal(app.document.activeElement?.closest('.ix-row')?.dataset.id, id, 'the row it was opened from has the focus');
+    app.close();
+});
+
 test('the order is kept for the next start of the window', async () => {
     const app = await sessions();
     await app.choose('[data-action="ix-sort"]', 'started');

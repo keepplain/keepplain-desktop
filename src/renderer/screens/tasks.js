@@ -21,6 +21,7 @@ import { newerHtml } from '../parts/local-index.js';
 import { countAction } from '../parts/usage.js';
 import { distinctNames } from '../projects.js';
 import { startedWords } from '../session-tree.js';
+import { bestTitle } from '../sessions-view.js';
 import { indexState } from '../setup.js';
 import { back as stepBack, before, go, keepElement, registerScreen } from '../shell.js';
 import { LINKS, THRESHOLDS, UNDO_METHOD, createDoubts, createPages, decideOutcome, lastActive, likeness, scoreText, sureness, withdrawOutcome, taskName } from '../tasks-view.js';
@@ -82,7 +83,7 @@ const problemOf = (r) => (r.code === -32008 ? { kind: 'newer' } : r.code === -32
 
 const projectName = (p) => p?.name ?? (p?.root ? p.root.split(/[\\/]/).filter(Boolean).at(-1) : null);
 const projectOf = (key) => tk.projects?.find((p) => p.key === key) ?? null;
-const titleOf = (x) => x?.title || 'Untitled session';
+const titleOf = (x) => (x ? bestTitle(x).text : 'Untitled session');
 const when = (iso) => (iso ? ago(iso) : '');
 const dateTime = (iso) => momentText(iso, { short: 'auto' });
 const marks = (agents = []) => `<span class="tk-marks">${agents.slice(0, 3).map((a) => mark(a, 'xs')).join('')}</span>`;

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderTurns } from '../src/renderer/lib/site/transcript-html.js';
 import { visibleRange } from '../src/renderer/lib/vlist.js';
-import { addPart, anchorAt, anchorTop, changeNth, emptyTurns, gapPart, hasTurn, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, viewTopKeeping } from '../src/renderer/session-view.js';
+import { addPart, anchorAt, endAt, anchorTop, changeNth, emptyTurns, gapPart, hasTurn, itemOf, itemsOf, layoutOf, messagesIn, partFor, promptAt, promptsBefore, promptsIn, viewTopKeeping } from '../src/renderer/session-view.js';
 
 const user = (text, extra = {}) => ({ role: 'user', text, at: null, flags: [], ...extra });
 const said = (text) => ({ role: 'assistant', text, at: null, flags: [] });
@@ -247,4 +247,17 @@ test('a turn that changed a file is the change drawn in its place: the n-th "cha
     // A turn before any change of the file: none to show.
     assert.equal(changeNth(turns, 0, 0, 'a.md'), -1);
     assert.equal(changeNth(turns, 0, 5, null), -1);
+});
+
+test('a session read back shorter: the store ends at its new total, no stretch past it left to read', () => {
+    const store = emptyTurns(217);
+    addPart(store, { from: 0, to: 40, turns: Array.from({ length: 40 }, (_, cursor) => ({ cursor, role: 'user', text: 'x' })) });
+    addPart(store, { from: 100, to: 120, turns: Array.from({ length: 20 }, (_, i) => ({ cursor: 100 + i, role: 'user', text: 'y' })) });
+    endAt(store, 110);
+    assert.equal(store.total, 110);
+    assert.equal(store.turns.length, 110);
+    assert.deepEqual(store.ranges, [[0, 40], [100, 110]]);
+    endAt(store, 40);
+    assert.deepEqual(store.ranges, [[0, 40]]);
+    assert.deepEqual(itemsOf(store).filter((i) => i.kind === 'gap'), [], 'nothing past the end to read');
 });

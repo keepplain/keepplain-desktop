@@ -19,7 +19,9 @@ test('what was recorded, then the fit of it: the windows drawn with what a perce
     const st = result('limitsStatus');
     assert.match(app.text('.main'), new RegExp(`${st.samples.toLocaleString('en-US')} samples since`));
     assert.match(app.text('.main'), /Weekly window Estimate: rough · typical miss 23%/);
-    assert.match(app.text('.main'), /The whole window, 100 such ≈ \$/);
+    // The recorded answer is of a program from before method 3 (no m0.days): a typical step, no window total.
+    assert.match(app.text('.main'), /A typical step of 1% ≈ \$/);
+    assert.doesNotMatch(app.text('.main'), /The whole window/);
     app.close();
 });
 
@@ -38,21 +40,39 @@ async function limitsWith(fit, { share = false } = {}) {
 /** The weekly window's card, as read. */
 const weekly = (app) => app.text(app.$$('.main .card').find((c) => /^Weekly window/.test(app.text(c))));
 
-test('one answer: a typical 1% with its spread, the window as a hundred such and what that is not, quality and weights', async () => {
+const usd = (v) => `\\$${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2)}`;
+
+test('one answer (method 3): 1% of your work with its band over days, the window at this mix, quality and weights', async () => {
     const w = FITS.answer.seven_day;
     const app = await limitsWith(FITS.answer);
     const card = weekly(app);
-    const usd = (v) => `\\$${v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2)}`;
-    assert.match(card, new RegExp(`A typical 1% of your work ≈ ${usd(w.m0.dollarsPerPercent)} at API list prices · 90% between ${usd(w.m0.low)} and ${usd(w.m0.high)}`));
-    assert.match(card, new RegExp(`The whole window, 100 such ≈ ${usd(w.m0.dollarsPerPercent * 100)}`));
-    assert.match(card, /Not a sum of what you spent/);
-    assert.match(card, /Estimate: rough · typical miss 23%/, 'a 23% miss over 312 steps: rough');
+    assert.match(card, new RegExp(`1% of your work here ≈ ${usd(w.m0.dollarsPerPercent)} at Claude API list prices · 90%: ${usd(w.m0.low)} to ${usd(w.m0.high)}, over ${w.m0.days} days`));
+    assert.match(card, new RegExp(`The whole window, at this mix of work, ≈ ${usd(w.m0.dollarsPerPercent * 100)}`));
+    assert.doesNotMatch(card, /typical 1%|100 such/);
+    assert.match(card, new RegExp(`Estimate: good · typical miss ${Math.round(w.m0.error * 100)}%`), 'a 5% miss over 266 steps: good');
     assert.ok(app.$$('.lm-weight').length > 0, 'the weights, with an answer');
-    // The price of the work together is for checking, never shown.
-    assert.doesNotMatch(card, new RegExp(usd(w.m0.sumsDollarsPerPercent)));
+    assert.match(card, /The dollars of the steps that fit, at list prices, over the percent they raised; the band from whole days\./);
     await app.click('[data-action="limits-how"][data-id="seven_day"]');
-    assert.match(weekly(app), /The typical 1% is the middle of your steps’ prices, each step counted by its dollars/);
-    assert.match(weekly(app), /both are shown and none is picked/);
+    assert.match(weekly(app), /The price is the dollars of the steps that fit over the percent they raised/);
+    // The program's models hold 1 for those too little of which ran here (Sonnet, Haiku): said as list price, not as a weight found.
+    assert.match(weekly(app), /each model’s dollars weighed by how the plan counts that model \(Fable 1\.84, Opus 0\.73, Sonnet and Haiku at list price: too little of them to tell\)/);
+    assert.match(app.text('.main'), /is left out where a whole step rose by it; while work ran here it cannot be told apart, and a percent then looks cheaper than it is\./);
+    app.close();
+});
+
+test('the answer of an older program (method 2): its typical step, said as that, and no window total', async () => {
+    // Method 2 had no m0.days and no models: the recorded answer as it would have come.
+    const old = structuredClone(FITS.answer);
+    for (const w of [old.seven_day, old.five_hour]) if (w?.enough) {
+        delete w.m0.days;
+        delete w.models;
+    }
+    const w = old.seven_day;
+    const app = await limitsWith(old);
+    const card = weekly(app);
+    assert.match(card, new RegExp(`A typical step of 1% ≈ ${usd(w.m0.dollarsPerPercent)} at Claude API list prices · 90% of steps between ${usd(w.m0.low)} and ${usd(w.m0.high)}`));
+    assert.match(card, /This keepplain program prices a typical step, not the window\./);
+    assert.doesNotMatch(card, /The whole window|Models against/);
     app.close();
 });
 
@@ -117,10 +137,27 @@ test('too few steps yet: how many with work here, and how many a fit needs', asy
     app.close();
 });
 
-test('Codex: asked for Codex', async () => {
-    const app = await limits();
+test('Codex: its own status and fit, not Claude Code’s', async () => {
+    const answers = typicalAnswers();
+    const st = result('limitsStatus');
+    answers.limitsStatus = ({ agent }) => (agent === 'codex' ? { ...st, plan: null } : st);
+    answers.limitsFit = ({ agent }) => (agent === 'codex' ? FITS.few : FITS.answer);
+    const app = await limits(answers);
+    assert.doesNotMatch(weekly(app), /steps of 1% with work here so far/);
     await app.click('[data-action="limits-agent"][data-agent="codex"]');
     assert.deepEqual(app.calls('limitsStatus').at(-1), { agent: 'codex' });
+    assert.match(weekly(app), new RegExp(`${FITS.few.seven_day.usable} steps of 1% with work here so far`), 'the fit of Codex drawn');
+    app.close();
+});
+
+test('Codex with nothing recorded yet: says to work in Codex, not in Claude Code', async () => {
+    const answers = typicalAnswers();
+    const st = result('limitsStatus');
+    answers.limitsStatus = ({ agent }) => (agent === 'codex' ? { ...st, samples: 0, first: null } : st);
+    const app = await limits(answers);
+    await app.click('[data-action="limits-agent"][data-agent="codex"]');
+    assert.match(app.text('.main'), /No Codex session of the last four weeks on this computer has its limits yet: work in Codex for a while\./);
+    assert.doesNotMatch(app.text('.main'), /use Claude Code/);
     app.close();
 });
 
@@ -137,13 +174,19 @@ test('not recording yet: one button starts it, and the status is read again', as
     app.close();
 });
 
-test('sending switched on Plan limits: limitsShare with the switch’s state', async () => {
+test('sending switched on Plan limits: limitsShare with the switch’s state, and the page as the program then says', async () => {
     const answers = typicalAnswers();
-    answers.limitsShare = ({ on }) => ({ on });
+    const st = result('limitsStatus');
+    let on = Boolean(st.share?.on);
+    answers.limitsStatus = () => ({ ...st, share: { ...st.share, on, sentAt: on ? Date.UTC(2026, 11, 1, 0, 4, 11) : null } });
+    answers.limitsShare = (p) => ((on = p.on), { on: p.on });
     const app = await limits(answers);
     const sw = app.$('[data-action="limits-share"]');
-    await app.choose(sw, !sw.checked);
-    assert.deepEqual(app.calls('limitsShare'), [{ on: !result('limitsStatus').share?.on }]);
+    const was = sw.checked;
+    await app.choose(sw, !was);
+    assert.deepEqual(app.calls('limitsShare'), [{ on: !was }]);
+    assert.equal(app.$('[data-action="limits-share"]').checked, !was, 'the switch as the status read after says');
+    if (!was) assert.match(app.text('.main'), /Last sent 1 Dec 2026/, 'what the status read after says was sent');
     app.close();
 });
 

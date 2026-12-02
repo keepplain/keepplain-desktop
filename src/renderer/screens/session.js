@@ -29,7 +29,7 @@ import { blameTrailHtml, blameWay, commandBadge } from '../blame.js';
 import { SUB_PART, anchorOf, byAnchor, cursorOf, detailsKey, hasUnplaced, markPartial, moreToRead, partWords, pathTo, reportedOf, subTocHtml, subagentsOf } from '../session-subagents.js';
 import { indexState } from '../setup.js';
 import { back as stepBack, before, go, keepElement, registerScreen } from '../shell.js';
-import { SESSION_MODES, addPart, callSummary, callsLine, changeNotes, findCounter, findStep, modesFor, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
+import { SESSION_MODES, addPart, callSummary, callsLine, changeNotes, findCounter, findStep, modesFor, anchorAt, anchorTop, changeNth, changesInOrder, emptyTurns, endAt, findNeedles, hasTurn, gapPart, headFigures, itemOf, itemsOf, layoutOf, messagesIn, partFor, privacyWords, promptAt, promptsBefore, promptsIn, topOf, viewTopKeeping } from '../session-view.js';
 import { bestTitle, titleHint } from '../sessions-view.js';
 import { TOC_W, room, tocWidth } from '../room.js';
 import { markTerms } from '../search-view.js';
@@ -72,18 +72,21 @@ export function openSession(id, { cursor = null, back = 'sessions', find = null 
  * left (cursor and delta, as anchorAt keeps one), unmarked. find: what was found at that turn (Search: {text, query,
  * path}), shown once the turn is there (reveal).
  */
-function sessionAt(id, { cursor = null, back = 'sessions', find = null, returning = false, delta = null } = {}) {
+function sessionAt(id, { cursor = null, back = 'sessions', find = null, returning = false, delta = null, mode = null } = {}) {
     dropSession();
-    state.session = { id, back, cursor, returning, delta: returning ? delta : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
+    state.session = { id, back, cursor, returning, delta: returning ? delta : null, restoreMode: returning ? mode : null, find: find && cursor !== null ? { ...find, cursor } : null, phase: 'loading', info: null, error: null, code: null, startedAt: performance.now(), firstShownMs: null };
 }
 
-/** Where the person is in the session shown, as keys (the history's step): its id, the turn in view, its title for "Back to". */
+/**
+ * Where the person is in the session shown, as keys (the history's step): its id, the turn in view, its title for "Back
+ * to", and the way it was looked at (sv.mode: the tab, finding 6 of the recheck).
+ */
 function placeOfSession() {
     const sv = state.session;
     if (!sv) return null;
     const at = sv.phase === 'ready' && sv.store?.total ? anchorNow(sv) : null;
-    const title = sv.info?.session?.title || sv.prompts?.[0]?.text || null;
-    return { key: sv.id, id: sv.id, back: sv.back, title, cursor: at ? (at.end ? sv.store.total - 1 : at.cursor) : sv.cursor, delta: at && !at.end ? at.delta : null };
+    const title = sv.info?.session ? titleOf(sv).text : null;
+    return { key: sv.id, id: sv.id, back: sv.back, title, cursor: at ? (at.end ? sv.store.total - 1 : at.cursor) : sv.cursor, delta: at && !at.end ? at.delta : null, mode: sv.mode ?? 'conversation' };
 }
 
 // What the site says of this session changed: its state in the head, read again (the turns stay as they are).
@@ -138,7 +141,7 @@ async function loadLinks(sv) {
     render();
     await Promise.all(links.filter((l) => l.loading).map(async (link) => {
         const r = await serve('sessions.get', { id: link.id });
-        Object.assign(link, { loading: false, missing: !r.ok && r.code === -32002, title: r.ok ? (r.result.session.title || r.result.prompts?.[0]?.text || null) : null, agent: r.ok ? r.result.session.agent : null });
+        Object.assign(link, { loading: false, missing: !r.ok && r.code === -32002, title: r.ok ? bestTitle(r.result.session, r.result.prompts?.find((p) => p.kind !== 'message')?.text ?? null).text : null, agent: r.ok ? r.result.session.agent : null });
     }));
     if (state.session === sv) render();
 }
@@ -527,6 +530,10 @@ async function loadSession() {
         setItems(sv);
     }
     jumpTo(sv, sv.cursor ?? 0, { flash: sv.cursor !== null && !sv.returning, delta: sv.delta, first: true });
+    // Back to it on another tab: that tab again, its list read as a click on it reads it (the turns stay laid out).
+    const mode = sv.restoreMode;
+    sv.restoreMode = null;
+    if (mode && mode !== 'conversation') setMode(mode);
 }
 
 /* ---------- the DOM of the turns, kept across renders ---------- */
@@ -1149,14 +1156,17 @@ async function readPart(sv, params) {
         return draw(sv);
     }
     const part = r.result;
-    if (part.total !== sv.store.total) {
+    if (part.total > sv.store.total) {
         // The session went on since it was opened (an agent is still in it): the turns that came are read as the
         // others; its prompts and numbers are as they were when it was opened.
-        sv.changed = true;
-        if (part.total > sv.store.total) {
-            sv.store.total = part.total;
-            sv.store.turns.length = part.total;
-        }
+        sv.changed = 'longer';
+        sv.store.total = part.total;
+        sv.store.turns.length = part.total;
+    } else if (part.total < sv.store.total) {
+        // It holds fewer turns now (read again shorter): the list ends where it does, or the stretch past its end would
+        // stay a gap and be asked for again and again. The turns read before may have moved: it is said, to open again.
+        sv.changed = 'shorter';
+        endAt(sv.store, part.total);
     }
     const anchor = sv.store.ranges.length ? anchorNow(sv) : null;
     if (!addPart(sv.store, part)) {
@@ -1458,7 +1468,7 @@ const n = (value) => Number(value ?? 0).toLocaleString('en-US');
  */
 function backButton(sv) {
     const prev = before(1);
-    const title = sv.info?.session?.title || (sv.phase === 'ready' ? 'Untitled session' : 'Session');
+    const title = sv.info?.session ? titleOf(sv).text : sv.phase === 'ready' ? 'Untitled session' : 'Session';
     if (prev?.view === 'blame' && prev.place?.file) return blameTrailHtml(prev.place, title);
     const other = prev?.view === 'session' ? prev.place?.title || 'the session' : null;
     const words = other ? `Back to “${other.length > 60 ? `${other.slice(0, 59)}…` : other}”` : (BACKS[prev?.view ?? sv?.back] ?? 'Back');
@@ -1486,7 +1496,7 @@ function linksHtml(sv) {
         ? `<li class="sv-link sv-kids-line"><button class="link sv-link-kind sv-kids-toggle" data-action="sv-kids" aria-expanded="${Boolean(sv.kidsOpen)}" aria-controls="sv-kids">${icon('chevron', 'sm')}Started ${plural(kids.length, 'session')}</button></li>`
         : '';
     const list = kids.length && sv.kidsOpen
-        ? `<ol class="sv-kids" id="sv-kids" aria-label="Sessions it started">${kids.map((k) => `<li><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(k.title || 'Untitled session')}</span></button>
+        ? `<ol class="sv-kids" id="sv-kids" aria-label="Sessions it started">${kids.map((k) => `<li><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(bestTitle(k).text)}</span></button>
             <span class="faint small">${esc(startedWords(k.started_by, { nested: true }) ?? '')} · ${esc(when(k.started_at ?? k.at))}${Number.isInteger(k.cursor) ? ` · <button class="link" data-action="sv-goto-turn" data-turn="${k.cursor}">turn ${(k.cursor + 1).toLocaleString('en-US')}</button>` : ''}</span></li>`).join('')}</ol>`
         : '';
 
@@ -1506,7 +1516,7 @@ function childLines(sv, el, item) {
         const after = call?.closest('.kt-steps') ?? call;
         const line = document.createElement('div');
         line.className = 'sv-started-line';
-        line.innerHTML = `${icon('link', 'sm')}<span>Started</span><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(k.title || 'Untitled session')}</span></button>`;
+        line.innerHTML = `${icon('link', 'sm')}<span>Started</span><button class="link sv-link-to" data-action="sv-follow" data-id="${esc(k.id)}" title="Open it: ${esc(k.title ?? k.id)}">${mark(k.agent, 'xs')}<span class="clip">${esc(bestTitle(k).text)}</span></button>`;
         if (after) after.after(line);
         else el.append(line);
     }
@@ -1514,7 +1524,7 @@ function childLines(sv, el, item) {
 
 
 /** The session's name by the same rule as the list and Home (sessions-view.js bestTitle); its first prompt from here for a program from before. */
-const titleOf = (sv) => bestTitle(sv.info.session, sv.prompts.find((p) => p.kind !== 'message')?.text ?? null);
+const titleOf = (sv) => bestTitle(sv.info.session, (sv.prompts ?? []).find((p) => p.kind !== 'message')?.text ?? null);
 
 function headHtml(sv) {
     const { session: s, stats = {} } = sv.info;
@@ -1560,7 +1570,7 @@ function barHtml(sv) {
     const problem = sv.partError
         ? `<div class="alert bad sv-alert">${icon('alert', 'sm')}<div class="grow">Could not read these turns: ${esc(sv.partError.text)}</div><button class="btn sm" data-action="sv-retry">Try again</button></div>`
         : '';
-    const changed = sv.changed ? `<div class="note-line">${icon('refresh', 'sm')}<span class="grow">This session went on since you opened it.</span><button class="link" data-action="sv-reload">Open it again</button></div>` : '';
+    const changed = sv.changed ? `<div class="note-line">${icon('refresh', 'sm')}<span class="grow">${sv.changed === 'shorter' ? 'This session changed since you opened it: it holds fewer turns now.' : 'This session went on since you opened it.'}</span><button class="link" data-action="sv-reload">Open it again</button></div>` : '';
     const tabs = `<div class="pills sv-modes" role="tablist" aria-label="How to look at it">${modesFor(serves).map((m) => `<button type="button" role="tab" class="${m.id === mode ? 'on' : ''}" aria-selected="${m.id === mode}" data-action="sv-mode" data-mode="${m.id}">${esc(m.label)}</button>`).join('')}</div>`;
     const conversation = mode === 'conversation' && total > 0
         ? `<label class="sv-goto small muted">Turn <input id="sv-goto" class="text" type="text" inputmode="numeric" autocomplete="off" placeholder="#" aria-label="Go to turn number" data-action="sv-goto" value="${esc(sv.gotoText ?? '')}"> of ${n(total)}</label>
@@ -2001,7 +2011,7 @@ registerScreen({
     restore(p) {
         if (!p?.id) return;
         if (state.session?.id === p.id && state.session.phase === 'ready') return;
-        sessionAt(p.id, { back: p.back ?? 'sessions', cursor: p.cursor, delta: p.delta, returning: true });
+        sessionAt(p.id, { back: p.back ?? 'sessions', cursor: p.cursor, delta: p.delta, returning: true, mode: p.mode ?? null });
     },
     enter() {
         const sv = state.session;

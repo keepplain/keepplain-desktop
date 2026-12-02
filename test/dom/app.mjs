@@ -16,8 +16,10 @@
 //   raw({…})           returned as it is (the app's own methods that are not commands: init, updateState, confirm…)
 // A method with no answer is a failure the test sees (app.unanswered) and an error that fails it at close.
 //
-// What a jsdom window lacks, made up here in one place: no layout (an item of a long list counts 40 px; the window is
-// 1280 × 900), no ResizeObserver or IntersectionObserver (they never call back), no CSS.escape, no scrollIntoView.
+// What a jsdom window lacks, made up here in one place: no layout (an item of a long list, a turn of a session among
+// them, counts 40 px; the window is 1280 × 900), no ResizeObserver or IntersectionObserver (they never call back), no
+// CSS.escape, no scrollIntoView, no checkVisibility (here: hidden, or in a closed <details> past its summary, is not);
+// scrollTop is kept as set (from 0, no end), so a place put back is seen, not whether the right rows are on screen.
 // The time is fixed (now, given or the answers' own), and moves only with the test's waits.
 //
 // Any exception in the window (a handler that throws, a promise nobody catches) is an error of the test: close()
@@ -216,6 +218,15 @@ export async function openApp({ answers = {}, now = null, storage = {} } = {}) {
         if (Number.isFinite(y)) this.scrollTop = y;
     };
     w.scrollTo = () => {};
+    // Without layout, what the DOM alone says hides an element: the hidden attribute on it or above it, or a closed
+    // <details> it is in (its own summary aside).
+    w.Element.prototype.checkVisibility = function () {
+        if (this.closest('[hidden]')) return false;
+        for (let d = this.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) {
+            if (!d.open && !this.closest('summary')?.parentElement?.isSameNode(d)) return false;
+        }
+        return true;
+    };
     Object.defineProperty(w, 'innerWidth', { value: VIEW.width });
     Object.defineProperty(w, 'innerHeight', { value: VIEW.height });
     // What scrolls (by the app's styles: overflow auto or scroll) is as tall as the window; everything else measures 0
@@ -228,9 +239,21 @@ export async function openApp({ answers = {}, now = null, storage = {} } = {}) {
         configurable: true,
     });
     Object.defineProperty(w.document, 'scrollingElement', { get: () => w.document.documentElement });
+    // Where an element is scrolled to: kept as set (jsdom keeps none), never below 0; with no layout there is no end to
+    // keep it within. So a test sees a screen put the place back (main.scrollTop = what was kept), not that it shows.
+    const scrolled = new WeakMap();
+    Object.defineProperty(w.Element.prototype, 'scrollTop', {
+        get() {
+            return scrolled.get(this) ?? 0;
+        },
+        set(v) {
+            scrolled.set(this, Math.max(0, Number(v) || 0));
+        },
+        configurable: true,
+    });
     const rect = w.Element.prototype.getBoundingClientRect;
     w.Element.prototype.getBoundingClientRect = function () {
-        if (this.classList?.contains('vitem')) return { x: 0, y: 0, top: 0, left: 0, right: VIEW.width, bottom: VIEW.item, width: VIEW.width, height: VIEW.item, toJSON() {} };
+        if (this.classList?.contains('vitem') || this.classList?.contains('sv-item')) return { x: 0, y: 0, top: 0, left: 0, right: VIEW.width, bottom: VIEW.item, width: VIEW.width, height: VIEW.item, toJSON() {} };
         return rect.call(this);
     };
     const clipboard = [];

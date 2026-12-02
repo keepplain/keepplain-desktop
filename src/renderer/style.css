@@ -31,6 +31,10 @@
 :root {
     --sans: 'Geist Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
     --mono: 'Geist Mono', ui-monospace, Menlo, Consolas, monospace;
+    /* Geist Sans joins "<!--", "=>", "!=" and the like into one sign (its ligatures and contextual alternates): a
+       person's text is shown as typed (minor 11 of the recheck). A font: shorthand resets font-feature-settings, so every
+       rule whose shorthand names --sans sets this right after it (test/style.test.mjs holds that). Geist Mono joins nothing. */
+    --as-typed: 'liga' 0, 'clig' 0, 'calt' 0;
 
     /* Spacing: a 4px step. */
     --s1: 4px;
@@ -216,6 +220,7 @@ body {
     background: var(--bg);
     color: var(--fg);
     font: var(--fs-base) / var(--lh) var(--sans);
+    font-feature-settings: var(--as-typed);
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
 }
@@ -483,6 +488,7 @@ svg.i.sm {
     display: grid;
     place-items: center;
     font: 600 12px var(--sans);
+    font-feature-settings: var(--as-typed);
     flex: none;
 }
 
@@ -635,6 +641,7 @@ svg.i.sm {
     background: var(--sunken);
     color: var(--muted);
     font: 500 var(--fs-xs) / 1 var(--sans);
+    font-feature-settings: var(--as-typed);
     white-space: nowrap;
     vertical-align: 1px;
 }
@@ -1425,6 +1432,7 @@ input.text:disabled {
     background: var(--accent);
     color: var(--accent-ink);
     font: 600 11px/20px var(--sans);
+    font-feature-settings: var(--as-typed);
     text-align: center;
 }
 .side-bottom {
@@ -1599,6 +1607,7 @@ input.text:disabled {
     margin: 0 0 var(--s1);
     padding: 0 10px;
     font: 600 11.5px/1.4 var(--sans);
+    font-feature-settings: var(--as-typed);
     letter-spacing: 0.02em;
     /* --muted: on the sidebar's colour --faint reads 4.4:1, under 4.5. */
     color: var(--muted);
@@ -1874,6 +1883,7 @@ input.text:disabled {
     place-items: center;
     flex: none;
     font: 600 11px var(--sans);
+    font-feature-settings: var(--as-typed);
     border: 1px solid var(--line-strong);
     background: var(--surface);
 }
@@ -2832,7 +2842,9 @@ input.text:disabled {
 }
 .lm-weight {
     display: grid;
-    grid-template-columns: 120px minmax(80px, 1fr) 170px;
+    /* The figure, its spread and, for a model, its own 1% ("· 1% of its work ≈ $12.08"): one width for every row, so the
+       bars of kinds and models line up. */
+    grid-template-columns: 120px minmax(80px, 1fr) 290px;
     gap: var(--s3);
     align-items: center;
     padding: 4px 0;
@@ -3007,7 +3019,7 @@ input.text:disabled {
     margin-top: var(--s2);
     color: var(--fg);
 }
-.lm-how {
+.lm-how-short {
     margin-top: var(--s4);
 }
 .lm-how-list {

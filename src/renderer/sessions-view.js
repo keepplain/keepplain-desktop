@@ -3,6 +3,7 @@
 // before matches the words in the list the screen holds. A name that says nothing ("[image]", one word, a bare link,
 // none) is replaced by the best the program gives: the first prompt's first line, else its task's name. No DOM:
 // test/sessions-view.test.mjs.
+import { startedWords } from './session-tree.js';
 
 /** The periods offered, as sessions.list's since/until reads them. */
 export const PERIODS = [
@@ -95,16 +96,22 @@ export function saysNothing(title) {
  * The name a session shows, in the list, on Home and in its own head: its own (its agent's, else its first prompt's first
  * line: title_from); when that says nothing, the first line of the person's first prompt that says something
  * (first_prompt_title: the program's, new 1.12.2026; firstPrompt: what the screen has of it, for a program from before),
- * else its task's name when that one says something else; nothing better, its own as it is.
- * {text, from: agent|prompt|message|scheduled|first_prompt|task|null, own}: own, the session's own name when another is shown.
+ * else its task's name when that one says something else; with no name at all, who started it (started_by); nothing
+ * better, its own as it is.
+ * {text, from: agent|prompt|message|scheduled|first_prompt|task|started_by|null, own}: own, the session's own name when another is shown.
  */
 export function bestTitle(x, firstPrompt = null) {
     const own = x.title ? String(x.title).trim() : '';
     if (!saysNothing(own)) return { text: own, from: x.title_from ?? null, own: null };
-    const first = String(x.first_prompt_title ?? firstPrompt ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+    // firstPrompt only for a program from before, which gives no first_prompt_title at all: a null from the program is
+    // its word (no prompt of a person to name it by), and the head then names it as the list does.
+    const first = String(('first_prompt_title' in x ? x.first_prompt_title : firstPrompt) ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
     if (first && !saysNothing(first) && first !== own) return { text: first.slice(0, 120), from: 'first_prompt', own: own || null };
     const task = x.task?.title ? String(x.task.title).trim() : '';
     if (task && !saysNothing(task) && task !== own) return { text: task, from: 'task', own: own || null };
+    // Started by another session, a subagent's call or a program, with no name of its own (the program gives none from
+    // its prompt then, step 18): who started it says what it is.
+    if (x.started_by && !own) return { text: startedWords(x.started_by), from: 'started_by', own: null };
 
     return { text: own || 'Untitled session', from: own ? x.title_from ?? null : null, own: null };
 }
@@ -114,6 +121,7 @@ export function titleHint(name) {
     const own = name.own ? `; the session’s own name is “${name.own}”` : '';
     if (name.from === 'first_prompt') return `Named after its first prompt${own}`;
     if (name.from === 'task') return `Named after its task${own}`;
+    if (name.from === 'started_by') return 'It has no name of its own: named after what started it';
 
     return '';
 }

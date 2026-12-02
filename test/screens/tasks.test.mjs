@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fail, openApp } from '../dom/app.mjs';
-import { result, typicalAnswers } from '../dom/answers.mjs';
+import { paged, result, typicalAnswers } from '../dom/answers.mjs';
 import { taskName } from '../../src/renderer/tasks-view.js';
 
 /**
@@ -93,6 +93,77 @@ test('no tasks: says so', async () => {
     const app = await tasks(answers);
     assert.equal(app.$$('.tk-row').length, 0);
     assert.match(app.text('.main'), /No tasks|nothing/i);
+    app.close();
+});
+
+/** A list of $n tasks, made of the recorded ones with ids of their own (task-0 …), paged as the program pages them. */
+function manyTasks(n) {
+    const recorded = result('tasks.list');
+    const tasks = Array.from({ length: n }, (_, i) => ({ ...recorded.tasks[i % recorded.tasks.length], id: `task-${i}`, title: `Task number ${i}` }));
+    return paged({ ...recorded, tasks }, 'tasks');
+}
+
+test('scrolled down the list: the rows there are the tasks at those places, read a page further on', async () => {
+    const answers = typicalAnswers();
+    answers['tasks.list'] = manyTasks(260);
+    const app = await tasks(answers);
+    const main = app.$('.main');
+    // jsdom has no layout: the list's box is put where a scroll moves it (up by what the main area scrolled), so the
+    // list's own sum of what is in view runs as in the window.
+    const box = app.$('[data-vlist="tasks"]');
+    const rect = box.getBoundingClientRect.bind(box);
+    box.getBoundingClientRect = () => ({ ...rect(), top: -main.scrollTop, y: -main.scrollTop });
+    // The first rows drawn measure 40 px here, the rest are at the 65 the list reckons: about the 150th row.
+    main.scrollTop = 43 * 40 + (150 - 43) * 65;
+    main.dispatchEvent(new app.window.Event('scroll'));
+    await app.settle(30);
+    const pages = app.calls('tasks.list').map((p) => p.offset);
+    assert.ok(pages.includes(100), `the second page from the 101st task: ${pages}`);
+    const rows = app.$$('.tk-row').filter((r) => Number(r.dataset.i) >= 100);
+    assert.ok(rows.length > 0, 'rows of the second page drawn');
+    for (const r of rows) assert.equal(r.dataset.id, `task-${r.dataset.i}`, 'each row is the task of its place');
+    app.close();
+});
+
+test('a project chosen: what waits for you is that project’s questions only', async () => {
+    const app = await tasks();
+    const doubts = result('tasks.doubts').doubts;
+    const key = doubts[0].session.project.key;
+    await app.choose('[data-action="tk-project"]', key);
+    await app.click('[data-action="tk-tab"][data-tab="doubts"]');
+    const shown = app.$$('[data-action="tk-same"]').map((b) => b.dataset.sid);
+    const of = doubts.filter((d) => d.session.project?.key === key).map((d) => d.session.id);
+    assert.ok(of.length < doubts.length, 'the recorded questions are of more than one project');
+    assert.deepEqual(shown.sort(), of.sort());
+    app.close();
+});
+
+test('a project with no tasks: says so, and “All projects” shows every project’s tasks again', async () => {
+    const answers = typicalAnswers();
+    const all = answers['tasks.list'];
+    answers['tasks.list'] = (p) => (p.project ? { tasks: [], total: 0 } : all(p));
+    const app = await tasks(answers);
+    const key = result('tasks.doubts').doubts[0].session.project.key;
+    await app.choose('[data-action="tk-project"]', key);
+    assert.equal(app.$$('.tk-row').length, 0);
+    assert.match(app.text('.main'), /No tasks in /);
+    await app.click('[data-action="tk-all-projects"]');
+    assert.equal(app.calls('tasks.list').at(-1).project, undefined, 'asked of every project');
+    assert.equal(app.$('[data-action="tk-project"]').value, '', 'the picker on all projects');
+    assert.ok(app.$$('.tk-row').length >= 10, 'the tasks again');
+    app.close();
+});
+
+test('back from a session of a task: the task’s page at the place it was', async () => {
+    const app = await tasks();
+    await app.click(app.$$('.tk-row')[0]);
+    const main = app.$('.main');
+    main.scrollTop = 420;
+    await app.click(app.$$('.tk-sopen')[0]);
+    assert.ok(app.has('[data-action="sv-back"]'), 'the session open');
+    await app.key('Escape', { target: app.document.body });
+    assert.ok(app.has('.tk-page'), 'the task’s page again');
+    assert.equal(app.$('.main').scrollTop, 420);
     app.close();
 });
 

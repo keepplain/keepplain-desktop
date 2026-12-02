@@ -4,7 +4,7 @@
 // for its own yes before it clears; after it, no button brings back nothing.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openApp } from '../dom/app.mjs';
+import { fail, openApp } from '../dom/app.mjs';
 import { result, typicalAnswers } from '../dom/answers.mjs';
 
 /** Sizes with every part filled, and recorded changes cleared before for $restorable sessions still in their snapshots. */
@@ -51,10 +51,31 @@ async function freeUp(start, parts) {
 const yesOff = (app) => app.$('.modal [data-action="modal-yes"]').disabled;
 const understand = (app) => app.$('.modal [data-action="modal-pick"][data-apart="1"]');
 
-test('the recorded changes alone: what is older than 14 days does not come back, said, and asked', async () => {
+test('the recorded changes alone: they come back only where their snapshots still are, said, and asked', async () => {
     const app = await freeUp({}, ['worktree']);
     assert.equal(yesOff(app), true);
-    assert.match(app.text(understand(app).closest('label')), /the recorded changes of sessions older than 14 days do not come back/);
+    assert.match(app.text(understand(app).closest('label')), /come back only for sessions whose snapshots are still here: none older than 14 days, none whose snapshots were cleared/);
+    app.close();
+});
+
+test('in two passes, the snapshots first and the recorded changes after: the second says none comes back', async () => {
+    // Finding 1 of the recheck: each pass alone looked harmless, and the second promised the last 14 days back.
+    const app = await freeUp({}, ['snapshots']);
+    await app.click('.modal [data-action="modal-yes"]');
+    assert.deepEqual(app.calls('storage.clear'), [{ parts: ['snapshots'] }]);
+    const row = app.$('#st-row-worktree');
+    assert.match(app.text(row), /there are no snapshots to bring it back from/);
+    assert.doesNotMatch(app.text(row), /14 days can come back/);
+    await app.click('#st-free');
+    await app.choose('.modal [data-action="modal-pick"][data-part="worktree"]', true);
+    assert.equal(yesOff(app), true, 'not without its own yes');
+    const words = app.text(understand(app).closest('label'));
+    assert.match(words, /none of the recorded changes come back: there are no snapshots left to bring them back from/);
+    assert.doesNotMatch(words, /older than 14 days/, 'not the lesser loss');
+    await app.choose(understand(app), true);
+    await app.click('.modal [data-action="modal-yes"]');
+    assert.deepEqual(app.calls('storage.clear').at(-1), { parts: ['worktree'] });
+    assert.equal(app.has('#st-restore'), false, 'and no Bring back after it');
     app.close();
 });
 
@@ -105,6 +126,20 @@ test('after a clear nothing can come back from: no “Bring back (0 sessions)”
     await app.click('.modal [data-action="modal-yes"]');
     assert.equal(app.has('#st-restore'), false, 'no button that brings back nothing');
     assert.match(app.text('.main'), /None can be brought back/);
+    app.close();
+});
+
+test('Bring back asks for the recorded changes, and says how many sessions came back', async () => {
+    const app = await freeUp({}, ['worktree']);
+    await app.choose(understand(app), true);
+    await app.click('.modal [data-action="modal-yes"]');
+    // The program's storage.restore: only the recorded changes come back (serve.mjs: -32602 for any other part).
+    app.answer({
+        'storage.restore': ({ parts }) => (JSON.stringify(parts) === '["worktree"]' ? { restored: [{ part: 'worktree', sessions: 7, gone: 0, intervals: 12, run: { pid: 1 }, ms: 900 }] } : fail('parts is ["worktree"].', -32602)),
+    });
+    await app.click('#st-restore');
+    assert.deepEqual(app.calls('storage.restore'), [{ parts: ['worktree'] }]);
+    assert.match(app.text('.main'), /Came back for 7 sessions, 12 intervals\./);
     app.close();
 });
 

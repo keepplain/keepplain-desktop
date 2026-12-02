@@ -20,6 +20,12 @@ test('a name that says nothing: the first prompt’s line, else the task’s, el
     // A program from before gives no first_prompt_title: the session's head passes its first prompt.
     assert.equal(bestTitle({ title: '[image]' }, 'Line one of it\nline two').text, 'Line one of it');
     assert.equal(titleHint(bestTitle({ title: 'Fix the login' })), '');
+    // Started not by a person (step 18): no name of its own, none from a prompt, its task's the program's placeholder:
+    // who started it names it, never "Untitled session"; the program's null is not filled from the prompt.
+    const run = { title: null, first_prompt_title: null, task: { title: 'Untitled session' }, started_by: { kind: 'program', id: 'p-1', title: 'Nightly checks' } };
+    assert.deepEqual(bestTitle(run, 'say ok'), { text: 'Program run of “Nightly checks”', from: 'started_by', own: null });
+    assert.equal(titleHint(bestTitle(run)), 'It has no name of its own: named after what started it');
+    assert.equal(bestTitle({ ...run, task: { title: 'Check the nightly build' } }).text, 'Check the nightly build', 'a task that says something comes first');
     // The same rule in the list, on Home and in a session's head, run: test/screens/{sessions,home,session}.test.mjs.
 });
 

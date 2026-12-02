@@ -24,8 +24,8 @@ test('an address of Blame: the path as it was meant, the line, the range', () =>
     // A plus is a plus (percent-encoding, not a form's), and forward slashes stay.
     assert.equal(parseLink('keepplain://blame?file=E:/dev/a+b.js&line=3', 'win32').file, 'E:/dev/a+b.js');
     // E:\dev and F:\dev are two places: neither is turned into the other here (blame.file finds the project of each).
-    assert.equal(parseLink(address('E:\\dev\\coders.talk\\app\\X.php', 5), 'win32').file, 'E:\\dev\\coders.talk\\app\\X.php');
-    assert.equal(parseLink(address('F:\\dev\\coders.talk\\app\\X.php', 5), 'win32').file, 'F:\\dev\\coders.talk\\app\\X.php');
+    assert.equal(parseLink(address('E:\\dev\\shop-site\\app\\X.php', 5), 'win32').file, 'E:\\dev\\shop-site\\app\\X.php');
+    assert.equal(parseLink(address('F:\\dev\\shop-site\\app\\X.php', 5), 'win32').file, 'F:\\dev\\shop-site\\app\\X.php');
     // The parameters in any order; "keepplain://blame/?…" too; the scheme in any case.
     assert.deepEqual(parseLink(`keepplain://blame/?line=7&file=${encodeURIComponent('/home/me/x y.py')}`, 'linux'), { file: '/home/me/x y.py', line: 7, to: 7 });
     assert.deepEqual(parseLink(`KEEPPLAIN://blame?file=${encodeURIComponent('/Users/me/ü.swift')}&line=1`, 'darwin'), { file: '/Users/me/ü.swift', line: 1, to: 1 });

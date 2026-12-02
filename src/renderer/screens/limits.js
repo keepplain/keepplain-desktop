@@ -110,7 +110,7 @@ function viewLimits() {
         if (l.fit.fiveHourWindowsPerWeek) body += `<p class="small muted">A week holds about <strong>${l.fit.fiveHourWindowsPerWeek.toFixed(1)}</strong> five-hour windows of the same work.</p>`;
     }
     body += shareHtml(st, { site: state.status?.site ?? 'https://keepplain.com', signedIn: Boolean(state.status?.signed_in), busy: l.busy, open: Boolean(state.exactOpen?.['limits-share']) });
-    body += `<p class="small faint">${codex ? 'OpenAI API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (ChatGPT, Codex cloud, another computer) is left out as noise.' : 'Claude API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (claude.ai, another computer) is left out as noise.'}</p>`;
+    body += `<p class="small faint">${codex ? 'OpenAI API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (ChatGPT, Codex cloud, another computer) is left out where a whole step rose by it; while work ran here it cannot be told apart, and a percent then looks cheaper than it is.' : 'Claude API list prices are the yardstick, not what the plan costs. Use of this account elsewhere (claude.ai, another computer) is left out where a whole step rose by it; while work ran here it cannot be told apart, and a percent then looks cheaper than it is.'}</p>`;
 
     return page(head + body);
 }

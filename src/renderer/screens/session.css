@@ -521,7 +521,7 @@ button.sv-fig .i {
     flex-wrap: wrap;
     row-gap: 2px;
 }
-/* Its name ("Scheduled run · badprogrammer-novosti-dnya"): kept whole by the site, wider than a narrow window; here it
+/* Its name ("Scheduled run · daily-news-digest"): kept whole by the site, wider than a narrow window; here it
    wraps between its words, and a word longer than the line breaks. */
 .sv-scroll .kt-aside:not(.kt-sub) > summary .kt-who {
     flex: 0 1 auto;

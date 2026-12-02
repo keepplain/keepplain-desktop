@@ -237,7 +237,8 @@ function saveWords(words) {
 
 /** Disconnect, after the app's own window said what happens and what stays (settings-view.js disconnectWords). */
 function disconnect() {
-    const w = disconnectWords(siteHost(), { limits: state.limits?.status ? Boolean(state.limits.status.installed) : null });
+    const ls = state.limits?.status;
+    const w = disconnectWords(siteHost(), { limits: ls ? Boolean(ls.installed) : null, sharing: ls?.share ? Boolean(ls.share.on) : null });
     const list = (items) => `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
     openModal({
         id: 'disconnect', title: w.title, yes: w.yes, danger: true,

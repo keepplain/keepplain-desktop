@@ -1,5 +1,5 @@
 /* ================================================================ Blame (screens/blame.js)
-   As the approved mockup (coders.talk docs/mockups/blame-app): the code in its own scroller with a gutter of who wrote
+   As the approved mockup (the site’s docs/mockups/blame-app): the code in its own scroller with a gutter of who wrote
    each run of lines (no map of the file: one scrollbar, the bar above tells who wrote what); the "why" panel beside it (≥ 1100 px), over the code from the right
    (700–1100 px, the gutter down to the agents' marks), a sheet from the bottom (< 700 px). Everything is scoped to the
    screen: its short class names (r, g, n, c) mean nothing elsewhere. */

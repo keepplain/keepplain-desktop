@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fail, openApp } from '../dom/app.mjs';
-import { result, typicalAnswers } from '../dom/answers.mjs';
+import { memoryList, result, typicalAnswers } from '../dom/answers.mjs';
 
 /**
  * The answers, with the program's to each decision (the record after it) and an inbox that, as the program's, no
@@ -56,12 +56,81 @@ test('Accept sends the version read; the record leaves the inbox; Undo puts it b
     app.close();
 });
 
-test('Reject sends the version read; the record goes', async () => {
-    const app = await memory();
-    const r = result('memory.inbox').candidates[0];
+test('Accept of a record that replaces another: the note names both by their numbers', async () => {
+    // At its fifth version, so a note naming the version instead of the number shows.
+    const answers = memoryAnswers();
+    const inbox = result('memory.inbox');
+    const r = { ...inbox.candidates[1], version: 5 };
+    answers['memory.inbox'] = () => ({ ...inbox, candidates: [inbox.candidates[0], r, ...inbox.candidates.slice(2)] });
+    answers['memory.accept'] = () => ({ record: { ...r, status: 'active', confirmed_by: 'app' }, superseded: 9 });
+    const app = await memory(answers);
+    await app.click(item(app, r.id).querySelector('[data-action="mm-accept"]'));
+    assert.deepEqual(app.calls('memory.accept'), [{ id: r.id, version: 5 }]);
+    assert.match(app.text('.main'), new RegExp(`Accepted #${r.id}: it replaces #9, which your agents no longer get\\.`));
+    app.close();
+});
+
+test('Reject sends the version read; the record goes, and the note names it and where it went', async () => {
+    // A record at its seventh version: its number and its version apart, as the note must name the number.
+    const answers = memoryAnswers();
+    const inbox = result('memory.inbox');
+    const r = { ...inbox.candidates[0], version: 7 };
+    let rejected = false;
+    answers['memory.inbox'] = () => ({ ...inbox, candidates: [...(rejected ? [] : [r]), ...inbox.candidates.slice(1)] });
+    answers['memory.reject'] = () => ((rejected = true), { record: { ...r, status: 'archived', archive_reason: 'rejected' } });
+    const app = await memory(answers);
     await app.click(item(app, r.id).querySelector('[data-action="mm-reject"]'));
     assert.deepEqual(app.calls('memory.reject'), [{ id: r.id, version: r.version }]);
     assert.equal(app.has(`.mm-item[data-key="c${r.id}"]:not(.gone)`), false);
+    assert.match(app.text('.main'), new RegExp(`Rejected #${r.id}\\. It is in the archive; no agent gets it\\.`));
+    app.close();
+});
+
+test('an agent’s request to archive a record in force: Archive sends the version read, the note names it, Undo restores it', async () => {
+    const answers = memoryAnswers();
+    const inbox = result('memory.inbox');
+    // A record in force (made up from a recorded one) that an agent asked to archive.
+    const r = { ...inbox.candidates[0], id: 901, version: 4, status: 'active', confirmed_by: 'app', request: { at: '2026-11-30T10:00:00Z', session_id: null, reason: 'It is no longer true.', agent: 'claude-code', agent_name: 'Claude Code' } };
+    answers['memory.inbox'] = { ...inbox, archive_requests: [r], counts: { ...inbox.counts, archive_requests: 1 } };
+    answers['memory.archive'] = ({ id }) => ({ record: { ...r, id, status: 'archived', archive_reason: 'removed' } });
+    answers['memory.restore'] = ({ id }) => ({ record: { ...r, id }, superseded: null });
+    const app = await memory(answers);
+    await app.click(app.$(`.mm-item[data-key="a${r.id}"] [data-action="mm-archive"]`));
+    assert.deepEqual(app.calls('memory.archive'), [{ id: r.id, version: r.version }]);
+    assert.match(app.text('.main'), new RegExp(`Archived #${r.id}\\. Your agents no longer get it\\.`));
+    await app.click(app.button('Undo'));
+    assert.deepEqual(app.calls('memory.restore'), [{ id: r.id }]);
+    assert.match(app.text('.main'), new RegExp(`Put back: #${r.id} is in force again\\.`));
+    app.close();
+});
+
+test('what the agents know, by status: In force, Waiting and Archive each list what the program gives for it', async () => {
+    const answers = memoryAnswers();
+    const base = result('memory.list').records[0];
+    const rec = (id, status, text) => ({ ...base, id, status, text, version: 1 });
+    const records = [rec(11, 'active', 'Run the tests before a commit.'), rec(12, 'candidate', 'Use tabs in the makefile.'), rec(13, 'archived', 'The old deploy script.'), rec(14, 'superseded', 'An older wording.'), rec(15, 'rejected', 'A rejected guess.')];
+    answers['memory.list'] = memoryList({ records });
+    const app = await memory(answers);
+    await app.click('[data-action="mm-tab"][data-tab="known"]');
+    const rows = () => app.$$('.mm-row').map((e) => Number(e.dataset.id));
+    const pick = async (status) => {
+        await app.click(`[data-action="mm-status"][data-status="${status}"]`);
+        return rows();
+    };
+    assert.deepEqual(await pick('active'), [11]);
+    assert.deepEqual(await pick('candidate'), [12]);
+    assert.deepEqual((await pick('archive')).sort(), [13, 14], 'the archive: archived and replaced, not what was rejected');
+    app.close();
+});
+
+test('back from a record’s page, the inbox is where it was scrolled', async () => {
+    const app = await memory();
+    const r = result('memory.inbox').candidates[0];
+    app.$('.main').scrollTop = 340;
+    await app.click(item(app, r.id).querySelector('[data-action="mm-open"]'));
+    await app.click('[data-action="mm-back"]');
+    assert.ok(app.has(`.mm-item[data-key="c${r.id}"]`), 'the inbox again');
+    assert.equal(app.$('.main').scrollTop, 340);
     app.close();
 });
 

@@ -16,8 +16,8 @@ test('projects of one name are told apart by as much of their folders as it take
         p('f', 'repo', 'E:\\C-moved\\Temp\\kp-live-claude-code-09kNmu\\repo'),
         p('g', 'repo', 'E:\\C-moved\\Temp\\kp-live-claude-code-KDkm1t\\repo'),
         p('h', 'keepplain-desktop', 'F:\\dev\\keepplain-desktop'),
-        p('i', 'coders.talk', '/home/me/coders.talk'),
-        p('j', 'coders.talk', '/home/me/coders.talk'),
+        p('i', 'shop-site', '/home/me/shop-site'),
+        p('j', 'shop-site', '/home/me/shop-site'),
         p('k', null, null),
     ]);
     assert.equal(names.get('a'), 'project · …\\offer');
@@ -31,7 +31,7 @@ test('projects of one name are told apart by as much of their folders as it take
     assert.equal(names.get('g'), 'repo · …\\kp-live-claude-code-KDkm1t');
     assert.equal(names.get('h'), 'keepplain-desktop');
     // One folder, two projects (a repository that got an origin): the start of their keys.
-    assert.equal(names.get('i'), 'coders.talk · …/me, key i');
+    assert.equal(names.get('i'), 'shop-site · …/me, key i');
     assert.notEqual(names.get('i'), names.get('j'));
     assert.equal(names.get('k'), 'A project without a name');
     // Every label differs.

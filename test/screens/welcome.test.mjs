@@ -3,7 +3,7 @@
 // an agent that could not be added, and going on without it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fail, openApp, withEvents } from '../dom/app.mjs';
+import { fail, openApp, raw, withEvents } from '../dom/app.mjs';
 import { result, typicalAnswers } from '../dom/answers.mjs';
 
 /** A person not signed in yet, with the agents recorded (found on the computer, none connected). */
@@ -54,6 +54,32 @@ test('the sign-in fails: its words, and the welcome stays at the start', async (
     await app.click('[data-action="get-started"]');
     assert.match(app.text('.welcome'), /Can.t reach 127.0.0.1:9/);
     assert.equal(app.calls('connect').length, 0);
+    app.close();
+});
+
+test('no agent on this computer: said so after the sign-in, and nothing is connected', async () => {
+    const answers = newcomer();
+    const status = answers.status;
+    answers.status = () => ({ ...status(), agents: status().agents.map((a) => ({ ...a, present: false })) });
+    const app = await openApp({ answers });
+    await app.click('[data-action="get-started"]');
+    assert.equal(app.calls('connect').length, 0);
+    assert.match(app.text('.welcome'), /No coding agent was found on this computer\./);
+    app.close();
+});
+
+test('going on without agents: an editor’s address that waited on the welcome opens in Blame', async () => {
+    const answers = newcomer();
+    answers.connect = ({ agents }) => withEvents({}, [...agents.map((agent) => ({ event: 'step', agent, status: 'failed', text: 'add', message: 'Its settings file is read-only.' })), { event: 'done', todo: [] }]);
+    const file = result('blame.file').file;
+    answers.linkReady = raw({ file });
+    const app = await openApp({ answers });
+    await app.click('[data-action="get-started"]');
+    assert.equal(app.calls('linkReady').length, 0, 'not taken while the welcome is open');
+    await app.click('[data-action="go-on-without"]');
+    assert.equal(app.calls('linkReady').length, 1);
+    assert.equal(app.screen(), 'blame');
+    assert.equal(app.calls('blame.file').at(-1)?.file, file);
     app.close();
 });
 

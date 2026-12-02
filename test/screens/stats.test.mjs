@@ -137,6 +137,41 @@ test('the program fails: its words and Try again; without the index: what to do'
     app2.close();
 });
 
+test('Statistics opened: the figures are asked once', async () => {
+    const app = await stats();
+    assert.equal(app.calls('stats.usage').length, 1);
+    app.close();
+});
+
+test('a figure column sorted: the most first, and the same column again the least first', async () => {
+    const app = await stats();
+    const models = () => app.$$('.stx-models [data-action="stx-model"]').map((r) => r.dataset.id);
+    const byTokens = [...result('stats.usage').models].sort((a, b) => b.tokens - a.tokens).map((m) => m.model);
+    assert.ok(byTokens.length > 1, 'more than one model recorded');
+    const head = () => app.$('.stx-models [data-action="stx-sort"][data-key="tokens"]');
+    await app.click(head());
+    assert.equal(head().getAttribute('aria-sort'), 'descending');
+    assert.deepEqual(models(), byTokens);
+    await app.click(head());
+    assert.equal(head().getAttribute('aria-sort'), 'ascending');
+    assert.deepEqual(models(), [...byTokens].reverse());
+    app.close();
+});
+
+test('a project’s name opens Sessions with that project’s sessions of the period', async () => {
+    const app = await stats();
+    const known = new Set(result('sessions.projects').projects.map((p) => p.key));
+    const name = app.$$('[data-action="stx-project-sessions"]').find((b) => known.has(b.dataset.id));
+    assert.ok(name, 'a project of the index in the table');
+    await app.click(name);
+    assert.equal(app.screen(), 'sessions');
+    const ask = app.calls('sessions.list').filter((p) => p.tree).at(-1);
+    assert.equal(ask.project, name.dataset.id);
+    assert.equal('agent' in ask, false, 'no agent narrowed');
+    assert.equal(app.$('[data-action="ix-project"]').value, name.dataset.id, 'the project list says it');
+    app.close();
+});
+
 test('back on Statistics: the period chosen is kept', async () => {
     const app = await stats();
     await app.click('#stx-period-90');

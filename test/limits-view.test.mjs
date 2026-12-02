@@ -14,7 +14,9 @@ const fitted = {
     outliers: 1,
     falls: 0,
     tokensPerPercent: 2_450_000,
-    m0: { dollarsPerPercent: 11.84, low: 10.9, high: 12.7, error: 0.07 },
+    usable: 17,
+    m0: { dollarsPerPercent: 22.23, low: 19.46, high: 25.47, days: 21, error: 0.07 },
+    models: { fable: 1.84, opus: 0.73 },
     kinds: {
         error: 0.05,
         weights: {
@@ -23,7 +25,7 @@ const fitted = {
             input: { relative: 3.1, low: 0, high: 9, share: 0.002, thin: true },
         },
     },
-    families: { error: 0.06, weights: { opus: { relative: 1, low: 0.9, high: 1.1, share: 0.7, thin: false }, '<fable>': { relative: 1, share: 1, thin: false } } },
+    families: { error: 0.06, weights: { fable: { relative: 1.84, low: 1.6, high: 2.1, share: 0.243, thin: false }, opus: { relative: 0.73, low: 0.65, high: 0.82, share: 0.757, thin: false }, '<fable>': { relative: 1, share: 1, thin: false } } },
 };
 
 test('no estimate yet: the program’s reason said apart, with the usable steps — few, elsewhere, no price (finding 8)', () => {
@@ -33,6 +35,8 @@ test('no estimate yet: the program’s reason said apart, with the usable steps 
     assert.equal(notEnoughWords({ reason: 'unpriced', intervals: 39, usable: 0, unpricedSteps: 39 }, 'Claude Code', { 'claude-zzz-9': 4000 }), '39 steps of 1% had work here only by models without a list price (claude-zzz-9), and 0 steps with priced work; a fit needs 3. A price for those models would make the estimate; more work with them will not.');
     // A program from before the reasons: its steps, as it said.
     assert.equal(notEnoughWords({ enough: false, intervals: 2 }, 'Claude Code'), '2 steps of 1% so far. It takes a few days of ordinary work in Claude Code.');
+    // With the steps a fit needs and no answer, days are not why: the program is old, said so (minor 13 of the recheck).
+    assert.equal(notEnoughWords({ enough: false, intervals: 325 }, 'Claude Code'), '325 steps of 1% so far, and no estimate: this keepplain program does not say why. A newer one does.');
 });
 
 test('two answers, not one: both readings with their spread and steps, why two, what tells them apart; no quality, no weights', () => {
@@ -45,6 +49,9 @@ test('two answers, not one: both readings with their spread and steps, why two, 
     assert.match(html, /your numbers go to the site without a price for this window/);
     assert.doesNotMatch(windowHtml('Weekly window', w, 'claude', { share: false }), /go to the site/, 'said only while sending is on');
     assert.doesNotMatch(html, /Estimate:|lm-weight|100 such|A typical 1%/);
+    // Read with the models' weights (new 2.12.2026): those do not explain the two; none, no such line.
+    assert.doesNotMatch(html, /Read with the plan/);
+    assert.match(windowHtml('Weekly window', { ...w, models: { fable: 1.84, opus: 0.73 } }), /Read with the plan’s weights of the models \(Fable 1\.84, Opus 0\.73\): the models run here do not explain the two\./);
 });
 
 test('numbers: dollars, tokens and when a window resets', () => {
@@ -70,26 +77,67 @@ test('now: both windows with their bars, a dash for a window not seen', () => {
     assert.doesNotMatch(none, /Five hours<\/div>/);
 });
 
-test('a fitted window: what a percent is worth, the weights, thin ones marked, unknown names left out', () => {
+test('a fitted window (method 3): 1% of your work here with its band over days, the window at this mix, its tokens', () => {
     const html = windowHtml('Weekly window', fitted);
-    // A typical 1% first, at list prices, with its spread; the window as a hundred such, said what it is not; its tokens.
-    assert.match(html, /A typical 1% of your work<\/div><div class="lm-huge">≈ \$11\.84<\/div><div class="small faint">at API list prices · 90% between \$10\.90 and \$12\.70<\/div>/);
-    assert.match(html, /The whole window, 100 such ≈ <strong>\$1,184<\/strong>/);
-    assert.match(html, /A hundred typical 1% steps at this price\. Not a sum of what you spent: your own steps cost more or less than the typical one\./);
-    assert.match(html, /A typical 1% ≈ <strong>2\.5M<\/strong> tokens at your mix of models and kinds/);
+    assert.match(html, /1% of your work here<\/div><div class="lm-huge">≈ \$22\.23<\/div><div class="small faint">at Claude API list prices · 90%: \$19\.46 to \$25\.47, over 21 days<\/div>/);
+    assert.match(html, /The whole window, at this mix of work, ≈ <strong>\$2,223<\/strong>/);
+    assert.match(html, /What the window holds of work like this: a hundred of that 1%\. Another mix of models fills it at another price\./);
+    assert.match(html, /1% ≈ <strong>2\.5M<\/strong> tokens of this work/);
+    assert.doesNotMatch(html, /typical 1%|100 such|A typical step/, 'the words of a typical step are gone');
     assert.doesNotMatch(html, /saved|worth it|you save/i, 'not a bill and not a saving');
+    assert.match(windowHtml('Weekly window', fitted, 'codex'), /at OpenAI API list prices/);
+});
+
+test('one day so far: no band drawn, said that days are few', () => {
+    const html = windowHtml('Weekly window', { ...fitted, m0: { ...fitted.m0, low: 22.23, high: 22.23, days: 1 } });
+    assert.match(html, /at Claude API list prices · one day so far: the 90% band needs more days<\/div>/);
+    assert.doesNotMatch(html, /90%: \$/);
+});
+
+test('the weights against their mean at your mix, a model’s own 1% beside it; thin ones marked, unknown names left out', () => {
+    const html = windowHtml('Weekly window', fitted);
+    assert.match(html, /Models against their mean at your mix/);
+    assert.match(html, /<span>counts less<\/span><span>your mix<\/span><span>counts more<\/span>/);
+    // 1% of one model's work: the price over its weight.
+    assert.match(html, /Fable<\/span>[\s\S]*?1\.84 <span class="faint">1\.60–2\.10<\/span> <span class="faint">· 1% of its work ≈ \$12\.08<\/span>/);
+    assert.match(html, /Opus<\/span>[\s\S]*?0\.73 <span class="faint">0\.65–0\.82<\/span> <span class="faint">· 1% of its work ≈ \$30\.45<\/span>/);
+    assert.match(html, /Fable counts about 1\.8× the mean of your mix against this limit, Opus about 0\.7×\./);
+    // Kinds have no own 1%.
     assert.match(html, /Cache reads<\/span>\s*<span class="lm-dev"/);
+    assert.doesNotMatch(html, /Cache reads<\/span>[^\n]*1% of its work/);
     assert.match(html, /lm-weight thin"><span>[^<]+<\/span><span class="lm-dev none" aria-hidden="true"><\/span><span class="small faint">too little to tell<\/span>/);
-    assert.match(html, /Opus/);
     assert.doesNotMatch(html, /<fable>/);
-    // How it is calculated: a click away.
+    assert.doesNotMatch(html, /list price<\/span>|against their list price/);
+});
+
+test('how it is calculated: a short line always, the whole a click away, with the figures of this fit', () => {
+    const html = windowHtml('Weekly window', fitted);
+    assert.match(html, /The dollars of the steps that fit, at list prices, over the percent they raised; the band from whole days\. <button[^>]*data-action="limits-how"/);
     assert.doesNotMatch(html, /Left out:/);
-    assert.match(windowHtml('Weekly window', fitted, 'claude', { open: true }), /Left out: 2 with no work on this computer/);
+    const open = windowHtml('Weekly window', fitted, 'claude', { open: true });
+    assert.match(open, /Each step of 1% is cut where the percent rose\./);
+    assert.match(open, /Its work here is priced at Claude API list prices, each model’s dollars weighed by how the plan counts that model \(Fable 1\.84, Opus 0\.73\), fitted on the steps that are plainly work here\./);
+    assert.match(open, /The price is the dollars of the steps that fit over the percent they raised: \$22\.23 from 14 steps, 15\.3% in all\. That is what 1% took of your work at its mix, and the window is a hundred of it\./);
+    assert.match(open, /Left out: 2 steps risen by use elsewhere, with no work here; 1 far from that price \(the plan counted a heavy answer for little, or the percent rose by use elsewhere while little ran here\)\./);
+    assert.match(open, /The 90% band comes from resampling whole days: 21 days here\. The typical miss is how far a step lands from the price: 7%\./);
+    assert.match(open, /The weights of kinds and models are against their mean at your mix, so spread by spend they make 1\.00\. 1% of one model’s work is the price over its weight\./);
+    // One model, or none told apart: the steps as listed, no weights named.
+    assert.match(windowHtml('Weekly window', { ...fitted, models: null }, 'claude', { open: true }), /Its work here is priced at Claude API list prices\./);
+});
+
+test('a program from before method 3 (no m0.days): its typical step, said as that; no window total, no weights', () => {
+    const old = { ...fitted, m0: { dollarsPerPercent: 11.84, low: 10.9, high: 12.7, error: 0.07 }, models: undefined };
+    const html = windowHtml('Weekly window', old);
+    assert.match(html, /A typical step of 1%<\/div><div class="lm-huge">≈ \$11\.84<\/div><div class="small faint">at Claude API list prices · 90% of steps between \$10\.90 and \$12\.70<\/div>/);
+    assert.match(html, /This keepplain program prices a typical step, not the window\. A newer one says what 1% of your work takes and what the window holds of it\./);
+    assert.doesNotMatch(html, /The whole window|Models against|Kinds of tokens/);
+    assert.match(html, /Estimate: early/);
+    assert.match(windowHtml('Weekly window', old, 'claude', { open: true }), /A newer keepplain program prices your work as a whole, with a band over days/);
 });
 
 test('a fit of few steps gives no weights and says from how many steps they come', () => {
     const html = windowHtml('Weekly window', { ...fitted, kept: 4, weightSteps: 12, kinds: null, families: null });
-    assert.match(html, /\$11\.84/);
+    assert.match(html, /\$22\.23/);
     assert.match(windowHtml('Weekly window', { ...fitted, kept: 4, weightSteps: 12, kinds: null, families: null }, 'claude', { open: true }), /show from 12 steps \(4 so far\)/);
     assert.doesNotMatch(html, /Cache reads/);
 });

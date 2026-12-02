@@ -12,17 +12,19 @@
  * deleted at the end unless --keep-raw: they hold the sessions' own words.
  *
  * Afterwards: `node --test test/screens/*.test.mjs` with the new answers, and the check of what stayed (printed at the
- * end: the projects' names, paths and the user's name of the raw answers, looked for in the made-up ones; zero found).
+ * end: the names, folders, ids and the person's words of the raw answers, found on this computer as it runs and looked
+ * for in the made-up ones; zero found, or the run fails). --show-left prints what stayed, to this terminal only.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, hostname, tmpdir, userInfo } from 'node:os';
+import { basename } from 'node:path';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi, SERVE_METHODS } from '../src/main/api.mjs';
 import { runCli } from '../src/main/cli.mjs';
 import { createServeClient } from '../src/main/serve.mjs';
-import { leftovers, madeUp, secretsOf } from '../test/dom/made-up.mjs';
+import { createMadeUp, leftovers, secretsOf } from '../test/dom/made-up.mjs';
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name) => {
@@ -126,16 +128,22 @@ await ask('builds.status', 'builds.status');
 await ask('rules.status', 'rules.status');
 await ask('privacy.check', 'privacy.check', { text: 'Write to me at someone@example.com' });
 writeFileSync(join(raw, 'answers.json'), JSON.stringify(answers, null, 2));
-const made = madeUp(answers);
+// The made-up world lives only while this runs: what each word became is drawn at random and never written.
+const made = createMadeUp().made(answers);
 mkdirSync(dirname(OUT), { recursive: true });
-const text = `${JSON.stringify(made, null, 1)}\n`;
+const text = `${JSON.stringify(made, null, 1)}
+`;
 writeFileSync(OUT, text);
-console.log(`\nWritten ${OUT}.`);
+console.log(`
+Written ${OUT}.`);
 
-// What stayed of the real words: the projects' names, paths and the user's name, looked for in the made-up answers;
-// and the program's own privacy check over all of it (what it would hide: secrets, the home folder, the person's words).
-const found = leftovers(made, secretsOf(answers, { home }));
-console.log(found.length ? `STILL THERE: ${found.join(', ')}` : 'Real names, paths and the user’s name in the made-up answers: none.');
+// What must not stay is found here, on this computer, not listed in the code: the user's and the computer's names, the
+// home's folder, every part of the folders the raw answers name, their projects' names, every id, the person's words.
+const secrets = secretsOf(answers, { extra: [userInfo().username, hostname(), basename(homedir()), basename(home)] });
+const left = leftovers(made, secrets);
+const found = [...left.names, ...left.ids, ...left.words];
+console.log(`Looked for ${secrets.names.length} names, ${secrets.ids.length} ids and ${secrets.words.length} of the person's words: ${found.length ? `STILL THERE (${left.names.length} names, ${left.ids.length} ids, ${left.words.length} words)` : 'none found'}.`);
+if (found.length && process.argv.includes('--show-left')) console.log(found.slice(0, 40).join(' | '));
 let hidden = 0;
 const PIECE = 20_000;
 for (let i = 0; i < text.length; i += PIECE) {

@@ -16,7 +16,7 @@ import { loadUsage, loadUsageAnswer, usageQuestionHtml } from '../parts/usage.js
 import { projectName } from '../projects.js';
 import { sentState } from '../sent-view.js';
 import { bestTitle, titleHint } from '../sessions-view.js';
-import { cloudQuestionNeeded, indexState } from '../setup.js';
+import { cloudQuestionNeeded, indexState, rebuilding } from '../setup.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { size } from '../storage-view.js';
 import { usageQuestionNeeded } from '../usage-view.js';
@@ -202,7 +202,10 @@ function recentHtml() {
         body = '<p class="home-empty muted"><span class="spinner"></span> Reading your sessions…</p>';
     } else if (!hm.recent?.length) {
         const off = hm.problem?.kind === 'noindex' || indexState(state.local?.status) === 'off';
-        body = `<p class="home-empty muted">${off ? 'Nothing is indexed yet: turn the index on above, and your agents’ sessions show up here.' : connectedAgents().length ? 'No sessions yet: work with a connected agent, and each session shows up here as it ends.' : 'No sessions yet: connect an agent below, and each session shows up here as it ends.'}</p>`;
+        // Indexing reads them now (a first run, or every session again for a new version: finding 7 of the recheck, 44
+        // minutes for 1,800 sessions): they come as it reads, nothing to connect.
+        const going = !off && indexState(state.local?.status) === 'going';
+        body = `<p class="home-empty muted">${going ? (rebuilding(state.local.status) ? 'Your sessions are being read again for this version of KeepPlain: they show up here as they are read. On a few thousand sessions that can take an hour or more.' : 'Indexing is reading your sessions: they show up here as they are read.') : off ? 'Nothing is indexed yet: turn the index on above, and your agents’ sessions show up here.' : connectedAgents().length ? 'No sessions yet: work with a connected agent, and each session shows up here as it ends.' : 'No sessions yet: connect an agent below, and each session shows up here as it ends.'}</p>`;
     } else {
         body = `<div class="list home-list">${hm.recent.map(recentRow).join('')}</div>`;
     }

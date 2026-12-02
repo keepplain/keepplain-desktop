@@ -462,11 +462,39 @@ export const KIND_WORDS = {
 };
 export const PART_KIND = { index: 'rebuild', memory: 'only', snapshots: 'temp', worktree: 'only', readers: 'rebuild', other: 'program' };
 
-/** A part's kind in words; the index's sessions whose files their agents removed are said apart (gone: only here). */
-export function kindOf(name, part = {}) {
+/**
+ * Whether a clear of the recorded changes now could come back, from what storage.usage says now: a session's come back
+ * only from its own snapshots (storage.restore), which are kept 14 days and go whole when the snapshots are cleared.
+ * {none: true} when there are no snapshots at all (cleared, or none taken yet): nothing would come back; else {back},
+ * the sessions of the recorded changes whose snapshots are here now, when the program says it (worktree.snapshotted),
+ * or null when it does not: then which come back is not known here, only the rule.
+ */
+export function worktreeBack(usage) {
+    const snap = usage?.parts?.snapshots;
+    const worktree = usage?.parts?.worktree ?? {};
+    if (snap && !Number(snap.bytes ?? 0) && !Number(snap.files ?? 0)) return { none: true, back: 0 };
+    const back = worktree.snapshotted;
+
+    return { none: false, back: Number.isFinite(back) ? Math.min(Number(back), Number(worktree.sessions ?? 0)) : null };
+}
+
+/**
+ * A part's kind in words; the index's sessions whose files their agents removed are said apart (gone: only here); the
+ * recorded changes with what of them could come back now (worktreeBack: never "the last 14 days" once their snapshots
+ * are gone).
+ */
+export function kindOf(name, part = {}, usage = null) {
     const kind = PART_KIND[name] ?? 'program';
     const gone = Number(part.gone ?? 0);
-    const extra = name === 'index' && gone ? ` (but ${sessions(gone)} only here)` : name === 'worktree' ? ' (the last 14 days can come back from the snapshots)' : '';
+    let extra = '';
+    if (name === 'index' && gone) extra = ` (but ${sessions(gone)} only here)`;
+    if (name === 'worktree') {
+        const w = worktreeBack(usage ?? { parts: { worktree: part } });
+        // Of what is recorded and not cleared (sessions): with none of it left, nothing here to come back (the way back
+        // of what was cleared is the card's own line, restoreState).
+        const recorded = Number((usage?.parts?.worktree ?? part).sessions ?? 0) > 0;
+        extra = !recorded ? '' : w.none ? ' (there are no snapshots to bring it back from)' : w.back !== null ? ` (${sessions(w.back)} can come back from their snapshots)` : ' (a session’s can come back while its snapshots are kept: 14 days, unless cleared)';
+    }
 
     return { kind, text: `${KIND_WORDS[kind]}${extra}` };
 }
@@ -503,8 +531,14 @@ export const COMES_BACK = { index: 'agents', readers: 'agents', snapshots: null,
 export function freeLoss(usage, parts = []) {
     const picked = new Set(parts);
     if (picked.has('worktree')) {
-        const whole = picked.has('index') ? 'with the index they go whole' : picked.has('snapshots') ? 'the snapshots they would come back from are cleared too' : null;
-        return [whole ? `none of the recorded changes come back: ${whole}` : 'the recorded changes of sessions older than 14 days do not come back'];
+        // What comes back is what the snapshots hold now, not what they held once: cleared before (in another pass),
+        // they bring back nothing (finding 1 of the recheck).
+        const w = worktreeBack(usage);
+        const all = Number(usage?.parts?.worktree?.sessions ?? 0);
+        const whole = picked.has('index') ? 'with the index they go whole' : picked.has('snapshots') ? 'the snapshots they would come back from are cleared too' : w.none ? 'there are no snapshots left to bring them back from' : null;
+        if (whole) return [`none of the recorded changes come back: ${whole}`];
+        if (w.back !== null) return w.back >= all ? [] : [`the recorded changes of ${sessions(all - w.back)} do not come back: their snapshots are gone`];
+        return ['the recorded changes come back only for sessions whose snapshots are still here: none older than 14 days, none whose snapshots were cleared'];
     }
     const restorable = Number(usage?.parts?.worktree?.restorable ?? 0);
     if (picked.has('snapshots') && restorable > 0) return [`the recorded changes cleared before for ${sessions(restorable)} can no longer be brought back: their snapshots go now`];

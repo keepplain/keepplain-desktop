@@ -69,6 +69,16 @@ test('also over the network: only what has no setting, a line each, with no stat
     assert.match(lines.find((l) => l.id === 'updates').text, /^The app asks GitHub for its own releases/);
     assert.deepEqual(lines.find((l) => l.id === 'limits').link, { view: 'limits', label: 'Plan limits' });
     assert.match(networkLines({ signedIn: false })[0].text, /signed out: nothing that needs your account goes/);
+    // Findings 8 and 12 of the recheck (c8f76a5): /me at each Home and agent connect; every sent id, 500 at a time;
+    // the import of past sessions goes on by itself; share auto is set from the site too.
+    const account = lines.find((l) => l.id === 'account');
+    assert.match(account.short, /when you sign in, open Home, connect an agent or prepare a send; while the app runs, the ids of every session sent from here/);
+    assert.match(account.text, /each time Home opens, when an agent is connected, .* the ids of every session sent from here, 500 at a time/);
+    assert.doesNotMatch(account.text, /up to 500/);
+    const terminal = lines.find((l) => l.id === 'terminal');
+    assert.match(terminal.short, /the import of past sessions goes on by itself once started/);
+    assert.match(terminal.text, /an agent’s session start runs it while it is not done, and so does Home when it finds it stopped/);
+    assert.match(terminal.text, /in a terminal, or from Settings → GitHub on keepplain\.com/);
     const settings = read('screens/settings.js');
     assert.match(settings, /<h2>Also over the network<\/h2>/);
     assert.ok(settings.indexOf('${networkHtml(st)}') < settings.indexOf('${aboutHtml(st)}'), 'before About');
@@ -103,7 +113,12 @@ test('disconnecting says what happens and what stays, as disable and logout do i
     assert.match(disconnectWords('keepplain.com', { limits: true }).happens.join(' '), /Plan limits records: it stops recording: your own status line in Claude Code is put back, and the samples stay\. Connecting again does not start it; Plan limits does\./);
     assert.match(w.happens.join(' '), /If Plan limits records, it stops recording/);
     assert.doesNotMatch(w.happens.join(' '), /goes on recording|limits uninstall/);
-    assert.doesNotMatch(disconnectWords('keepplain.com', { limits: false }).happens.join(' '), /Plan limits/);
+    assert.doesNotMatch(disconnectWords('keepplain.com', { limits: false, sharing: false }).happens.join(' '), /Plan limits|stops recording/);
     assert.match(w.stays.join(' '), /your drafts and Builds/);
+    // Send my numbers: neither disable nor logout turns it off; said when on, or when not known; not when off.
+    const on = disconnectWords('keepplain.com', { sharing: true }).happens.join(' ');
+    assert.match(on, /“Send my numbers” stays on: nothing is sent while you are signed out, but once you sign in and connect again, the day’s numbers go again .* from the samples kept here, Claude Code’s too\. To stop that, turn it off on Plan limits first\./);
+    assert.match(w.happens.join(' '), /If “Send my numbers” is on, it stays on/);
+    assert.doesNotMatch(disconnectWords('keepplain.com', { sharing: false }).happens.join(' '), /Send my numbers/);
     assert.match(read('screens/settings.js'), /openModal\(\{\s*id: 'disconnect'/);
 });

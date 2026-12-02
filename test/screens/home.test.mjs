@@ -95,6 +95,36 @@ test('a recent session opens that session; a waiting line opens where it is deci
     app.close();
 });
 
+test('no agent connected and no session: the one line says to connect an agent below', async () => {
+    const answers = typicalAnswers();
+    answers.status = { ...answers.status, agents: answers.status.agents.map((a) => ({ ...a, connected: false })) };
+    answers['sessions.list'] = { sessions: [], total: 0, found: 0 };
+    const app = await home(answers);
+    assert.match(app.text('.home'), /No sessions yet: connect an agent below, and each session shows up here as it ends\./);
+    app.close();
+});
+
+test('the memory tile’s “N wait for you” opens the Memory inbox, not the questions of Tasks', async () => {
+    const app = await home();
+    const waiting = app.$('[data-action="home-inbox"]');
+    assert.match(app.text(waiting), /^\d+ wait for you$/);
+    app.clearLog();
+    await app.click(waiting);
+    assert.equal(app.screen(), 'memory');
+    assert.ok(app.calls('memory.inbox').length > 0, 'the inbox read');
+    assert.equal(app.calls('tasks.doubts').length, 0, 'not the questions about tasks');
+    app.close();
+});
+
+test('an import of past sessions going on: how far, how many shared with a team, and Stop', async () => {
+    const answers = typicalAnswers();
+    answers.status = { ...answers.status, past_import: { status: 'running', total: 40, sent: 12, skipped: 2, failed: 1, shared: 5, left: 25, active: true } };
+    const app = await home(answers);
+    assert.match(app.text('.home'), /Importing your past sessions: 15 of 40 12 imported, 5 of them shared with a team\. Oldest first, one every 15 seconds/);
+    assert.ok(app.has('[data-action="past-stop"]'));
+    app.close();
+});
+
 test('back on Home after another screen: read again, and the same rows', async () => {
     const app = await home();
     const first = recentTitles(app);

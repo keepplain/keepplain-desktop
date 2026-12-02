@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SERVE_METHODS } from '../src/main/api.mjs';
 import { usageAnswer } from '../src/main/prefs.mjs';
-import { QUESTION, countable, dayStatus, forgetText, questionHtml, reportHtml, statusLine, usageLeaves, usageQuestionNeeded } from '../src/renderer/usage-view.js';
+import { QUESTION, countable, dayStatus, forgetText, questionHtml, reportHtml, statusLine, usageQuestionNeeded } from '../src/renderer/usage-view.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RENDERER = join(HERE, '..', 'src', 'renderer');
@@ -24,8 +24,10 @@ const NOTES = { v: 'The version of this report format.', day: 'The day (UTC) the
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('the question: the site’s words, both answers the same kind of button, nothing picked, an example on request', () => {
-    const html = questionHtml();
-    assert.match(text(html), /Help us make KeepPlain better\? Once a day, the app can send us a short report: .* It never includes your sessions, code, file names or what you search for\. You can see every report before it goes, and turn this off any time in Settings\./);
+    const html = questionHtml({ goes: '<p>GOES</p>' });
+    // What goes is drawn by the caller from USAGE_GOES (one source with Settings: test/screens/usage-words.test.mjs).
+    assert.match(text(html), /Help us make KeepPlain better\? GOES It never includes your sessions, code, file names or what you search for\. You can turn it off any time in Settings\./);
+    assert.doesNotMatch(text(html), /see every report before it goes|the app can send/);
     const yes = html.match(/<button class="([^"]*)" data-action="usage-yes"/)[1];
     const no = html.match(/<button class="([^"]*)" data-action="usage-no"/)[1];
     assert.equal(yes, no, 'equal weight');
@@ -122,8 +124,6 @@ test('no screen says that nothing leaves the computer: what it says is of the se
     const claims = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/Nothing (?:is sent|leaves)[^'`"<]*/g)].map((m) => `${f.slice(RENDERER.length)}: ${m[0]}`));
     // The one left is true with the reports on: nothing is sent while setting up (the question comes after it).
     assert.deepEqual(claims.filter((c) => !/Nothing is sent while setting up/.test(c)), []);
-    assert.equal(usageLeaves(false), '');
-    assert.match(usageLeaves(true), /daily usage report goes too.*never your sessions, code or searches/);
 });
 
 test('the bridge lets through the usage and builds methods the app calls', () => {
