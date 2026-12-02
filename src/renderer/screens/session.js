@@ -567,11 +567,12 @@ async function resumeHere(where) {
     if (state.session !== sv) return;
     sv.resuming = false;
     render();
+    // Only what this app knows: the link went to the app, the terminal opened with the command. Whether the conversation
+    // opens (archived, another account) is the app's to say; whether the agent goes on, the window's to show.
     if (where === 'app') {
-        // Only that the link went to the app: whether it opens the conversation (archived, another account) is the app's to say.
         if (r?.ok) toast(`Sent to the ${way.app.name} app: it shows the conversation, or says why it cannot.`);
         else toast(`Could not hand it to the ${way.app.name} app: ${r?.error ?? 'no answer'}.`, 'bad');
-    } else if (r?.ok) toast(`A terminal opened in ${way.folder}: ${way.name} goes on there.`);
+    } else if (r?.ok) toast(`A terminal opened in ${way.folder} with ${way.name}’s command. What it says stays in that window.`);
     else toast(`Could not open a terminal: ${r?.error ?? 'no answer'}. Copy the command instead.`, 'bad');
     // The one used goes first from now on (main keeps it for the agent): the head asks again.
     if (r?.ok) loadResume(sv);

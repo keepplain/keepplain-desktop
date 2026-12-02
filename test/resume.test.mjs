@@ -3,14 +3,21 @@
 // nothing but a UUID reaches a command.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commandLine, isAppLink, launchPlan, resumeWay } from '../src/main/resume.mjs';
+import { commandLine, isAppLink, launchPlan, resumeWay, toldCommand } from '../src/main/resume.mjs';
 import { resumeFirst, setResumeFirst } from '../src/main/prefs.mjs';
 
 const ID = '676ab013-9b51-4ebc-9ad1-76da5beab226';
 const FOLDER = 'C:\\work\\shop-site';
 const CLAUDE = 'C:\\Users\\dana\\.local\\bin\\claude.exe';
 const CODEX = 'C:\\Users\\dana\\.codex\\plugins\\.plugin-appserver\\codex.exe';
-const AGENTS = [{ id: 'claude-code', cli: CLAUDE }, { id: 'codex', cli: CODEX }, { id: 'cursor', cli: 'C:\\bin\\cursor-agent.exe' }];
+const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+// As keepplain's status gives them from step 22: cli the program for plugins, resume the command for a terminal
+// (Codex's own copy from its app: --no-daemon).
+const AGENTS = [
+    { id: 'claude-code', cli: CLAUDE, resume: [CLAUDE, '--resume', '{session}'] },
+    { id: 'codex', cli: CODEX, resume: [CODEX, 'resume', '--no-daemon', '{session}'] },
+    { id: 'cursor', cli: 'C:\\bin\\cursor-agent.exe', resume: null },
+];
 const here = (...folders) => ({ isDir: (p) => folders.includes(p), platform: 'win32' });
 const session = (more = {}) => ({ id: ID, agent: 'claude-code', cwd: FOLDER, started_by: null, ...more });
 
@@ -20,9 +27,11 @@ test('Claude Code: its program as keepplain found it, --resume and the id, start
     assert.equal(way.why, null);
     const plan = launchPlan(way, { platform: 'win32', env: { A: '1', SystemRoot: 'C:\\Windows' } });
     // Windows' start opens the console: the agent's stdin, stdout and stderr are that console (resume.mjs says why;
-    // the run below shows it). cmd.exe by its full path reads a line of checked values only.
+    // the run below shows it). What start opens is PowerShell that stays (-NoExit), running the line Copy command
+    // gives: the window outlives the agent. cmd.exe by its full path reads a line of checked values only.
     assert.equal(plan.file, 'C:\\Windows\\System32\\cmd.exe');
-    assert.deepEqual(plan.args, ['/d', '/v:off', '/s', '/c', `"start "" /D "${FOLDER}" "${CLAUDE}" --resume ${ID}"`]);
+    assert.deepEqual(plan.args, ['/d', '/v:off', '/s', '/c', `"start "" /D "${FOLDER}" "${PS}" -NoLogo -NoExit -Command "${way.line}""`]);
+    assert.equal(way.line, `Set-Location -LiteralPath '${FOLDER}'; & '${CLAUDE}' --resume ${ID}`);
     assert.equal(plan.options.windowsVerbatimArguments, true);
     assert.equal(plan.options.cwd, FOLDER);
     assert.equal(plan.options.shell, undefined);
@@ -31,32 +40,112 @@ test('Claude Code: its program as keepplain found it, --resume and the id, start
     assert.equal(plan.wait, true);
 });
 
-test('Codex: codex resume and the id, in the session’s folder (the Codex app’s own copy when that is what was found)', () => {
+test('Codex: the command keepplain gives, the id in its place (its app’s own copy: resume --no-daemon), in the session’s folder', () => {
     const way = resumeWay(session({ agent: 'codex' }), AGENTS, here(FOLDER));
+    assert.deepEqual([way.program, ...way.args], [CODEX, 'resume', '--no-daemon', ID]);
+    assert.equal(way.line, `Set-Location -LiteralPath '${FOLDER}'; & '${CODEX}' resume --no-daemon ${ID}`);
     const plan = launchPlan(way, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
-    assert.equal(plan.args.at(-1), `"start "" /D "${FOLDER}" "${CODEX}" resume ${ID}"`);
+    assert.equal(plan.args.at(-1), `"start "" /D "${FOLDER}" "${PS}" -NoLogo -NoExit -Command "Set-Location -LiteralPath '${FOLDER}'; & '${CODEX}' resume --no-daemon ${ID}""`);
     assert.equal(way.name, 'Codex');
+    // The command is keepplain's, not cli (the program for plugins): a Codex in PATH, without the flag.
+    const inPath = resumeWay(session({ agent: 'codex' }), [{ id: 'codex', cli: CODEX, resume: ['C:\\tools\\codex.exe', 'resume', '{session}'] }], here(FOLDER));
+    assert.deepEqual([inPath.program, ...inPath.args], ['C:\\tools\\codex.exe', 'resume', ID]);
 });
 
-// The agent in a terminal it can talk in: a console program stands in for it and writes whether its stdin, stdout and
-// stderr are a console. It opens a console window for a moment, so it runs only when asked (KEEPPLAIN_TEST_CONSOLE=1,
-// on Windows, with the stand-in built: scratchpad fake-agent, KEEPPLAIN_TEST_CONSOLE_AGENT its path).
-test('Windows: the agent started this way has a console for its stdin, stdout and stderr', { skip: !(process.platform === 'win32' && process.env.KEEPPLAIN_TEST_CONSOLE === '1' && process.env.KEEPPLAIN_TEST_CONSOLE_AGENT) && 'opens a console window: KEEPPLAIN_TEST_CONSOLE=1' }, async () => {
-    const { spawn } = await import('node:child_process');
+test('no program of the agent for a terminal (false), or keepplain does not know (null, not said): no terminal, no command; the app still', () => {
+    const none = resumeWay(session({ agent: 'codex', started_in: 'app' }), [{ id: 'codex', cli: CODEX, resume: false }], { ...here(FOLDER), hasHandler: (s) => s === 'codex:' });
+    assert.equal(none.open, false);
+    assert.equal(none.line, null);
+    assert.equal(none.program, null);
+    assert.deepEqual(none.app, { name: 'Codex', url: `codex://threads/${ID}` });
+    assert.equal(none.first, 'app');
+    const noneAlone = resumeWay(session({ agent: 'codex' }), [{ id: 'codex', cli: CODEX, resume: false }], here(FOLDER));
+    assert.equal(noneAlone.why, 'No program of Codex on this computer can continue it in a terminal.');
+    for (const agents of [[{ id: 'claude-code', cli: CLAUDE, resume: null }], [{ id: 'codex', cli: CODEX, resume: null }], []]) {
+        const way = resumeWay(session({ agent: agents[0]?.id ?? 'claude-code' }), agents, here(FOLDER));
+        assert.equal(way.open, false, JSON.stringify(agents));
+        assert.equal(way.line, null);
+        assert.equal(way.why, 'KeepPlain does not know how to continue it in a terminal on this computer.');
+    }
+});
+
+test('a command keepplain gives is taken only as this app would make it: else no terminal and no command', () => {
+    for (const resume of [
+        ['claude.exe', '--resume', '{session}'], // not by its full path
+        [CLAUDE, '--resume'], // no place for the id
+        [CLAUDE, '{session}', '{session}'], // two
+        [CLAUDE, '--resume', '{session}', '--x=1'], // an argument of another kind
+        [CLAUDE, '--resume', '{session}', 'a b'],
+        [CLAUDE, '--resume', '{session}', '&calc'],
+        [CLAUDE, '--resume', 7, '{session}'],
+        [CLAUDE],
+        `${CLAUDE} --resume {session}`,
+        { 0: CLAUDE },
+        true,
+    ]) {
+        const way = resumeWay(session(), [{ id: 'claude-code', cli: CLAUDE, resume }], here(FOLDER));
+        assert.equal(way.open, false, JSON.stringify(resume));
+        assert.equal(way.line, null, JSON.stringify(resume));
+        assert.equal(toldCommand(resume, ID), null, JSON.stringify(resume));
+    }
+    assert.equal(toldCommand([CLAUDE, '--resume', '{session}'], 'not-a-uuid'), null);
+    assert.equal(toldCommand(false, ID), false);
+});
+
+test('a program before step 22 (no resume field): its cli and the arguments the app knows, as before', () => {
+    const way = resumeWay(session({ agent: 'codex' }), [{ id: 'codex', cli: CODEX }], here(FOLDER));
+    assert.deepEqual([way.program, ...way.args], [CODEX, 'resume', ID]);
+    assert.equal(way.open, true);
+    // Not found by it: the command by the agent's name, to copy.
+    const notFound = resumeWay(session(), [{ id: 'claude-code', cli: null }], here(FOLDER));
+    assert.equal(notFound.open, false);
+    assert.equal(notFound.line, `Set-Location -LiteralPath '${FOLDER}'; claude --resume ${ID}`);
+    assert.match(notFound.why, /Claude Code was not found on this computer/);
+});
+
+// The agent in a terminal it can talk in, and the window still there when it has ended: a console program stands in
+// for it, writes whether its stdin, stdout and stderr are a console, prints a line and ends with 1 (an agent that
+// could not go on). The window shows on the screen for a few seconds and is then closed by pid (the shell holding it,
+// and any terminal host started for it), so it runs only when asked (KEEPPLAIN_TEST_CONSOLE=1, on Windows, with the
+// stand-in built: scratchpad fake-console, KEEPPLAIN_TEST_CONSOLE_AGENT its path).
+test('Windows: the agent has a console for its stdin, stdout and stderr, and the window stays after it ended with 1', { skip: !(process.platform === 'win32' && process.env.KEEPPLAIN_TEST_CONSOLE === '1' && process.env.KEEPPLAIN_TEST_CONSOLE_AGENT) && 'opens a console window: KEEPPLAIN_TEST_CONSOLE=1' }, async () => {
+    const { execFileSync, spawn } = await import('node:child_process');
     const { existsSync, readFileSync, rmSync } = await import('node:fs');
     const { dirname, join } = await import('node:path');
+    const ps = (script, env = {}) => execFileSync('powershell.exe', ['-NoProfile', '-Command', `${script}; exit 0`], { encoding: 'utf8', env: { ...process.env, ...env } }).trim().split(/\r?\n/).filter(Boolean);
+    const hosts = () => new Set(ps("Get-Process WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"));
     const agent = process.env.KEEPPLAIN_TEST_CONSOLE_AGENT;
     const log = join(dirname(agent), 'started.txt');
     rmSync(log, { force: true });
     const folder = dirname(agent);
+    const before = hosts();
     const plan = launchPlan({ program: agent, folder, args: ['--resume', ID] }, { platform: 'win32', env: process.env });
     const code = await new Promise((resolve, reject) => spawn(plan.file, plan.args, plan.options).once('error', reject).once('exit', resolve));
-    assert.equal(code, 0);
-    for (let i = 0; i < 100 && !existsSync(log); i++) await new Promise((r) => setTimeout(r, 100));
-    const line = readFileSync(log, 'utf8');
-    assert.match(line, new RegExp(`args=\\[--resume\\|${ID}\\]`));
-    assert.match(line, /stdin=console\tstdout=console\tstderr=console/);
-    assert.ok(line.includes(`cwd=${folder}`), line);
+    let holders = [];
+    try {
+        assert.equal(code, 0);
+        for (let i = 0; i < 150 && !existsSync(log); i++) await new Promise((r) => setTimeout(r, 100));
+        // The agent has ended (with 1); seconds later the shell that ran it still holds the window (found first, so a
+        // failing check below still closes it).
+        await new Promise((r) => setTimeout(r, 2500));
+        holders = ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*-NoExit*' -and $_.CommandLine.Contains($env:NEEDLE) } | ForEach-Object { $_.ProcessId }", { NEEDLE: agent.replace(/'/g, "''") });
+        const line = readFileSync(log, 'utf8');
+        assert.match(line, new RegExp(`args=\\[--resume\\|${ID}\\]`));
+        assert.match(line, /stdin=console\tstdout=console\tstderr=console/);
+        assert.ok(line.includes(`cwd=${folder}`), line);
+        assert.equal(holders.length, 1, 'the shell holding the window');
+        assert.ok(line.includes(`parent=${holders[0]}`), `the agent ran in that shell: ${line}`);
+    } finally {
+        // Closed by pid; a host that ended with the shell in the meantime is already closed.
+        const close = (pid, tree) => {
+            try {
+                execFileSync('taskkill', ['/pid', pid, ...(tree ? ['/t'] : []), '/f'], { stdio: 'ignore' });
+            } catch {}
+        };
+        for (const pid of holders) close(pid, true);
+        await new Promise((r) => setTimeout(r, 800));
+        for (const pid of hosts()) if (!before.has(pid)) close(pid, false);
+    }
 });
 
 test('the command to copy: into the folder, then the program by its path; a quote in the folder stays the folder’s', () => {
@@ -96,13 +185,6 @@ test('whether its file is there, unknown to the program (null) or not said (a pr
     }
 });
 
-test('the agent not found on this computer: no terminal to open, the command to copy, and that said', () => {
-    const way = resumeWay(session(), [{ id: 'claude-code', cli: null }], here(FOLDER));
-    assert.equal(way.open, false);
-    assert.equal(way.line, `Set-Location -LiteralPath '${FOLDER}'; claude --resume ${ID}`);
-    assert.match(way.why, /Claude Code was not found on this computer/);
-});
-
 test('an agent with no confirmed way (Cursor, Pi, Antigravity): no way at all, no words', () => {
     for (const agent of ['cursor', 'pi', 'antigravity']) assert.equal(resumeWay(session({ agent }), AGENTS, here(FOLDER)), null);
 });
@@ -115,25 +197,33 @@ test('an id with anything more than a UUID never reaches a command', () => {
     assert.ok(launchPlan({ program: CLAUDE, folder: FOLDER, args: ['--resume', `${ID}&calc`] }, { platform: 'win32' }).error);
 });
 
-test('an agent from npm (.cmd): the same start, in a console of its own; a program or folder cmd.exe would read is refused', () => {
+test('an agent from npm (.cmd): the same PowerShell that stays; " % or a line break in a program or folder is refused, the rest is read as itself', () => {
     const cmd = 'C:\\Users\\dana\\AppData\\Roaming\\npm\\codex.cmd';
     const plan = launchPlan({ program: cmd, folder: FOLDER, args: ['resume', ID] }, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
     assert.equal(plan.file, 'C:\\Windows\\System32\\cmd.exe');
-    assert.deepEqual(plan.args, ['/d', '/v:off', '/s', '/c', `"start "" /D "${FOLDER}" "${cmd}" resume ${ID}"`]);
+    assert.deepEqual(plan.args, ['/d', '/v:off', '/s', '/c', `"start "" /D "${FOLDER}" "${PS}" -NoLogo -NoExit -Command "Set-Location -LiteralPath '${FOLDER}'; & '${cmd}' resume ${ID}""`]);
     assert.equal(plan.options.windowsVerbatimArguments, true);
-    for (const [program, folder] of [['C:\\x%PATH%\\codex.cmd', FOLDER], ['C:\\a"b\\claude.exe', FOLDER], [CLAUDE, 'C:\\work\\100%done'], [CLAUDE, 'C:\\work\\a"&calc&"'], [CLAUDE, 'C:\\work\\wow!']]) {
+    // cmd.exe reads " and % even inside quotes: refused.
+    for (const [program, folder] of [['C:\\x%PATH%\\codex.cmd', FOLDER], ['C:\\a"b\\claude.exe', FOLDER], [CLAUDE, 'C:\\work\\100%done'], [CLAUDE, 'C:\\work\\a"&calc&"'], [CLAUDE, 'C:\\work\\a\r\nb']]) {
         assert.ok(launchPlan({ program, folder, args: ['resume', ID] }, { platform: 'win32' }).error, `${program} in ${folder}`);
     }
     assert.ok(launchPlan({ program: 'C:\\tools\\codex.ps1', folder: FOLDER, args: ['resume', ID] }, { platform: 'win32' }).error);
+    // Inside its quotes (and with /v:off) cmd.exe reads ! ^ & ( ) as themselves; in PowerShell's literal strings each
+    // quote, ' or ’, is doubled (run: a folder "odd (x86) & ^co! it's" started the stand-in there).
+    const odd = launchPlan({ program: 'C:\\Program Files (x86)\\a&b\\claude.exe', folder: 'C:\\work\\dana’s ^site! $(x)', args: ['--resume', ID] }, { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
+    assert.equal(odd.args.at(-1), `"start "" /D "C:\\work\\dana’s ^site! $(x)" "${PS}" -NoLogo -NoExit -Command "Set-Location -LiteralPath 'C:\\work\\dana’’s ^site! $(x)'; & 'C:\\Program Files (x86)\\a&b\\claude.exe' --resume ${ID}""`);
 });
 
-test('macOS and Linux (by the code, not run there): Terminal with the quoted line; the first terminal found, given each argument apart', () => {
+test('macOS and Linux (by the code, not run there): Terminal with the quoted line; the first terminal found, a shell that runs the agent and stays', () => {
     const mac = launchPlan({ program: '/usr/local/bin/claude', folder: '/Users/dana/shop "site"', args: ['--resume', ID] }, { platform: 'darwin' });
     assert.equal(mac.file, '/usr/bin/osascript');
     assert.match(mac.args[1], new RegExp(`do script "cd '/Users/dana/shop \\\\"site\\\\"' && '/usr/local/bin/claude' --resume ${ID}"`));
-    const linux = launchPlan({ program: '/usr/bin/codex', folder: '/home/dana/site', args: ['resume', ID] }, { platform: 'linux', find: (n) => (n === 'konsole' ? '/usr/bin/konsole' : null) });
-    assert.deepEqual([linux.file, ...linux.args], ['/usr/bin/konsole', '-e', '/usr/bin/codex', 'resume', ID]);
-    assert.equal(linux.options.cwd, '/home/dana/site');
+    // A terminal given a program closes with it: the program given is /bin/sh, which runs the agent and then the
+    // person's shell; the folder, the program and the id are its arguments, never words of its script.
+    const linux = launchPlan({ program: "/home/dana/bin/it's codex", folder: '/home/dana/site; rm -rf x', args: ['resume', ID] }, { platform: 'linux', find: (n) => (n === 'konsole' ? '/usr/bin/konsole' : null) });
+    assert.deepEqual([linux.file, ...linux.args], ['/usr/bin/konsole', '-e', '/bin/sh', '-c', 'cd -- "$1" && shift && "$@"; exec "${SHELL:-/bin/sh}"', 'sh', '/home/dana/site; rm -rf x', "/home/dana/bin/it's codex", 'resume', ID]);
+    assert.equal(launchPlan({ program: '/usr/bin/codex', folder: '/home/dana/site', args: ['resume', ID] }, { platform: 'linux', find: (n) => (n === 'gnome-terminal' ? '/usr/bin/gnome-terminal' : null) }).args.slice(0, 3).join(' '), '-- /bin/sh -c');
+    assert.equal(linux.options.cwd, '/home/dana/site; rm -rf x');
     assert.match(launchPlan({ program: '/usr/bin/codex', folder: '/home/dana/site', args: ['resume', ID] }, { platform: 'linux' }).error, /No terminal/);
 });
 

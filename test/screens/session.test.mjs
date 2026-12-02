@@ -303,7 +303,7 @@ test('Continue in Claude Code: the app is asked by the session’s id alone, and
     assert.equal(app.$$('.sv-resume-why').length, 0);
     await app.click('[data-action="sv-resume"]');
     assert.deepEqual(app.calls('resume'), [{ id: ID() }]);
-    assert.match(app.text('.toasts, .toast, body'), /A terminal opened in C:\\work\\shop-site: Claude Code goes on there\./);
+    assert.match(app.text('.toasts, .toast, body'), /A terminal opened in C:\\work\\shop-site with Claude Code’s command\. What it says stays in that window\./);
     await app.click('[data-action="sv-resume-copy"]');
     assert.deepEqual(app.clipboard, [LINE(ID())]);
     app.close();
