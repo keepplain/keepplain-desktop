@@ -2,7 +2,7 @@
 // id; its ways to look at it (tool calls, changes, prompts) each asking the program; find in it; back; a failure.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fail, missing, openApp } from '../dom/app.mjs';
+import { fail, missing, openApp, raw } from '../dom/app.mjs';
 import { paged, result, typicalAnswers } from '../dom/answers.mjs';
 import { bestTitle } from '../../src/renderer/sessions-view.js';
 
@@ -284,5 +284,112 @@ test('tool calls without subagents: one number, no note', async () => {
     assert.equal(app.text(app.$$('.sv-fig').find((f) => /tool call/.test(f.textContent))), '913 tool calls');
     await mode(app, 'calls');
     assert.match(app.text('.sv-mode-head'), /^913 tool calls, 9 failed\. Open one/);
+    app.close();
+});
+
+/* The owner: "из программы открывалась нужная сессия codex или claude code" — "делай кнопку". */
+
+const LINE = (id) => `Set-Location -LiteralPath 'C:\\work\\shop-site'; & 'C:\\bin\\claude.exe' --resume ${id}`;
+
+test('Continue in Claude Code: the app is asked by the session’s id alone, and opens it; Copy command gives the line', async () => {
+    const answers = sessionAnswers();
+    answers.resumeWay = raw({ agent: 'claude-code', name: 'Claude Code', folder: 'C:\\work\\shop-site', program: 'C:\\bin\\claude.exe', args: ['--resume', ID()], line: LINE(ID()), open: true, why: null, app: null, first: 'terminal' });
+    answers.resume = raw({ ok: true });
+    const app = await session(answers);
+    // Only the id goes to the app: the program, the folder and the arguments are its own to find.
+    assert.deepEqual(app.calls('resumeWay'), [{ id: ID() }]);
+    assert.equal(app.text('[data-action="sv-resume"]'), 'Continue in Claude Code');
+    assert.match(app.$('[data-action="sv-resume"]').title, /Opens a terminal in C:\\work\\shop-site and runs: /);
+    assert.equal(app.$$('.sv-resume-why').length, 0);
+    await app.click('[data-action="sv-resume"]');
+    assert.deepEqual(app.calls('resume'), [{ id: ID() }]);
+    assert.match(app.text('.toasts, .toast, body'), /A terminal opened in C:\\work\\shop-site: Claude Code goes on there\./);
+    await app.click('[data-action="sv-resume-copy"]');
+    assert.deepEqual(app.clipboard, [LINE(ID())]);
+    app.close();
+});
+
+test('a session that cannot go on (a subagent’s): no button, no command, and why in words; no way at all: nothing', async () => {
+    const answers = sessionAnswers();
+    answers.resumeWay = raw({ agent: 'codex', name: 'Codex', folder: null, program: null, args: ['resume', ID()], line: null, open: false, why: 'It is a subagent’s session: it goes on only within the session that started it.', app: null, first: 'terminal' });
+    const app = await session(answers);
+    assert.equal(app.$$('[data-action="sv-resume"]').length, 0);
+    assert.equal(app.$$('[data-action="sv-resume-copy"]').length, 0);
+    assert.equal(app.text('.sv-resume-why'), 'It is a subagent’s session: it goes on only within the session that started it.');
+    app.close();
+
+    const none = await session();
+    assert.equal(none.$$('.sv-resume').length, 0);
+    none.close();
+});
+
+test('the agent not found here: the command to copy and why; a terminal that would not open is said, not hidden', async () => {
+    const answers = sessionAnswers();
+    answers.resumeWay = raw({ agent: 'claude-code', name: 'Claude Code', folder: 'C:\\work\\shop-site', program: null, args: ['--resume', ID()], line: LINE(ID()), open: false, why: 'Claude Code was not found on this computer: copy the command to run it where it is.', app: null, first: 'terminal' });
+    const app = await session(answers);
+    assert.equal(app.$$('[data-action="sv-resume"]').length, 0);
+    assert.ok(app.$('[data-action="sv-resume-copy"]'));
+    assert.match(app.text('.sv-resume-why'), /Claude Code was not found on this computer/);
+    app.close();
+
+    const failing = sessionAnswers();
+    failing.resumeWay = raw({ agent: 'claude-code', name: 'Claude Code', folder: 'C:\\work\\shop-site', program: 'C:\\bin\\claude.exe', args: ['--resume', ID()], line: LINE(ID()), open: true, why: null, app: null, first: 'terminal' });
+    failing.resume = raw({ ok: false, error: 'spawn EACCES' });
+    const other = await session(failing);
+    await other.click('[data-action="sv-resume"]');
+    assert.match(other.text('.toasts, .toast, body'), /Could not open a terminal: spawn EACCES\. Copy the command instead\./);
+    other.close();
+});
+
+/* The owner: "Я ждал что откроется нужная сессия в приложении а не в терминале"; "если приложения нет - в терминале";
+   the place chosen last: "запоминать". */
+
+const CONVERSATION = 'local_0f3c2a8e-7d1b-4c55-9a7e-2b6f1d9c4e10';
+
+/** A way with the app's conversation and a terminal, its order as main keeps it: $kept.first, changed by each press. */
+function bothWays(answers, kept) {
+    answers.resumeWay = () => raw({ agent: 'claude-code', name: 'Claude Code', folder: 'C:\\work\\shop-site', program: 'C:\\bin\\claude.exe', args: ['--resume', ID()], line: LINE(ID()), open: true, why: null, app: { name: 'Claude', url: `claude://claude.ai/epitaxy/${CONVERSATION}` }, first: kept.first });
+    answers.resumeInApp = () => ((kept.first = 'app'), raw({ ok: true }));
+    answers.resume = () => ((kept.first = 'terminal'), raw({ ok: true }));
+}
+const order = (app) => app.$$('.sv-resume-row button').map((b) => `${b.textContent.trim()}${b.classList.contains('ghost') ? '' : ' (main)'}`);
+
+test('a conversation of the Claude app: Open in Claude first, the terminal beside it, quieter, and why both would write', async () => {
+    const answers = sessionAnswers();
+    const kept = { first: 'app' };
+    bothWays(answers, kept);
+    const app = await session(answers);
+    assert.deepEqual(order(app), ['Open in Claude (main)', 'In a terminal', 'Copy command']);
+    assert.match(app.$('[data-action="sv-resume"]').title, /If it is still open in the Claude app, both would write to it\./);
+    await app.click('[data-action="sv-resume-app"]');
+    // Only the id goes to the app: the link is made there, of its own checked parts.
+    assert.deepEqual(app.calls('resumeInApp'), [{ id: ID() }]);
+    assert.match(app.text('.toasts, .toast, body'), /Sent to the Claude app: it shows the conversation, or says why it cannot\./);
+    app.close();
+});
+
+test('the place used last goes first: the terminal pressed beside the app, it leads; the app pressed again, it leads', async () => {
+    const answers = sessionAnswers();
+    const kept = { first: 'app' };
+    bothWays(answers, kept);
+    const app = await session(answers);
+    await app.click('[data-action="sv-resume"]');
+    await app.settle();
+    // The way asked again after the press: main keeps the choice, the head shows it.
+    assert.equal(app.calls('resumeWay').length, 2);
+    assert.deepEqual(order(app), ['In a terminal (main)', 'Open in Claude', 'Copy command']);
+    await app.click('[data-action="sv-resume-app"]');
+    await app.settle();
+    assert.deepEqual(order(app), ['Open in Claude (main)', 'In a terminal', 'Copy command']);
+    app.close();
+});
+
+test('no app (not installed, or no conversation in it): the terminal is the one way, said as before', async () => {
+    const answers = sessionAnswers();
+    answers.resumeWay = raw({ agent: 'claude-code', name: 'Claude Code', folder: 'C:\\work\\shop-site', program: 'C:\\bin\\claude.exe', args: ['--resume', ID()], line: LINE(ID()), open: true, why: null, app: null, first: 'terminal' });
+    const app = await session(answers);
+    assert.deepEqual(order(app), ['Continue in Claude Code (main)', 'Copy command']);
+    assert.equal(app.$$('[data-action="sv-resume-app"]').length, 0);
+    assert.doesNotMatch(app.$('[data-action="sv-resume"]').title, /both would write/);
     app.close();
 });

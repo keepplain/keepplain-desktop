@@ -81,6 +81,27 @@
 .sv-head .sv-link-to .clip {
     max-width: 48ch;
 }
+/* Continue in its agent (resume-view.js): the buttons in a row, why under them, beside Send. */
+.sv-head .head-actions {
+    align-items: flex-start;
+}
+.sv-resume {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--s1);
+}
+.sv-resume-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s2);
+}
+.sv-resume-why {
+    max-width: 38ch;
+    margin: 0;
+    text-align: right;
+}
 .sv-kids-toggle {
     color: var(--muted);
     white-space: normal;

@@ -170,6 +170,8 @@ export function typicalAnswers() {
         whoami: { username: out.status.account?.username ?? 'tester' },
         init: raw({ cli: { path: 'keepplain.exe', version: out.status.version }, cliError: null, app: '0.4.0', platform: 'win32' }),
         updateState: raw({ state: 'idle' }),
+        // How a session goes on in its agent (main.mjs): none, unless a test gives one.
+        resumeWay: raw(null),
         cloudAnswer: raw({ answer: 'off', at: '2026-11-20T10:00:00.000Z' }),
         usageAnswer: raw({ answer: 'off', at: '2026-11-20T10:00:00.000Z' }),
         blameOpened: raw([]),

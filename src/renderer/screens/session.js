@@ -20,7 +20,7 @@ import { LOCALE, agentName, alertHtml, esc, icon, mark, plural } from '../lib/ht
 import { startedWords } from '../session-tree.js';
 import { tokens } from '../stats-view.js';
 import { visibleRange } from '../lib/vlist.js';
-import { render, serve, siteHost, state, toast } from '../core.js';
+import { call, render, serve, siteHost, state, toast } from '../core.js';
 import { serves, turnOn, newerHtml } from '../parts/local-index.js';
 import { onBuildsChanged, refreshBuilds } from '../parts/sent.js';
 import { countAction } from '../parts/usage.js';
@@ -35,6 +35,7 @@ import { TOC_W, room, tocWidth } from '../room.js';
 import { markTerms } from '../search-view.js';
 import { UNDO_METHOD, withdrawOutcome } from '../tasks-view.js';
 import { openConfirm } from './confirm.js';
+import { resumeHtml } from '../resume-view.js';
 import { openBlame } from '../blame-link.js';
 import { openTask } from '../task-link.js';
 
@@ -516,6 +517,7 @@ async function loadSession() {
     // Sent from here: the site asked what became of it (builds.changed answers; at most once a minute).
     if (info.session?.sent) refreshBuilds();
     loadLinks(sv);
+    loadResume(sv);
     if (info.stats?.files || serves('sessions.changes')) loadFiles(sv);
     // A search hit or a change in a subagent no call starts (cursor null): its block is in the group after the last
     // turn (the program gives the last turn as the hit's cursor; Blame, the turn of the change, which is no call of it).
@@ -534,6 +536,45 @@ async function loadSession() {
     const mode = sv.restoreMode;
     sv.restoreMode = null;
     if (mode && mode !== 'conversation') setMode(mode);
+}
+
+/** How it goes on in its agent (main.mjs resumeWay: from the index and this computer, by its id only); null: no way. */
+async function loadResume(sv) {
+    let way = null;
+    try {
+        way = await call('resumeWay', { id: sv.id });
+    } catch {
+        way = null;
+    }
+    if (state.session !== sv) return;
+    sv.resume = way ?? null;
+    render();
+}
+
+/** A terminal in its folder with its agent's resume command; what went wrong, in a toast. */
+async function resumeHere(where) {
+    const sv = state.session;
+    const way = sv?.resume;
+    if (!way || sv.resuming || (where === 'app' ? !way.app : !way.open)) return;
+    sv.resuming = true;
+    render();
+    let r;
+    try {
+        r = await call(where === 'app' ? 'resumeInApp' : 'resume', { id: sv.id });
+    } catch (e) {
+        r = { ok: false, error: e.message };
+    }
+    if (state.session !== sv) return;
+    sv.resuming = false;
+    render();
+    if (where === 'app') {
+        // Only that the link went to the app: whether it opens the conversation (archived, another account) is the app's to say.
+        if (r?.ok) toast(`Sent to the ${way.app.name} app: it shows the conversation, or says why it cannot.`);
+        else toast(`Could not hand it to the ${way.app.name} app: ${r?.error ?? 'no answer'}.`, 'bad');
+    } else if (r?.ok) toast(`A terminal opened in ${way.folder}: ${way.name} goes on there.`);
+    else toast(`Could not open a terminal: ${r?.error ?? 'no answer'}. Copy the command instead.`, 'bad');
+    // The one used goes first from now on (main keeps it for the agent): the head asks again.
+    if (r?.ok) loadResume(sv);
 }
 
 /* ---------- the DOM of the turns, kept across renders ---------- */
@@ -1559,7 +1600,7 @@ function headHtml(sv) {
             <div class="sv-privacy-at"><button class="sv-privacy small" type="button" data-action="sv-privacy" aria-expanded="${Boolean(sv.privacyOpen)}" aria-controls="sv-privacy-more" title="What the privacy check did, and where">${icon('shield', 'sm')}<span>${esc(privacy.line)}</span>${icon('chevron', 'sm')}</button>
                 ${sv.privacyOpen ? `<div class="sv-privacy-more small" id="sv-privacy-more">${privacy.more.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}</div>
         </div>
-        <div class="head-actions"><button class="btn sm" data-action="sv-send" title="Check what goes and who can see it before anything leaves this computer">${icon('send', 'sm')}Send…</button></div>
+        <div class="head-actions">${resumeHtml(sv.resume, { busy: sv.resuming })}<button class="btn sm" data-action="sv-send" title="Check what goes and who can see it before anything leaves this computer">${icon('send', 'sm')}Send…</button></div>
     </header>`;
 }
 
@@ -2101,6 +2142,16 @@ registerScreen({
             'sv-retry': () => retryPart(),
             'sv-index': () => turnOn(),
             'sv-send': () => sendFromHere(),
+            'sv-resume': () => resumeHere('terminal'),
+            'sv-resume-app': () => resumeHere('app'),
+            'sv-resume-copy': () => {
+                const line = state.session?.resume?.line;
+                if (!line) return;
+                navigator.clipboard?.writeText(line).then(
+                    () => toast('Copied: paste it into a terminal.'),
+                    () => toast('Could not copy: the clipboard did not take it.', 'bad'),
+                );
+            },
             // The person's answer that this session is part of its task (task_link person), taken back as Tasks' Undo
             // does (tasks.withdraw): the head shows the task it is in after that.
             'sv-withdraw': async (el) => {

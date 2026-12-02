@@ -105,3 +105,27 @@ export function blameOpened(method, params, { read, write, exists = () => true }
 
     return files;
 }
+
+/** Where a session goes on: in its agent's app, or in a terminal. */
+export const RESUME_PLACES = ['app', 'terminal'];
+
+/**
+ * Where the person last continued a session of each agent, kept across the app's runs (settings.json, resumeFirst:
+ * {agent: place}): the Session screen puts that way first where a session has both. Only the order: a place a session
+ * does not have is not offered for it, and what is kept stays.
+ *   resumeFirst(read)                      → {agent: place}, only the known places
+ *   setResumeFirst(agent, place, store)    → that kept, the other agents' as they were; null for an unknown place
+ */
+export function resumeFirst(read) {
+    const kept = read().resumeFirst;
+    if (!kept || typeof kept !== 'object') return {};
+
+    return Object.fromEntries(Object.entries(kept).filter(([agent, place]) => /^[a-z-]{1,40}$/.test(agent) && RESUME_PLACES.includes(place)));
+}
+export function setResumeFirst(agent, place, { read, write }) {
+    if (typeof agent !== 'string' || !/^[a-z-]{1,40}$/.test(agent) || !RESUME_PLACES.includes(place)) return null;
+    const next = { ...resumeFirst(read), [agent]: place };
+    write({ resumeFirst: next });
+
+    return next;
+}

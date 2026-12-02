@@ -5,16 +5,17 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, session, shell } from 'electron';
 import electronUpdater from 'electron-updater';
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './src/main/api.mjs';
 import { SCHEME, createLinks } from './src/main/link.mjs';
 import { CLI_NAME, cliEnv, ensureCli, runCli } from './src/main/cli.mjs';
 import { withSystemProxy } from './src/main/proxy.mjs';
-import { WINDOW_BACKGROUND, blameOpened, cloudAnswer, theme, themeAtStart, usageAnswer } from './src/main/prefs.mjs';
+import { WINDOW_BACKGROUND, blameOpened, cloudAnswer, resumeFirst, setResumeFirst, theme, themeAtStart, usageAnswer } from './src/main/prefs.mjs';
 import { createServeClient } from './src/main/serve.mjs';
+import { findInPath, isAppLink, launchPlan, resumeWay } from './src/main/resume.mjs';
 import { createUpdater } from './src/main/updater.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -220,12 +221,116 @@ ipcMain.handle('ct', async (event, { method, params, token } = {}) => {
         return r.response === 0;
     }
 
+    if (method === 'resumeWay') return wayToResume(params?.id);
+    if (method === 'resume') return resumeSession(params?.id);
+    if (method === 'resumeInApp') return resumeInApp(params?.id);
+
     if (!api || typeof api[method] !== 'function') throw new Error(`Unknown request ${method}.`);
     const r = await api[method](params ?? {}, send);
     if (method === 'status' && r.ok && r.result?.site) site = r.result.site;
+    if (method === 'status' && r.ok && Array.isArray(r.result?.agents)) agentsFound = r.result.agents;
 
     return r;
 });
+
+/** The agents keepplain found, from its last status ({id, cli}): the programs a session is continued with. */
+let agentsFound = null;
+
+const isDir = (path) => {
+    try {
+        return statSync(path).isDirectory();
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * How session $id goes on in its agent (src/main/resume.mjs): read here from the index and this computer, never taken
+ * from the page; null when there is no way. The page sends only the id.
+ */
+async function wayToResume(id) {
+    if (typeof id !== 'string' || !api) return null;
+    const got = await api.serve({ method: 'sessions.get', params: { id } });
+    if (!got.ok || !got.result?.session) return null;
+    const head = got.result.session;
+    // What the way rests on that does not change (agent, folder, who started it), for the press of its button: a
+    // session just opened keeps keepplain serve busy reading its turns, and the press would wait behind them.
+    const { agent, cwd, started_by, source_present, app_conversation, started_in } = head;
+    heads.set(head.id, { id: head.id, agent, cwd, started_by, source_present, app_conversation, started_in });
+    if (heads.size > 50) heads.delete(heads.keys().next().value);
+    if (!agentsFound) {
+        const status = await api.status();
+        if (status.ok && Array.isArray(status.result?.agents)) agentsFound = status.result.agents;
+    }
+
+    return wayOf(head);
+}
+
+/** The way of a head, with this computer looked at now: folders, the agents' programs and apps, the kept order. */
+const wayOf = (head) => resumeWay(head, agentsFound ?? [], {
+    isDir,
+    // The system's default app for the protocol (Windows: its registered handler; macOS: Launch Services). Its name is
+    // not relied on, only that there is one: the agent's app is installed.
+    hasHandler: (scheme) => Boolean(app.getApplicationNameForProtocol(`${scheme}//`)),
+    first: resumeFirst(readSettings),
+});
+
+/** The heads wayToResume read lately, by id (at most 50). */
+const heads = new Map();
+
+/** The way of session $id for a press of its button: the head read again only if its way was never asked. */
+async function wayForPress(id) {
+    const known = typeof id === 'string' ? heads.get(id) : null;
+    return known ? wayOf(known) : wayToResume(id);
+}
+
+/**
+ * Its conversation in the agent's app, by the link resume.mjs makes: opened only if it is one of those (isAppLink), not
+ * through openLink, which opens the site's pages only. Kept as the place this agent's sessions go on first.
+ */
+async function resumeInApp(id) {
+    const way = await wayForPress(id);
+    if (!way?.app || !isAppLink(way.app.url)) return { ok: false, error: way?.why ?? 'It cannot be opened in the agent’s app.' };
+    try {
+        await shell.openExternal(way.app.url);
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
+    setResumeFirst(way.agent, 'app', { read: readSettings, write: writeSettings });
+
+    return { ok: true };
+}
+
+/** A terminal in the session's folder running its agent's resume command: {ok} or {ok: false, error}. */
+async function resumeSession(id) {
+    // The folder and the program looked at again now.
+    const way = await wayForPress(id);
+    if (!way?.open) return { ok: false, error: way?.why ?? 'This session cannot go on from here.' };
+    const plan = launchPlan(way, { env: cliEnv(), find: (name) => findInPath(name, cliEnv(), (p) => existsSync(p) && !isDir(p)) });
+    if (plan.error) return { ok: false, error: plan.error };
+    const kept = (r) => {
+        if (r.ok) setResumeFirst(way.agent, 'terminal', { read: readSettings, write: writeSettings });
+        return r;
+    };
+
+    return new Promise((done) => {
+        const resolve = (r) => done(kept(r));
+        let child;
+        try {
+            child = spawn(plan.file, plan.args, plan.options);
+        } catch (e) {
+            return resolve({ ok: false, error: e.message });
+        }
+        child.once('error', (e) => resolve({ ok: false, error: e.message }));
+        // Windows' start and macOS's osascript end at once and say by their code whether the terminal opened; a Linux
+        // terminal runs as long as its window: started is enough.
+        if (plan.wait) child.once('exit', (code) => resolve(code === 0 ? { ok: true } : { ok: false, error: `the terminal did not start (code ${code})` }));
+        else child.once('spawn', () => {
+            child.unref();
+            resolve({ ok: true });
+        });
+    });
+}
 
 /** A page of the site in the person's browser; anything else is refused. */
 function openLink(url) {
