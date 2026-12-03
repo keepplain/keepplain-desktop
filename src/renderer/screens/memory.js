@@ -12,7 +12,8 @@ import { momentText } from '../lib/dates.js';
 import { virtualList } from '../lib/vlist.js';
 import {
     KINDS, QUOTE_STATES, addProblem, areaOf, areaWords, canUnaccept, confirmedBadge, countsHtml, decisionOutcome, editHtml, editOutcome, editedHtml, goneText, groupInbox, historyHtml, itemHtml,
-    kindBadge, memoryEmpty, mergeInbox, originHtml, putBack, projectLabel, rowHtml, sessionLink, siteHtml, sourceTurn, statusBadge, waitingTotal,
+    kindBadge, memoryEmpty, mergeInbox, originHtml, putBack, projectLabel, rowHtml, scopeDraft, scopeEditHtml, scopeHtml, scopeOf, scopeValue, sessionLink, siteHtml, sourceTurn, statusBadge,
+    waitingTotal,
 } from '../memory.js';
 import { onStatus, render, serve, state, toast } from '../core.js';
 import { countAction } from '../parts/usage.js';
@@ -27,6 +28,8 @@ const LIST_LIMIT = 1000;
 state.memory = {
     /** serve.hello's decisions: {allowed, why?}; null until it answered. */
     hello: null,
+    /** serve.hello's methods: whether this program takes memory.triggers (who gets a record). */
+    methods: [],
     /** Why the memory cannot be shown: {kind: old|failed, text}. */
     problem: null,
     loading: false,
@@ -60,6 +63,11 @@ state.memory = {
      * (the program's sentence)|null, stale: {text}|null (an agent rewrote it meanwhile), busy}.
      */
     edit: null,
+    /**
+     * Who gets a record, being chosen, one at a time (and not while its text is edited): {key (the inbox item's, or "rec"),
+     * id, version, part, label, keywords, paths (as typed), problem (the program's sentence)|null, busy}.
+     */
+    scope: null,
     /** Where an undone Accept puts its record back in the inbox: {key, at} until the inbox is read again. */
     place: null,
     /** Where the page was scrolled when a record was opened, to come back to. */
@@ -70,6 +78,8 @@ const mem = state.memory;
 const shellShown = () => !['boot', 'welcome'].includes(state.view);
 const here = () => ['memory', 'memory-record'].includes(state.view);
 const allowed = () => mem.hello?.allowed !== false;
+/** Whether this program lets the person choose who gets a record (memory.triggers, the program's step 29). */
+const canScope = () => mem.methods.includes('memory.triggers');
 
 /* ---------- reading ---------- */
 
@@ -126,6 +136,7 @@ async function loadOnce({ quiet }) {
             return render();
         }
         mem.hello = h.result.decisions ?? { allowed: true };
+        mem.methods = h.result.methods ?? [];
     }
     const inbox = await serve('memory.inbox');
     if (!inbox.ok) {
@@ -150,7 +161,21 @@ async function loadOnce({ quiet }) {
     if (state.view === 'memory-record') await loadRecord();
     Object.assign(mem, { loading: false, loaded: true });
     editMeanwhile();
+    scopeMeanwhile();
     render();
+}
+
+/**
+ * Who gets a record, being chosen, against the record as read now: the version it will name follows the record (what
+ * the person chose stays); a record no longer there to decide closes the editor.
+ */
+function scopeMeanwhile() {
+    const sc = mem.scope;
+    if (!sc) return;
+    const now = sc.key === 'rec' ? (mem.record?.id === sc.id ? mem.record.data : null) : mem.inbox?.items.get(sc.key)?.record;
+    const gone = sc.key === 'rec' ? !now || !['candidate', 'active'].includes(now.status) : !now || mem.inbox.items.get(sc.key)?.gone;
+    if (gone) mem.scope = null;
+    else sc.version = now.version;
 }
 
 /**
@@ -258,7 +283,11 @@ function undoOf(id) {
     return { id, key, at: at < 0 ? null : at };
 }
 
-const acceptedText = (record, res) => (res.superseded ? `Accepted #${record.id}: it replaces #${res.superseded}, which your agents no longer get.` : `Accepted #${record.id}: new sessions of ${areaWords(record)} get it.`);
+const acceptedText = (record, res) => {
+    if (res.superseded) return `Accepted #${record.id}: it replaces #${res.superseded}, which your agents no longer get.`;
+    const s = scopeOf(res.record ?? record);
+    return s ? `Accepted #${record.id}: new sessions of ${areaWords(record)} get it when their work is about ${s.label}.` : `Accepted #${record.id}: new sessions of ${areaWords(record)} get it.`;
+};
 
 function accept(key, record) {
     const undo = undoOf(record.id);
@@ -294,6 +323,7 @@ async function unaccept(undo) {
 /** The field for the text of $record, in place of it: $key is its inbox item's, or "rec" on its page. */
 function openEdit(key, record) {
     if (mem.busy || !record || !allowed()) return;
+    mem.scope = null;
     mem.edit = { key, id: record.id, version: record.version, base: record.text, text: record.text, problem: null, stale: null, busy: false };
     mem.notice = null;
     render();
@@ -392,6 +422,115 @@ function editRefused(e, r) {
         failed(e.key === 'rec' ? null : e.key, r);
     }
 }
+
+/* ---------- who gets a record, chosen by the person ---------- */
+
+/** The editor of who gets $record, in place of its line: $key is its inbox item's, or "rec" on its page. */
+function openScope(key, record) {
+    if (mem.busy || !record || !allowed() || !canScope()) return;
+    mem.edit = null;
+    mem.scope = { key, id: record.id, version: record.version, ...scopeDraft(record), problem: null, busy: false };
+    mem.notice = null;
+    render();
+    document.querySelector('[data-action="mm-scope-part"]:checked')?.focus();
+}
+
+function closeScope() {
+    const sc = mem.scope;
+    if (!sc || sc.busy) return;
+    mem.scope = null;
+    render();
+    (sc.key === 'rec' ? document.querySelector('[data-action="mm-rec-scope"]') : document.querySelector(`[data-action="mm-scope-open"][data-key="${CSS.escape(sc.key)}"]`))?.focus();
+}
+
+/** The record as the program answered it, in every place the inbox shows it. */
+function showRecord(record) {
+    for (const k of ['c', 'f', 'a']) {
+        const item = mem.inbox?.items.get(`${k}${record.id}`);
+        if (item) item.record = { ...item.record, ...record };
+    }
+    if (mem.record?.id === record.id && mem.record.data) mem.record.data = { ...mem.record.data, ...record };
+}
+
+/**
+ * Saves who gets the record (memory.triggers), or, with $accept, accepts the candidate with it in one step
+ * (memory.accept with triggers, at the version shown). The program's sentence on what it does not take stays beside
+ * the editor, with what the person typed.
+ */
+async function saveScope({ accept: andAccept = false } = {}) {
+    const sc = mem.scope;
+    if (!sc || sc.busy || mem.busy) return;
+    const action = andAccept ? 'mm-scope-accept' : 'mm-scope-save';
+    const triggers = scopeValue(sc);
+    const undo = undoOf(sc.id);
+    const item = sc.key === 'rec' ? null : mem.inbox?.items.get(sc.key);
+    const record = item?.record ?? (mem.record?.id === sc.id ? mem.record.data : null);
+    Object.assign(sc, { busy: true, problem: null });
+    mem.busy = { key: sc.key, action };
+    mem.notice = null;
+    render();
+    const r = andAccept ? await serve('memory.accept', { id: sc.id, version: sc.version, triggers }) : await serve('memory.triggers', { id: sc.id, triggers });
+    mem.busy = null;
+    sc.busy = false;
+    if (r.ok) {
+        mem.scope = null;
+        const now = r.result.record ?? null;
+        if (andAccept) {
+            drop(`c${sc.id}`);
+            mem.notice = { kind: 'ok', text: acceptedText(record ?? { id: sc.id }, { ...r.result, record: now ?? { ...record, triggers } }), undo };
+            countAction('memory_accept');
+        } else {
+            if (now) showRecord(now);
+            const s = scopeOf(now ?? { triggers });
+            mem.notice = { kind: 'ok', text: s ? `Saved: #${sc.id} is given only to work on ${s.label}.` : `Saved: #${sc.id} is given to every session of ${areaWords(now ?? record ?? {})}.` };
+        }
+    } else {
+        const o = editOutcome(r);
+        if (o.kind === 'invalid' || o.kind === 'failed' || o.kind === 'unchanged') sc.problem = o.text;
+        else if (o.kind === 'stale') {
+            // Changed while the person chose: shown as it is now, their choice kept, the next Accept names the version now.
+            if (o.record) {
+                sc.version = o.record.version;
+                showRecord(o.record);
+            }
+            sc.problem = 'It changed while you were choosing: read it again, then decide.';
+        } else {
+            mem.scope = null;
+            failed(sc.key === 'rec' ? null : sc.key, r);
+        }
+    }
+    render();
+    if (mem.notice?.undo) document.querySelector('.mm-notice [data-action="mm-undo"]')?.focus();
+    await load({ quiet: true });
+}
+
+/** The scope editor's handlers, the same on the inbox and on a record's page (actions are the window's, registered once). */
+const SCOPE_ACTIONS = {
+    click: {
+        'mm-scope-save': () => saveScope(),
+        'mm-scope-accept': () => saveScope({ accept: true }),
+        'mm-scope-cancel': () => closeScope(),
+    },
+    change: {
+        'mm-scope-part': (el) => {
+            if (!mem.scope) return;
+            mem.scope.part = el.value === 'part';
+            mem.scope.problem = null;
+            render();
+            if (mem.scope.part) document.getElementById('mm-scope-label')?.focus();
+        },
+    },
+    input: {
+        'mm-scope-input': (el) => {
+            if (!mem.scope) return;
+            mem.scope[el.dataset.field] = el.value;
+            if (mem.scope.problem) {
+                mem.scope.problem = null;
+                render();
+            }
+        },
+    },
+};
 
 /**
  * A record out of the archive (memory.restore: the Undo of Reject, Archive and Take back, and "Put it back" on its
@@ -547,7 +686,7 @@ function inboxHtml() {
     const groups = groupInbox(mem.inbox);
     const site = siteHtml(mem.site, { left: mem.siteLeft, changed: mem.siteChanged, allowed: allowed(), busy: mem.busy });
     if (!groups.length && !site) return `<p class="mm-clear">${icon('check', 'sm')}<span>Nothing waits for you. When an agent proposes something to remember, it shows up here.</span></p>`;
-    const opts = { allowed: allowed(), busy: mem.busy, edit: mem.edit };
+    const opts = { allowed: allowed(), busy: mem.busy, edit: mem.edit, scope: mem.scope, canScope: canScope() };
 
     return groups.map((g) => `<p class="eyebrow group mm-group">${esc(g.label)}<span class="faint"> · ${g.items.length}</span></p>
         <div class="mm-list">${g.items.map((item) => itemHtml(item, opts)).join('')}</div>`).join('') + site;
@@ -658,14 +797,11 @@ function viewRecord() {
     if (!open) return `<div class="page">${back}</div>`;
     const r = open.data;
     if (!r) return `<div class="page">${back}${open.error ? alertHtml('bad', open.error) : '<p class="muted"><span class="spinner"></span> Loading…</p>'}</div>`;
-    const t = r.triggers;
     const facts = [
         ['For', esc(r.scope === 'project' ? projectLabel(r.project) ?? 'A project' : areaOf(r).label)],
         ['From', originHtml(r)],
         r.session_id ? ['Source', sourceHtml(r, open.missing)] : null,
         r.confirmed_by ? ['Decided', `${confirmedBadge(r)}${r.confirmed_at ? ` <span class="faint small">${esc(momentText(r.confirmed_at))}</span>` : ''}`] : null,
-        t?.keywords?.length ? ['Keywords', t.keywords.map((w) => `<code>${esc(w)}</code>`).join(' ')] : null,
-        t?.paths?.length ? ['Paths', t.paths.map((p) => `<code>${esc(p)}</code>`).join(' ')] : null,
         r.anchors?.length ? ['Files', r.anchors.map((a) => `<span class="mm-anchor"><code>${esc(a.value)}</code> <span class="faint">${esc(ROLES[a.role] ?? a.role)}</span></span>`).join('')] : null,
         ['Version', `${r.version}${r.confirmed_version && r.confirmed_version !== r.version ? ` (confirmed: ${r.confirmed_version})` : ''}`],
         r.branch || r.commit ? ['Code then', `${r.branch ? `<code>${esc(r.branch)}</code> ` : ''}${r.commit ? `<code>${esc(String(r.commit).slice(0, 10))}</code>` : ''}`] : null,
@@ -679,6 +815,11 @@ function viewRecord() {
     });
     const editing = mem.edit?.key === 'rec' && mem.edit.id === r.id && allowed() && ['candidate', 'active'].includes(r.status);
     const text = editing ? editHtml(mem.edit, { accept: r.status === 'candidate', busy: mem.busy }) : `<p class="mm-rec-text written">${esc(r.text)}</p>${editedHtml(r, { long: true })}`;
+    // Who gets it: the line, with Change while it can be decided; the editor in its place while it is chosen.
+    const decidable = allowed() && ['candidate', 'active'].includes(r.status) && r.source !== 'site';
+    const scoping = !editing && mem.scope?.key === 'rec' && mem.scope.id === r.id && decidable;
+    const change = decidable && canScope() && !editing ? `<button class="link mm-scope-change" data-action="mm-rec-scope" ${mem.busy ? 'disabled' : ''}>Change</button>` : '';
+    const scope = scoping ? scopeEditHtml(mem.scope, { accept: r.status === 'candidate', busy: mem.busy, where: areaWords(r) }) : scopeHtml(r, { change });
 
     // The page's own heading, for a screen reader's list of them (Дополнение 23, finding 13); the eye reads the badges.
     return `<div class="page">${back}${noticeHtml()}
@@ -686,8 +827,9 @@ function viewRecord() {
         <div class="mm-rec-head">${kindBadge(r.kind)}${statusBadge(r)}${r.pinned ? `<span class="badge">${icon('pin', 'sm')}Pinned</span>` : ''}<span class="grow"></span><span class="mm-id faint">#${r.id}</span></div>
         ${text}
         ${r.reason ? `<p class="mm-why written"><span class="mm-label">Why</span>${esc(r.reason)}</p>` : ''}
+        ${scope}
         ${r.check ? `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>Marked “check”:</strong> ${esc(r.check.reason)}. Not given to your agents until you clear the mark or archive it.</div></div>` : ''}
-        ${editing ? '' : recordActions(r)}
+        ${editing || scoping ? '' : recordActions(r)}
         <div class="card mt"><dl class="facts mm-facts">${facts.map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`).join('')}</dl></div>
         ${evidence.length ? `<div class="card"><h2>Evidence</h2><ul class="mm-evidence">${evidence.join('')}</ul></div>` : ''}
         <div class="card"><h2>History</h2><p class="small muted">Every step, who took it and how. A decision not taken in this app is marked.</p>${historyHtml(r, open.missing)}</div>
@@ -708,6 +850,7 @@ function sourceHtml(r, missing = new Set()) {
 function openRecord(id) {
     // A text left open on another record's page closes; on this one's it stays, as the person left it.
     if (mem.edit?.key === 'rec' && mem.edit.id !== Number(id)) mem.edit = null;
+    if (mem.scope?.key === 'rec' && mem.scope.id !== Number(id)) mem.scope = null;
     mem.record = { id: Number(id), data: null, error: null };
     mem.notice = null;
     go('memory-record');
@@ -717,6 +860,7 @@ function openRecord(id) {
 function back() {
     mem.notice = null;
     if (mem.edit?.key === 'rec') mem.edit = null;
+    if (mem.scope?.key === 'rec') mem.scope = null;
     stepBack('memory');
 }
 
@@ -787,6 +931,7 @@ registerScreen({
             mem.fresh = true;
             mem.notice = null;
             mem.edit = null;
+            mem.scope = null;
             mem.siteChanged = new Set();
         }
     },
@@ -840,6 +985,8 @@ registerScreen({
             },
             'mm-edit': (el) => itemOf(el) && openEdit(el.dataset.key, itemOf(el).record),
             ...EDIT_ACTIONS.click,
+            'mm-scope-open': (el) => itemOf(el) && openScope(el.dataset.key, itemOf(el).record),
+            ...SCOPE_ACTIONS.click,
             'mm-notice-close': () => {
                 mem.notice = null;
                 render();
@@ -853,6 +1000,7 @@ registerScreen({
             'mm-add-save': () => saveAdd(),
         },
         change: {
+            ...SCOPE_ACTIONS.change,
             'mm-site-pick': (el) => {
                 const id = Number(el.dataset.id);
                 if (el.checked) mem.siteLeft.delete(id);
@@ -888,6 +1036,7 @@ registerScreen({
                 }
             },
             ...EDIT_ACTIONS.input,
+            ...SCOPE_ACTIONS.input,
         },
         keydown: {
             ...EDIT_ACTIONS.keydown,
@@ -941,6 +1090,7 @@ registerScreen({
                 if (r) unaccept(undoOf(r.id));
             },
             'mm-rec-edit': () => openEdit('rec', openData()),
+            'mm-rec-scope': () => openScope('rec', openData()),
             'mm-rec-reject': () => {
                 const r = openData();
                 if (r) {

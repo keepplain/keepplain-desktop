@@ -72,7 +72,7 @@ test('read again while open: what was shown keeps its place, what came is added 
 test('an item: the record, its reason, the words it came from and who proposed it; a replacement beside what it switches off', () => {
     const [c1, , c3, c7] = inboxItems(INBOX);
     const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    assert.match(plain(itemHtml(c1)), /Fact pi Pi session shop-s1 .* #1 Tests run only in Docker\. “тесты только в докере” As the agent quoted it Accept Reject Skip/);
+    assert.match(plain(itemHtml(c1)), /Fact pi Pi session shop-s1 .* #1 Tests run only in Docker\. Given to Every session of ShopApi\. “тесты только в докере” As the agent quoted it, not checked yet Accept Reject Skip/);
     assert.match(plain(itemHtml(c3)), /Why Redis locks expired\./);
     const replacement = plain(itemHtml(c7));
     assert.match(replacement, /Now in force · #5 .*Confirmed in an agent&#39;s chat The theme is built with esbuild\. Switches off if you accept the change\. Proposed instead The theme is built with Vite now\./);

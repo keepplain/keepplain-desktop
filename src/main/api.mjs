@@ -53,6 +53,8 @@ export const SERVE_METHODS = {
     'memory.unaccept': {},
     /** The person's own text for a record, at the version shown. */
     'memory.edit': {},
+    /** Who gets a record: every session of its project (null), or only work on a part of it ({label, keywords, paths}). */
+    'memory.triggers': {},
     'memory.archive': {},
     'memory.declineArchive': {},
     /** A record out of the archive, back to what it was (the Undo of Reject, Archive and Take back). */

@@ -19,7 +19,7 @@ export const KINDS = { fact: 'Fact', decision: 'Decision', procedure: 'Procedure
 export const QUOTE_STATES = {
     verified: { label: 'Found in the session', cls: 'ok' },
     not_found: { label: 'Not found in the session', cls: 'warn' },
-    agent_said: { label: 'As the agent quoted it', cls: '' },
+    agent_said: { label: 'As the agent quoted it, not checked yet', cls: '' },
     person_said: { label: 'Your words', cls: '' },
     others_said: { label: 'Found only in someone else’s words', cls: 'warn' },
 };
@@ -60,6 +60,8 @@ const EVENTS = {
     corrected: 'An agent was corrected on it',
     pinned: 'Pinned',
     unpinned: 'Unpinned',
+    // Who gets it changed (memory.triggers, or with an Accept): the note says the part now and before, in the program's words.
+    area: 'Who gets it changed',
 };
 const ARCHIVE_REASONS = {
     rejected: 'rejected',
@@ -97,6 +99,81 @@ export function areaOf(record) {
 
 /** Where a record holds, inside a sentence: "ShopApi", "php projects", "every project". */
 export const areaWords = (record) => (record.scope === 'everywhere' ? 'every project' : areaOf(record).label);
+
+/**
+ * The part of its project a record is given for (Record.triggers): null, every session of it; else {label, keywords,
+ * paths}, only the sessions whose work is about that part. A part without a name (an agent's words from before names)
+ * is called by its first words.
+ */
+export function scopeOf(record) {
+    const t = record?.triggers;
+    if (!t || (!t.keywords?.length && !t.paths?.length && !t.label)) return null;
+    const keywords = t.keywords ?? [];
+    const paths = t.paths ?? [];
+
+    return { label: t.label || [...keywords, ...paths].slice(0, 2).join(', ') || 'A part of the project', keywords, paths };
+}
+
+/** Who gets a record, as a line under its text; $change: the button that opens its editor, or ''. */
+export function scopeHtml(record, { change = '' } = {}) {
+    const s = scopeOf(record);
+    const where = areaWords(record);
+    if (!s) {
+        const wide = record.kind === 'decision' ? ' <span class="faint">A decision about one part is better given only for that part.</span>' : '';
+        return `<p class="mm-scope small"><span class="mm-label">Given to</span><span>Every session of ${esc(where)}.${wide}</span>${change}</p>`;
+    }
+    const words = s.keywords.length ? `Words: ${s.keywords.map((w) => `<code>${esc(w)}</code>`).join(' ')}` : '';
+    const paths = s.paths.length ? `Files: ${s.paths.map((p) => `<code>${esc(p)}</code>`).join(' ')}` : '';
+    const detail = [words, paths].filter(Boolean).join('<span class="sep"></span>');
+
+    return `<p class="mm-scope small"><span class="mm-label">Given to</span><span>Only work on <strong>${esc(s.label)}</strong> in ${esc(where)}: a session gets it when a prompt is about it.${detail ? `<span class="mm-scope-detail faint">${detail}</span>` : ''}</span>${change}</p>`;
+}
+
+/** A record's part as its editor starts: {part, label, keywords, paths} with the lists as the person types them. */
+export function scopeDraft(record) {
+    const s = scopeOf(record);
+
+    return { part: Boolean(s), label: s && record.triggers?.label ? s.label : '', keywords: (s?.keywords ?? []).join(', '), paths: (s?.paths ?? []).join('\n') };
+}
+
+const listOf = (text) => [...new Set(String(text ?? '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean))];
+
+/** What memory.triggers and memory.accept are sent for a draft: null (the whole project) or {label, keywords, paths}. */
+export function scopeValue(draft) {
+    if (!draft.part) return null;
+
+    return { label: draft.label.trim(), keywords: listOf(draft.keywords), paths: listOf(draft.paths) };
+}
+
+/**
+ * The editor of who gets a record ($draft: state.memory.scope): the whole project or a part, the part's name, words and
+ * files. $accept: a candidate, accepted with this choice in one step. $where: the project, in words.
+ */
+export function scopeEditHtml(draft, { accept = false, busy = null, where = 'the project' } = {}) {
+    const dis = busy || draft.busy ? 'disabled' : '';
+    const spin = (action, ico) => (busy?.action === action ? '<span class="spinner"></span>' : icon(ico, 'sm'));
+    const radio = (part, title, text) => `<label class="option"><input type="radio" name="mm-scope-part" value="${part ? 'part' : 'whole'}" data-action="mm-scope-part" ${draft.part === part ? 'checked' : ''} ${dis}>
+        <span><strong>${title}</strong><span class="small muted mm-option-text">${text}</span></span></label>`;
+    const fields = draft.part
+        ? `<div class="mm-form mm-scope-fields">
+            <label class="mm-field"><span class="mm-label">Name of the part</span><input id="mm-scope-label" class="text" data-action="mm-scope-input" data-field="label" value="${esc(draft.label)}" placeholder="Send screen" ${dis}></label>
+            <label class="mm-field"><span class="mm-label">Words <span class="faint">(comma between them)</span></span><input id="mm-scope-keywords" class="text" data-action="mm-scope-input" data-field="keywords" value="${esc(draft.keywords)}" placeholder="send, preview, отправка" ${dis}></label>
+            <label class="mm-field wide"><span class="mm-label">Files or folders <span class="faint">(one per line)</span></span><textarea id="mm-scope-paths" class="mm-textarea" rows="2" data-action="mm-scope-input" data-field="paths" placeholder="src/renderer/screens/confirm.js" ${dis}>${esc(draft.paths)}</textarea></label>
+            <p class="small faint m0 wide mm-field">A session gets it when its prompt is about this part: has its words or names its files. Put the words in each language you write prompts in.</p>
+        </div>`
+        : '';
+    const problem = draft.problem ? `<p class="mm-err" role="alert">${icon('alert', 'sm')}${esc(draft.problem)}</p>` : '';
+
+    return `<div class="mm-scope-edit">
+        <fieldset class="mm-scope-choice"><legend class="mm-label">Who gets it</legend>
+            ${radio(false, `Every session of ${esc(where)}`, 'For what any work there needs to know: how to run the tests, the conventions.')}
+            ${radio(true, 'Only work on a part of it', 'For a decision about one screen, feature or file: other sessions are not given it.')}
+        </fieldset>${fields}${problem}
+        <div class="row mt-s">${accept ? `<button class="btn primary" data-action="mm-scope-accept" ${dis}>${spin('mm-scope-accept', 'check')}Accept for ${draft.part ? 'this part' : 'every session'}</button>` : ''}
+            <button class="btn ${accept ? '' : 'primary'}" data-action="mm-scope-save" ${dis}>${spin('mm-scope-save', 'pencil')}Save who gets it</button>
+            <button class="btn ghost" data-action="mm-scope-cancel" ${draft.busy ? 'disabled' : ''}>Cancel</button></div>
+    </div>`;
+}
 
 /** All that waits for the person: the sidebar's number. */
 export const waitingTotal = (counts) => (counts ? (counts.waiting ?? 0) + (counts.site_waiting ?? 0) + (counts.flagged ?? 0) + (counts.archive_requests ?? 0) : 0);
@@ -201,7 +278,8 @@ export function decisionOutcome(r) {
         case -32002: return { kind: 'gone', why: 'missing', record: null, text };
         case -32004:
             // Said as the program says it: the person did something since (not_last: the accept cannot be undone).
-            if (['not_confirmed', 'not_site', 'not_last'].includes(r.details?.why)) return { kind: 'failed', text };
+            // site: who gets a rule of keepplain.com is the site's to say (memory.triggers).
+            if (['not_confirmed', 'not_site', 'not_last', 'site'].includes(r.details?.why)) return { kind: 'failed', text };
             return { kind: 'gone', why: r.details?.why ?? null, record: r.details?.record ?? null, text };
         case -32001: return { kind: 'refused', text, variables: r.details?.variables ?? [] };
         case 'old_program': return { kind: 'old', text };
@@ -350,10 +428,16 @@ export function editHtml(edit, { accept = false, busy = null } = {}) {
  * One item of the inbox. $allowed false: this KeepPlain takes no decisions, and the buttons give way to a word on why
  * (the page says the rest above). $busy: the decision out now ({key, action}), or null.
  */
-export function itemHtml(item, { allowed = true, busy = null, edit = null } = {}) {
+export function itemHtml(item, { allowed = true, busy = null, edit = null, scope = null, canScope = false } = {}) {
     const r = item.record;
     // This item's text is being edited (edit.key): the field in place of the text, its own buttons in place of the item's.
     const editing = edit && edit.key === item.key && !item.gone && allowed;
+    // Who gets it being chosen (scope.key): its editor in place of the line, its own buttons in place of the item's.
+    const proposal = item.type === 'candidate' || item.type === 'replacement';
+    const scoping = scope && scope.key === item.key && !item.gone && allowed && !editing;
+    const change = proposal && canScope && allowed && !item.gone && !editing && !scoping && r.source !== 'site'
+        ? `<button class="link mm-scope-change" data-action="mm-scope-open" data-key="${esc(item.key)}" ${busy ? 'disabled' : ''}>Change</button>`
+        : '';
     const tags = [];
     if (r.edited_at) tags.push(editedHtml(r));
     if (item.type === 'replacement') tags.push('<span class="badge accent">Replaces a record</span>');
@@ -378,12 +462,13 @@ export function itemHtml(item, { allowed = true, busy = null, edit = null } = {}
         const q = r.request ?? {};
         body += `<p class="mm-note">${icon('archive', 'sm')}<span>An agent asks to archive it${q.reason ? `: ${esc(q.reason)}` : '.'}${q.session_id ? ` <span class="faint">Session <code title="${esc(q.session_id)}">${esc(short(q.session_id))}</code>${q.at ? `, ${esc(ago(q.at))}` : ''}.</span>` : ''} It is still given to your agents until you decide.</span></p>`;
     }
-    if (item.type === 'candidate' || item.type === 'replacement') body += quoteHtml(r, { edited: Boolean(r.edited_at) });
+    body += scoping ? scopeEditHtml(scope, { accept: proposal, busy, where: areaWords(r) }) : scopeHtml(r, { change });
+    if (proposal) body += quoteHtml(r, { edited: Boolean(r.edited_at) });
 
     let foot;
     if (item.gone) foot = `<p class="mm-gone">${icon('check', 'sm')}<span>Decided somewhere else meanwhile, perhaps in an agent's chat or the terminal.</span><button class="link" data-action="mm-dismiss" data-key="${esc(item.key)}">Dismiss</button></p>`;
     else if (!allowed) foot = `<p class="mm-noact">${icon('lock', 'sm')}<span>Decisions are off in this window (see above).</span></p>`;
-    else if (editing) foot = '';
+    else if (editing || scoping) foot = '';
     else foot = `<div class="mm-acts">${actionsHtml(item, { busy })}${item.skipped ? '<span class="small faint">Skipped: it waits at the end of the inbox next time.</span>' : ''}</div>`;
     const skipped = r.deferred_at && !item.skipped ? `<span class="small faint">Skipped ${esc(ago(r.deferred_at))}</span>` : '';
 
@@ -434,9 +519,14 @@ export function rowHtml(r) {
     if (r.check) tags.push(`<span class="badge warn">${icon('alert', 'sm')}Check</span>`);
     if (r.pinned) tags.push(`<span class="badge">${icon('pin', 'sm')}Pinned</span>`);
     if (r.status === 'active') tags.push(confirmedBadge(r));
+    // Who gets it, beside its kind: a part's name; a decision given to every session is marked, quietly, to be looked at.
+    const s = scopeOf(r);
+    const scope = s
+        ? `<span class="badge mm-scope-name" title="Given only to work on this part">${esc(s.label)}</span>`
+        : r.kind === 'decision' ? '<span class="mm-scope-wide faint small" title="No part set: every session of the project gets it">every session</span>' : '';
 
     return `<button class="mm-row" data-action="mm-open" data-id="${r.id}">
-        ${kindBadge(r.kind)}
+        <span class="mm-row-kind">${kindBadge(r.kind)}${scope}</span>
         <span class="grow"><span class="mm-row-text">${esc(r.text)}</span>
             <span class="mm-meta"><span>${esc(areaOf(r).label)}</span>${tags.length ? `<span class="sep"></span>${tags.join('')}` : ''}</span></span>
         <span class="mm-id faint">#${r.id}</span>
