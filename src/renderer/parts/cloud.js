@@ -3,7 +3,8 @@
 // connected agent; the app keeps only that this person answered here and what (main.mjs, settings.json, per site and
 // account), so the question is put once. Words and the comparison: ../setup.js. Its state is state.cloud.
 import { alertHtml, esc, icon } from '../lib/html.js';
-import { call, connectedAgents, friendly, loadStatus, render, state, toast } from '../core.js';
+import { call, connectedAgents, friendly, render, state, toast } from '../core.js';
+import { queued } from '../ops.js';
 import { cloudChoice, cloudNow, comparisonHtml, sendingNow } from '../setup.js';
 import { SEND_MODES } from '../send-words.js';
 import { registerActions } from '../shell.js';
@@ -56,14 +57,17 @@ export async function answerCloud(answer = cl.choice) {
         cl.busy = true;
         cl.error = null;
         render();
-        const r = await call('setAuto', { mode: answer, agents: agents.map((a) => a.id) });
+        // In the queue of changes (ops.js): after a switch or a setting asked before it; what each agent took is put in
+        // the status at once, and the status is read again when nothing is left to do. The agents connected when its turn
+        // comes, not when it was asked: one a switch before it connected takes the answer too.
+        const r = await queued(() => call('setAuto', { mode: answer, agents: connectedAgents().map((a) => a.id) }));
+        for (const a of state.status?.agents ?? []) if ((r.result?.applied ?? []).includes(a.id)) a.auto = answer;
         cl.busy = false;
         if (!r.ok) {
             cl.error = friendly(r.error, r.code);
             render();
             return false;
         }
-        await loadStatus({ quiet: true });
     }
     const { site, username } = who();
     if (username) cl.saved = (await call('setCloudAnswer', { site, username, answer })) ?? { answer };

@@ -205,7 +205,14 @@ export function runCli(program, args, { env, cwd, input = null, onEvent = null, 
         } catch (e) {
             return resolve({ ok: false, result: null, events, error: `Could not start keepplain: ${e.message}`, details: null });
         }
-        const timer = timeoutMs ? setTimeout(() => child.kill(), timeoutMs) : null;
+        // A run that outlived its time is stopped and says so (code timeout), not a bare exit code.
+        let timedOut = false;
+        const timer = timeoutMs
+            ? setTimeout(() => {
+                  timedOut = true;
+                  child.kill();
+              }, timeoutMs)
+            : null;
         const abort = () => child.kill();
         signal?.addEventListener('abort', abort, { once: true });
         child.stdout.setEncoding('utf8').on('data', (c) => reader.push(c));
@@ -220,6 +227,7 @@ export function runCli(program, args, { env, cwd, input = null, onEvent = null, 
             signal?.removeEventListener('abort', abort);
             reader.end();
             if (signal?.aborted) return resolve({ ok: false, cancelled: true, result, events, error: 'Cancelled.', details: null });
+            if (timedOut) return resolve({ ok: false, result, events, error: `keepplain did not finish within ${Math.round(timeoutMs / 1000)} seconds and was stopped.`, details: stderr.trim() || null, code: 'timeout', status: null });
             const ok = code === 0 && error === null;
             if (!ok && error === null) error = stderr.trim().split('\n').at(-1) || `keepplain stopped with code ${code}.`;
             const extra = [details, ...reader.other, stderr.trim()].filter(Boolean).join('\n') || null;

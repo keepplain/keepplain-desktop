@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createApi, PREVIEW_TTL_MS } from '../src/main/api.mjs';
+import { COMMAND_TIMEOUT_MS, createApi, PREVIEW_TTL_MS } from '../src/main/api.mjs';
 import { BLAME_OPENED_MAX, blameOpened } from '../src/main/prefs.mjs';
 
 const ID = 'a1b2c3d4-0000-4000-8000-000000000001';
@@ -102,7 +102,8 @@ test('every row of the screens is one keepplain command', async () => {
     assert.deepEqual(
         calls.map((c) => c.args.join(' ')),
         [
-            'enable --yes --agent=claude-code,pi',
+            'enable --yes --agent=claude-code',
+            'enable --yes --agent=pi',
             'enable --yes --agent=codex --import-past',
             'enable --yes --agent=codex',
             'import-past',
@@ -227,4 +228,47 @@ test('serve: only the methods the app lists reach keepplain serve, with plain JS
         assert.equal(r.code, 'refused');
     }
     assert.equal(asked.length, 2);
+});
+
+test('the welcome connects one agent per enable, so a program that gives several the first one’s auto mode never does; what each said is told as one', async () => {
+    const calls = [];
+    const said = [];
+    const run = async (args, options = {}) => {
+        calls.push(args.join(' '));
+        const agent = args.find((a) => a.startsWith('--agent=')).slice(8);
+        if (agent === 'cursor') return { ok: false, result: null, events: [], error: 'cursor: the program stopped.', details: null, code: null };
+        const done = { event: 'done', installed: [{ id: agent }], failed: [], notes: ['Signed in.'], auto: agent === 'codex' ? 'on' : 'off', signed_in: true };
+        options.onEvent?.({ event: 'step', agent, status: 'done', text: 'add' });
+        options.onEvent?.(done);
+        return { ok: true, result: null, events: [done], error: null, details: null };
+    };
+    const api = createApi({ run });
+    const r = await api.connect({ agents: ['claude-code', 'codex', 'cursor'], importPast: true }, (e) => said.push(e));
+    assert.deepEqual(calls, ['enable --yes --agent=claude-code', 'enable --yes --agent=codex', 'enable --yes --agent=cursor --import-past']);
+    assert.equal(r.ok, true, 'two of three connected');
+    const done = r.events.at(-1);
+    assert.deepEqual(done.installed.map((a) => a.id), ['claude-code', 'codex']);
+    assert.deepEqual(done.failed.map((a) => a.agent), ['cursor']);
+    assert.deepEqual(done.notes, ['Signed in.']);
+    assert.equal(done.auto, null, 'their modes differ: none is said for all');
+    assert.equal(said.filter((e) => e.event === 'done').length, 1, 'one done is told');
+    assert.deepEqual(said.at(-1), done);
+    assert.ok(said.some((e) => e.event === 'step' && e.agent === 'cursor' && e.status === 'failed'), 'the agent that stopped has its failed step');
+});
+
+test('every command has an end, and the sending mode is tried for every agent: which took it and which did not', async () => {
+    const calls = [];
+    const run = async (args, options = {}) => {
+        calls.push({ args: args.join(' '), timeoutMs: options.timeoutMs });
+        return args.includes('--agent=codex') ? { ok: false, result: null, events: [], error: 'locked', details: null, code: 'busy' } : { ok: true, result: {}, events: [], error: null, details: null };
+    };
+    const api = createApi({ run });
+    await api.signOut();
+    assert.equal(calls.at(-1).timeoutMs, COMMAND_TIMEOUT_MS);
+    const r = await api.setAuto({ mode: 'on', agents: ['claude-code', 'codex', 'cursor'] });
+    assert.deepEqual(calls.slice(1).map((c) => c.args), ['auto on --agent=claude-code', 'auto on --agent=codex', 'auto on --agent=cursor']);
+    assert.ok(calls.slice(1).every((c) => c.timeoutMs > 0));
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.result.applied, ['claude-code', 'cursor']);
+    assert.deepEqual(r.result.failed, [{ agent: 'codex', error: 'locked', code: 'busy' }]);
 });

@@ -19,6 +19,7 @@ import { projectName } from '../projects.js';
 import { sentState } from '../sent-view.js';
 import { bestTitle, titleHint } from '../sessions-view.js';
 import { cloudQuestionNeeded, indexState, rebuilding } from '../setup.js';
+import { queued } from '../ops.js';
 import { go, keepElement, registerScreen } from '../shell.js';
 import { size } from '../storage-view.js';
 import { usageQuestionNeeded } from '../usage-view.js';
@@ -27,8 +28,15 @@ import { searchFor } from './search.js';
 import { openSession } from './session.js';
 import { openDoubts } from './tasks.js';
 
-/** The agent being switched on or off, with its steps; and whether Stop of the import is under way. */
-state.agentOp = null;
+/**
+ * Each agent's last switch or update, by id: {kind: switch | update, target, phase: waiting | working | done | failed,
+ * steps, error, todo}. Switches go into the queue of changes (ops.js) as they are clicked, one agent never holding the
+ * others; a row keeps its outcome (what failed, what is left to do) until it is switched again. state.agentsUpdated: the
+ * agents the app brought up to date with its program, said in one quiet line.
+ */
+state.agentOps = {};
+state.agentsUpdated = null;
+/** Whether Stop of the import is under way. */
 state.pastBusy = false;
 /** The last session sent, as the index has it (sessions.get: its sent, with what the site says): {id, sent} or null. */
 state.homeSent = null;
@@ -229,28 +237,35 @@ function agentsHtml(st, agents) {
         ? `KeepPlain works inside ${agents.length === 1 ? 'it' : 'them'}, also with this window closed.`
         : 'No agent is connected: switch one on so KeepPlain works inside it and keeps the index up to date.';
 
+    const left = outdatedAgents().filter((a) => !activeOp(a.id));
+    const updated = state.agentsUpdated;
+
     return `<section class="section">
-        <div class="section-head"><h2>Your agents</h2><span class="small muted">${sub}</span></div>
+        <div class="section-head"><h2>Your agents</h2><span class="small muted">${sub}</span>${left.length ? `<button class="btn sm" data-action="agents-update">Update ${left.length === 1 ? esc(left[0].name) : `${left.length} agents`}</button>` : ''}</div>
+        ${updated?.names.length ? `<p class="small muted agents-updated">KeepPlain ${esc(updated.version)} is now in ${esc(listWords(updated.names))}: ${updated.names.length === 1 ? 'it loads' : 'each loads'} it when it starts next.</p>` : ''}
         <div class="card agent-list">${present.map(agentRow).join('')}
             ${absent.length ? `<details class="agent-more"><summary>${absent.length} more not installed</summary>${absent.map(agentRow).join('')}</details>` : ''}</div>
     </section>`;
 }
 
 function agentRow(a) {
-    const op = state.agentOp?.agent === a.id ? state.agentOp : null;
+    const op = state.agentOps[a.id] ?? null;
+    const active = activeOp(a.id);
     const plugin = a.plugins.find((p) => p.source === 'local') ?? a.plugins[0];
-    const busy = Boolean(state.agentOp && !state.agentOp.finished);
-    const canSwitch = a.present && a.can_install && (a.managed || !a.connected) && !busy;
-    // While it works, the switch stays where the person put it.
-    const on = op && !op.finished ? op.target : a.connected;
-    const line = op && !op.finished ? '<span class="spinner"></span> Working…' : `${esc(agentLine(a).text)}${a.connected && plugin?.source === 'directory' ? ' · from Claude’s plugin directory' : ''}`;
-    const note = a.outdated ? 'An update is ready: switch it off and on to install it.' : (a.notes ?? [])[0];
+    const canSwitch = a.present && a.can_install && (a.managed || !a.connected) && !active;
+    // While it waits or works, the switch stays where the person put it.
+    const on = active ? op.target : a.connected;
+    const line = active
+        ? `<span class="spinner"></span> ${op.phase === 'waiting' ? 'Waiting…' : op.kind === 'update' ? 'Updating…' : 'Working…'}`
+        : `${esc(agentLine(a).text)}${a.connected && plugin?.source === 'directory' ? ' · from Claude’s plugin directory' : ''}`;
+    // An update the app could not make says why below; one not made yet is the section's Update.
+    const note = a.outdated ? (active || op?.kind === 'update' ? null : 'An update of KeepPlain is ready for it.') : (a.notes ?? [])[0];
 
     return `<div class="agent-row ${a.present ? '' : 'absent'}">
         <div class="row">${mark(a.id, a.present ? '' : 'off')}<span class="name">${esc(a.name)}</span><span class="grow state">${line}</span>
             ${a.present ? `<label class="switch" title="${on ? 'Disconnect' : 'Connect'} ${esc(a.name)}"><input type="checkbox" aria-label="${esc(a.name)}" data-action="toggle-agent" data-agent="${esc(a.id)}" ${on ? 'checked' : ''} ${canSwitch ? '' : 'disabled'}><span></span></label>` : ''}</div>
         ${note && a.present ? noteHtml(note) : ''}
-        ${op ? agentSteps(op.steps.filter((s) => s.status === 'failed')) + alertHtml('bad', op.error) + (op.todo.length ? alertHtml('warn', op.todo.join(' ')) : '') : ''}
+        ${op && !active ? agentSteps(op.steps.filter((s) => s.status === 'failed')) + alertHtml('bad', op.error) + (op.todo.length ? alertHtml('warn', op.todo.join(' ')) : '') : ''}
     </div>`;
 }
 
@@ -330,28 +345,72 @@ function footHtml() {
 
 /* ---------- actions ---------- */
 
-async function toggleAgent(id, on) {
-    const op = { agent: id, target: on, steps: [], error: null, todo: [], finished: false };
-    state.agentOp = op;
+/** An agent's switch or update that waits or works: its switch is held, the others are not. */
+const activeOp = (id) => ['waiting', 'working'].includes(state.agentOps[id]?.phase);
+
+/** The connected agents KeepPlain manages whose plugin is older than the program. */
+const outdatedAgents = () => (state.status?.agents ?? []).filter((a) => a.present && a.connected && a.managed && a.outdated);
+
+/** "A", "A and B", "A, B and C". */
+const listWords = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+/**
+ * The switch of $id put to $on, or (kind update) a connected agent's plugin brought to the program's version: shown at
+ * once, run in its turn. `keepplain enable --yes --agent=<id>` on a connected agent updates its plugin in place (the
+ * program's installPlugin: plugin update, plugin add, the files written again), so an update is one enable, never off
+ * and on.
+ */
+function agentChange(id, on, kind = 'switch') {
+    if (activeOp(id)) return;
+    const op = { kind, target: on, phase: 'waiting', steps: [], error: null, todo: [] };
+    state.agentOps[id] = op;
     render();
-    const r = await call('setAgent', { agent: id, on }, (e) => onAgentEvent(e, op.steps));
-    const last = r.events.at(-1);
-    if (!r.ok) op.error = friendly(r.error, r.code);
-    op.todo = on ? todo(last) : [];
-    op.finished = true;
-    const worked = !op.error && !op.steps.some((s) => s.status === 'failed');
-    if (worked) {
-        // The switch lands at once: reading the status again takes the agents' own commands a second or more, and
-        // until then the old status would put it back where it was.
+    queued(async () => {
+        op.phase = 'working';
+        render();
+        const r = await call('setAgent', { agent: id, on }, (e) => onAgentEvent(e, op.steps));
+        const last = r.events?.at(-1);
+        if (!r.ok) op.error = kind === 'update' ? `Not updated: ${friendly(r.error, r.code)}` : friendly(r.error, r.code);
+        const worked = !op.error && !op.steps.some((x) => x.status === 'failed');
+        op.phase = worked ? 'done' : 'failed';
         const agent = state.status?.agents.find((a) => a.id === id);
-        if (agent) Object.assign(agent, { connected: on, managed: on, outdated: false, notes: [], plugins: on ? [{ id: 'keepplain@keepplain-local', version: state.status.version, source: 'local' }] : [] });
-        toast(on ? `${agentName(id)} connected` : `${agentName(id)} disconnected`);
-        if (!op.todo.length) state.agentOp = null;
-    }
-    render();
-    await loadStatus({ quiet: true });
+        if (worked) {
+            // The switch lands with the outcome: the status read after it runs once nothing is left in the queue, and a
+            // read that started before it ended is dropped (core.js loadStatus).
+            if (agent) Object.assign(agent, { connected: on, managed: on, outdated: false, notes: [], plugins: on ? [{ id: 'keepplain@keepplain-local', version: state.status.version, source: 'local' }] : [] });
+            if (kind === 'update') {
+                const before = state.agentsUpdated?.version === state.status.version ? state.agentsUpdated.names : [];
+                state.agentsUpdated = { version: state.status.version, names: [...before, agentName(id)] };
+                delete state.agentOps[id];
+            } else {
+                op.todo = on ? todo(last) : [];
+                toast(on ? `${agentName(id)} connected` : `${agentName(id)} disconnected`);
+                if (!op.todo.length) delete state.agentOps[id];
+            }
+        } else if (kind === 'switch') toast(op.error ?? `${agentName(id)} was not ${on ? 'connected' : 'disconnected'}`, 'bad');
+        render();
+    });
 }
 
+const toggleAgent = (id, on) => agentChange(id, on);
+
+/**
+ * After the app brought a newer program, the agents it manages are brought up to date by themselves, once a version and
+ * agent, in the queue of changes; one that could not be is said on its row, with Update for all that are left. Not while
+ * the welcome is open (nothing is connected there yet), nor for an agent whose own switch is asked.
+ */
+const tried = new Set();
+function updateOutdated({ again = false } = {}) {
+    if (!state.status || state.view === 'welcome') return;
+    for (const a of outdatedAgents()) {
+        const key = `${a.id}@${state.status.version}`;
+        if (activeOp(a.id) || (tried.has(key) && !again)) continue;
+        tried.add(key);
+        agentChange(a.id, true, 'update');
+    }
+}
+
+onStatus(() => updateOutdated());
 onStatus(watchPast);
 keepElement('home-find', findField());
 
@@ -366,6 +425,8 @@ registerScreen({
         if (state.usage.status === undefined) loadUsage();
         loadLastSent();
         loadHome();
+        // The first status is read while the welcome still shows (app.js): what it found outdated is taken up here.
+        updateOutdated();
     },
     actions: {
         click: {
@@ -382,6 +443,7 @@ registerScreen({
             'home-wait': (el) => (el.dataset.wait === 'doubts' ? openDoubts() : openInbox()),
             'home-open': (el) => openSession(el.dataset.id, { back: 'home' }),
             'home-reload': () => loadHome(),
+            'agents-update': () => updateOutdated({ again: true }),
         },
         change: { 'toggle-agent': (el) => toggleAgent(el.dataset.agent, el.checked) },
     },

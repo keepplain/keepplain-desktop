@@ -112,13 +112,29 @@ export function updateLine(u) {
 const afterStatus = [];
 export const onStatus = (fn) => afterStatus.push(fn);
 
+/**
+ * How many changes this window made to what the status says (an agent connected, the sending mode, a setting: ops.js
+ * counts one as each starts and as it ends). A status read that a change started or ended during may say what was there
+ * before it: it is dropped, and the read that change asks for when it ends says how things are. Without this a read the
+ * focus or an earlier change started came back after a switch had landed and put it back where it was.
+ */
+let statusChanges = 0;
+export const statusChanged = () => {
+    statusChanges += 1;
+};
+
 export async function loadStatus({ quiet = false } = {}) {
     if (!quiet) {
         state.loading = true;
         render();
     }
+    const at = statusChanges;
     const r = await call('status');
     state.loading = false;
+    if (r.ok && at !== statusChanges) {
+        render();
+        return true;
+    }
     state.loadedAt = Date.now();
     if (r.ok) {
         state.status = r.result;

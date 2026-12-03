@@ -21,6 +21,27 @@ export const PREVIEW_TTL_MS = 30 * 60_000;
 const refuse = (error) => ({ ok: false, result: null, events: [], error, details: null });
 
 /**
+ * The done events of one enable per agent (connect), told as one enable tells them: installed and failed of every one,
+ * their notes once each, auto when every one says the same (else null, as a program from 0.20.1 says it), auto_by_agent
+ * where the program gives it; the last one's sign-in and past import. $failures: agents whose enable stopped without one.
+ */
+export function joinDone(dones, failures = []) {
+    const last = dones.at(-1) ?? {};
+    const autos = [...new Set(dones.map((d) => d.auto ?? null))];
+    const byAgent = Object.assign({}, ...dones.map((d) => d.auto_by_agent ?? {}));
+
+    return {
+        ...last,
+        event: 'done',
+        installed: dones.flatMap((d) => d.installed ?? []),
+        failed: [...dones.flatMap((d) => d.failed ?? []), ...failures.map(({ agent, message, details }) => ({ agent, name: null, message, details }))],
+        notes: [...new Set(dones.flatMap((d) => d.notes ?? []))],
+        auto: autos.length === 1 ? autos[0] : null,
+        ...(Object.keys(byAgent).length ? { auto_by_agent: byAgent } : {}),
+    };
+}
+
+/**
  * The methods of `keepplain serve` (src/main/serve.mjs) the window may call, each with its time to answer: one line per
  * method, added with the screen that needs it. Anything else is refused here, before the program hears of it. The
  * program checks the params of each method itself; here they only have to be plain JSON of a sane size. The methods
@@ -170,6 +191,8 @@ export const SERVE_METHODS = {
     'rules.status': {},
 };
 const SERVE_TIMEOUT_MS = 30_000;
+/** The longest a command that names no time of its own may take (`auto`, `rules`, `logout`…: each well under a second). */
+export const COMMAND_TIMEOUT_MS = 60_000;
 const SERVE_PARAMS_MAX = 1_000_000;
 /** The most files of one repository Blame's picker is given (a monorepo's more are said, not listed). */
 export const PROJECT_FILES_MAX = 50_000;
@@ -179,7 +202,10 @@ export const PROJECT_FILES_MAX = 50_000;
  *        run: runCli bound to the program and its environment; serve: a request to `keepplain serve` (createServeClient);
  *        git: runs git with these arguments in a folder (Blame's list of a project's files)
  */
-export function createApi({ run, serve = null, git = null, serveMethods = SERVE_METHODS, now = Date.now }) {
+export function createApi({ run: runCommand, serve = null, git = null, serveMethods = SERVE_METHODS, now = Date.now }) {
+    // Every command has an end: one that names no time of its own is stopped after COMMAND_TIMEOUT_MS (a setting, sign
+    // out), and its failure says so (code timeout), so no control waits on it for ever.
+    const run = (args, options = {}) => runCommand(args, { ...options, timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS });
     /** Sessions the confirmation screen shows: id → {agent, folder, at}. */
     const previewed = new Map();
     let login = null;
@@ -218,7 +244,8 @@ export function createApi({ run, serve = null, git = null, serveMethods = SERVE_
             login?.abort();
             login = new AbortController();
             try {
-                return await run(['login', '--client=desktop'], { onEvent, signal: login.signal });
+                // As long as the code the browser shows is good for, and Cancel stops it before.
+                return await run(['login', '--client=desktop'], { onEvent, signal: login.signal, timeoutMs: 20 * 60_000 });
             } finally {
                 login = null;
             }
@@ -234,11 +261,34 @@ export function createApi({ run, serve = null, git = null, serveMethods = SERVE_
          * enable for these agents, each step as an event. importPast: the person left the welcome's tick on, so their
          * past sessions go to their private drafts in the background (keepplain import-past); only a true says yes.
          */
-        connect({ agents, importPast = false } = {}, onEvent) {
+        async connect({ agents, importPast = false } = {}, onEvent) {
             const chosen = Array.isArray(agents) ? agents.filter((a) => AGENTS.includes(a)) : [];
             if (!chosen.length) return refuse('No agent to connect.');
+            // One enable per agent: a program before 0.20.1 given several agents at once sets every one's auto mode to the
+            // first one's, so agents whose modes differ would lose theirs. Their done events are told as one, as a single
+            // enable tells it (installed, failed, notes; auto when all agree, else null; auto_by_agent where the program
+            // says it). The past is asked for once, with the last.
+            const dones = [];
+            const failures = [];
+            for (const [i, agent] of chosen.entries()) {
+                const last = i === chosen.length - 1;
+                const r = await run(['enable', '--yes', agentArg(agent), ...(importPast === true && last ? ['--import-past'] : [])], {
+                    onEvent: (e) => (e?.event === 'done' ? null : onEvent?.(e)),
+                    timeoutMs: 10 * 60_000,
+                });
+                const done = (r.events ?? []).findLast((e) => e?.event === 'done');
+                if (done) dones.push(done);
+                else if (!r.ok) {
+                    // The program stopped before it said how the agent went: its step says so, as a failed step would.
+                    failures.push({ agent, message: r.error, details: r.details ?? null, code: r.code ?? null });
+                    onEvent?.({ event: 'step', agent, status: 'failed', text: 'add KeepPlain', message: r.error, details: r.details ?? null });
+                }
+            }
+            const done = joinDone(dones, failures);
+            onEvent?.(done);
+            if (failures.length === chosen.length) return { ok: false, result: null, events: [done], error: failures[0].message, code: failures[0].code, details: failures[0].details };
 
-            return run(['enable', '--yes', agentArg(chosen.join(',')), ...(importPast === true ? ['--import-past'] : [])], { onEvent, timeoutMs: 10 * 60_000 });
+            return { ok: true, result: null, events: [done], error: null, details: null };
         },
         /** The past sessions the import would take, by project: nothing is sent. */
         pastFound: () => run(['import-past'], { timeoutMs: 120_000 }),
@@ -305,14 +355,19 @@ export function createApi({ run, serve = null, git = null, serveMethods = SERVE_
         async setAuto({ mode, agents } = {}) {
             if (!AUTO.includes(mode)) return refuse('Unknown auto mode.');
             const chosen = Array.isArray(agents) ? agents.filter((a) => AGENTS.includes(a)) : [];
-            const results = [];
+            // One agent at a time (the program takes one), every one tried: a failure for one does not keep the mode from
+            // the others, and the answer says which took it (applied) and which did not (failed, each with why).
+            const applied = [];
+            const failed = [];
             for (const agent of chosen) {
-                const r = await run(['auto', mode, agentArg(agent)]);
-                results.push({ agent, ...r });
-                if (!r.ok) return { ...r, results };
+                const r = await run(['auto', mode, agentArg(agent)], { timeoutMs: 30_000 });
+                if (r.ok) applied.push(agent);
+                else failed.push({ agent, error: r.error, code: r.code ?? null });
             }
+            const result = { mode, applied, failed };
+            if (!failed.length) return { ok: true, result, events: [], error: null, details: null };
 
-            return { ok: true, result: { results: results.map((r) => r.result) }, events: [], error: null, details: null };
+            return { ok: false, result, events: [], error: failed[0].error, code: failed[0].code, details: null };
         },
         /**
          * The files of a project's repository, for Blame's file picker: `git ls-files` in its folder on this computer
