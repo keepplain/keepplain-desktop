@@ -1,9 +1,48 @@
 # KeepPlain app
 
-A window over the `keepplain` CLI ([keepplain/keepplain-plugin](https://github.com/keepplain/keepplain-plugin)) for macOS and Windows: connect the agents, see what is connected and what was sent,
-send a session after a confirmation screen, change the settings. Every screen reads a command's `--json` output, and
-every change is one command, so the app does nothing the CLI cannot do and keeps nothing of its own but its window's
-size and whether the person answered its question about the cloud (`settings.json`, src/main/prefs.mjs).
+A window over the `keepplain` CLI ([keepplain/keepplain-plugin](https://github.com/keepplain/keepplain-plugin)) for macOS and Windows: it
+connects the coding agents, reads their sessions on this computer into a local index and shows them (every session and
+its turns, search, the tasks they make up, where each line of a file came from, the memory the agents are given, the
+tokens spent, the disk used), changes the settings, and sends a session to the site only after a confirmation screen.
+Every screen reads the CLI (a command's `--json` output or `keepplain serve --stdio`), and every change is a command or
+a `serve` method, so the app does nothing the CLI cannot do and keeps nothing of its own but its window's size, its
+theme and the person's answers to its two questions, cloud sync and usage reports (`settings.json`, src/main/prefs.mjs).
+
+## What it looks like
+
+Everything works on this computer, without an account: the app reads the sessions Claude Code, Codex, Cursor, Pi and
+Antigravity leave on disk, and the index and the memory stay in `~/.keepplain`. Signing in is only for what needs the
+site: sending a session you pick to your private drafts and getting your coding rules from there. The pictures show
+invented demo projects.
+
+![Home](docs/screenshots/home.png)
+Home: what is on this computer, what waits for you, the latest sessions.
+
+![Sessions](docs/screenshots/sessions.png)
+Sessions: every session of every agent, by day, project or agent.
+
+![One session](docs/screenshots/session.png)
+One session: the prompts, the agent's answers and each change it made.
+
+![Search](docs/screenshots/search.png)
+Search: the words in every session, best tasks first, the turn a click away.
+
+![Blame](docs/screenshots/blame.png)
+Blame: each line of a file with the request and the session behind it, and the Why panel for the lines picked.
+
+![Memory](docs/screenshots/memory.png)
+Memory: what agents proposed to remember, who it would be given to, and Accept or Reject.
+
+![Tasks](docs/screenshots/tasks.png)
+Tasks: sessions gathered into the tasks they belong to.
+
+![Statistics](docs/screenshots/statistics.png)
+Statistics: the tokens the agents spent and their API-price equivalent, by day, model, agent and project.
+
+![Storage](docs/screenshots/storage.png)
+Storage: what KeepPlain keeps on this computer, by part, and what can be cleared.
+
+## Screens and the commands behind them
 
 | Screen | Commands |
 | --- | --- |
