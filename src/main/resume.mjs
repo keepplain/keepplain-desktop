@@ -16,7 +16,7 @@
  * no other way to open a terminal the agent can talk in (Windows' start, macOS's Terminal: launchPlan says why), the
  * line is built of those checked values, each quoted for it, and refused where quoting could not hold.
  */
-import { delimiter, join } from 'node:path';
+import { delimiter, join, win32 } from 'node:path';
 
 /**
  * The agents with a confirmed way. The command itself is the program's (status: agents[].resume, step 22); command and
@@ -165,8 +165,8 @@ function legacyWay(base, folder, cli, way, platform) {
 
 /** Where Windows keeps cmd.exe and Windows PowerShell: by their full paths, never a copy in the current folder. */
 const systemRoot = (env) => env.SystemRoot || env.windir || 'C:\\Windows';
-const comspec = (env) => join(systemRoot(env), 'System32', 'cmd.exe');
-const powershell = (env) => join(systemRoot(env), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const comspec = (env) => win32.join(systemRoot(env), 'System32', 'cmd.exe');
+const powershell = (env) => win32.join(systemRoot(env), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 /** The terminals tried on Linux, in order, each with how it is told to run a program with its arguments. */
 export const LINUX_TERMINALS = [['x-terminal-emulator', ['-e']], ['gnome-terminal', ['--']], ['konsole', ['-e']], ['xterm', ['-e']]];
