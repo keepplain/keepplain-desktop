@@ -58,15 +58,27 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # No certificate: no signing identity is looked for (macOS then signs ad hoc). The empty variables are taken
-          # away, not left empty: electron-builder reads an empty CSC_LINK as a path to a certificate file.
+          # No certificate: no signing identity is looked for. The empty variables are taken away, not left empty:
+          # electron-builder reads an empty CSC_LINK as a path to a certificate file. On macOS the app is then signed
+          # ad hoc (identity "-"), which electron-builder does only when told to: left unsigned, an Apple silicon Mac
+          # calls the app damaged and will not open it. The hardened runtime is for a real certificate: with an ad hoc
+          # signature it stops the app from loading its own libraries.
+          sign=()
           if [ -z "$CSC_LINK" ]; then
             unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            [ "$RUNNER_OS" != macOS ] || sign=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
           fi
           node scripts/build-renderer.mjs
           node scripts/stage-cli.mjs
-          npx electron-builder --publish never
+          npx electron-builder --publish never "${sign[@]}"
+      - name: The macOS app is signed
+        if: runner.os == 'macOS'
+        run: |
+          for app in out/mac*/*.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|Authority|TeamIdentifier|flags'
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
