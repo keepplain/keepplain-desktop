@@ -58,8 +58,12 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # No certificate: no signing identity is looked for (macOS then signs ad hoc).
-          [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
+          # No certificate: no signing identity is looked for (macOS then signs ad hoc). The empty variables are taken
+          # away, not left empty: electron-builder reads an empty CSC_LINK as a path to a certificate file.
+          if [ -z "$CSC_LINK" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
           node scripts/build-renderer.mjs
           node scripts/stage-cli.mjs
           npx electron-builder --publish never
