@@ -13,7 +13,7 @@
 // around them, and what the person opened and where they are stays. Opened from Sessions, from a Memory record (its
 // source turn), with openSession(id, {cursor, back}). Its state is state.session.
 import '../lib/site/transcript.css';
-import { momentText } from '../lib/dates.js';
+import { clockText, momentText } from '../lib/dates.js';
 import './session.css';
 import { renderTurns, renderUnplacedSubagents } from '../lib/site/transcript-html.js';
 import { LOCALE, agentName, alertHtml, esc, icon, mark, plural } from '../lib/html.js';
@@ -853,6 +853,24 @@ function scrollToAnchor(sv, anchor) {
     if (Math.abs(sv.dom.scroll.scrollTop - top) > 0.5) sv.dom.scroll.scrollTop = top;
 }
 
+/**
+ * The site's renderer (lib/site) says its clocks in UTC, so that a page saved from the site says the same to whoever
+ * opens it; the window says every time in this computer's zone, as the session's head does. Each <time> is said again
+ * from its datetime; the renderer's "at 14:12" in the lines of a subagent (stopped, its report, where it was launched)
+ * carries no date, so it is moved by this zone's offset on the day of the block ($near: a moment of it).
+ */
+const SUB_CLOCKS = '.kt-sa-why, .kt-sa-gone, .kt-report-ref, .kt-back';
+function localTimes(el, near) {
+    for (const t of el.querySelectorAll('time[datetime]')) t.textContent = clockText(t.dateTime);
+    const day = near == null ? null : new Date(near);
+    if (!day || !Number.isFinite(day.getTime())) return;
+    const local = (_, hh, mm) => `at ${clockText(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), Number(hh), Number(mm)))}`;
+    for (const node of el.querySelectorAll(SUB_CLOCKS)) {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) if (/\bat \d\d:\d\d\b/.test(t.data)) t.data = t.data.replace(/\bat (\d\d):(\d\d)\b/g, local);
+    }
+}
+
 /** One block's HTML, as the site draws it, with the copy button the site's page adds to each block of code. */
 function blockElement(sv, item) {
     const el = document.createElement('div');
@@ -864,6 +882,7 @@ function blockElement(sv, item) {
     // After the last turn, the subagents and runs no call starts, as the program marks them (unplaced), drawn by the
     // renderer as the site draws them after a session.
     el.innerHTML = item.tail ? renderUnplacedSubagents(context, sv.subs.unplaced) : renderTurns(turns, context);
+    localTimes(el, turns.find((t) => t.at != null)?.at ?? sv.info.session.started_at ?? null);
     for (const code of el.querySelectorAll('.kt-code')) {
         const copy = document.createElement('button');
         copy.type = 'button';
