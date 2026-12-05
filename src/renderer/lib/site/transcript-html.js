@@ -1,6 +1,6 @@
 // Generated from the site's resources/js/lib/transcriptHtml.ts by `npm run desktop:sync`. Do not edit here: change the
 // site's file and sync again. The sha256 of everything below this header:
-// sha256:170161400741dc15a925ffdf0fa40e7b4a792e62022994ed5d56322b4d61a8e2
+// sha256:629661d838dca3430df69e9a73f99373e2ee3781d48d484d002cddfe5b85b1ff
 
 /** AgentSafety::HIDDEN. */
 const HIDDEN = /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/gu;
@@ -322,8 +322,10 @@ function promptWithPastes(turn) {
         if (start < from || end <= start)
             continue;
         own(start);
-        const body = lines.slice(start, end).join('\n');
-        html += `<details class="kt-paste"><summary>Pasted text · ${count(Math.min(end, lines.length) - start, 'line')}</summary><div class="kt-paste-body">${typed(body)}</div></details>`;
+        // The answer the message replies to (transcriptTurns.ts, REPLY): its lines, without the mark and the ">".
+        const reply = REPLY.test((lines[start] ?? '').trim());
+        const kept = reply ? lines.slice(start + 1, end).map((l) => l.replace(/^> ?/, '')) : lines.slice(start, end);
+        html += `<details class="kt-paste"><summary>${reply ? 'Replying to' : 'Pasted text'} · ${count(reply ? kept.length : Math.min(end, lines.length) - start, 'line')}</summary><div class="kt-paste-body">${typed(kept.join('\n'))}</div></details>`;
         from = end;
     }
     own(lines.length);
@@ -961,6 +963,8 @@ const CODEX_FRAMES = ['# Context from my IDE setup', '# Files mentioned by the u
 const CODEX_REQUEST = ['## My request for Codex:', '## My request:'];
 const BRIEF_HEAD = /^# Handoff from [^\n]+\n/;
 const REPLY_MARK = /^<!--[\s\S]*?-->$/;
+/** transcriptTurns.ts REPLY: the mark before a quoted answer, whose lines a turn's pasted lists. */
+const REPLY = /^<!-- reply(?: \d+)? -->$/;
 const MENTIONS = /^(?:@(?:"[^"\n]+"|\S+)\s*)+$/;
 function personRequest(text) {
     if (CODEX_FRAMES.some((frame) => text.startsWith(frame))) {
@@ -1089,7 +1093,7 @@ function fromOthers(turn, notes, message, context = null) {
         ? ['kt-sub', 'Subagent report', '']
         : origin.kind === 'scheduled'
             ? ['kt-sched', origin.name ? `Scheduled run · ${origin.name}` : 'Scheduled run', '']
-            : ['kt-event', 'App event', `<span class="kt-what">${text(gist(turn.text, 160))}</span>`];
+            : ['kt-event', origin.name === 'button' ? 'App button' : 'App event', `<span class="kt-what">${text(gist(turn.text, 160))}</span>`];
     return `<details class="kt-turn kt-aside ${kind}${old}"><summary><span class="kt-who">${text(who)}</span>${what}${notes}</summary><div class="kt-aside-body">${markdown(turn.text)}</div></details>`;
 }
 /**
