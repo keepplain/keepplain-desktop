@@ -28,7 +28,7 @@ test('not signed in: the app opens on Home, every screen in the menu, no warning
     const app = await openApp({ answers });
     assert.equal(app.screen(), 'home', 'agents connected: Home, signed in or not');
     const menu = app.$$('.side [data-action="go"][data-view]').map((b) => b.dataset.view);
-    for (const view of ['home', 'memory', 'sessions', 'tasks', 'search', 'blame', 'stats', 'limits', 'settings']) assert.ok(menu.includes(view), `${view} in the menu`);
+    for (const view of ['home', 'memory', 'rules', 'sessions', 'tasks', 'search', 'blame', 'stats', 'limits', 'settings']) assert.ok(menu.includes(view), `${view} in the menu`);
     assert.equal(app.has('.home .notice.warn'), false, 'not being signed in is no warning');
     assert.match(app.text('.home .signin-need'), /^Everything here works without an account\. Sign in to [^ ]+ to send a session you pick/);
     assert.doesNotMatch(app.text('.home'), /cloud/i, 'nothing promised of the cloud');

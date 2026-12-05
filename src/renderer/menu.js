@@ -3,7 +3,7 @@
 // between groups instead. A screen with a sidebar button not named here goes at the end of the last group.
 export const MENU = [
     { title: null, ids: ['home'] },
-    { title: 'Workspace', ids: ['memory', 'sessions', 'tasks', 'search', 'blame'] },
+    { title: 'Workspace', ids: ['memory', 'rules', 'sessions', 'tasks', 'search', 'blame'] },
     { title: 'Insights', ids: ['stats', 'limits'] },
 ];
 export const MENU_BOTTOM = ['settings'];

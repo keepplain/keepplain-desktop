@@ -189,6 +189,18 @@ export const SERVE_METHODS = {
     'privacy.check': { timeoutMs: 15_000 },
     /** The rules the site gave for this computer's repositories, as the last fetch kept them, and when it was. */
     'rules.status': {},
+
+    // Rules (screens/rules.js): the person's rules by stack. A waiting one is accepted with memory.accept, a removed one
+    // put back with memory.restore.
+    /** The rules in force and waiting, the stacks a rule may be for, and where the sync with the site stands (no network). */
+    'rules.list': {},
+    // The person's decisions; an edit and a removal name the version of the rule the screen showed. With the sync on,
+    // an edit and a removal try the site at once, so they may take as long as the site does.
+    'rules.add': {},
+    'rules.edit': { timeoutMs: 60_000 },
+    'rules.remove': { timeoutMs: 60_000 },
+    /** One pass with the site, answered as rules.list; a site not reached is said in its sync.error, never thrown. */
+    'rules.sync': { timeoutMs: 60_000 },
 };
 const SERVE_TIMEOUT_MS = 30_000;
 /** The longest a command that names no time of its own may take (`auto`, `rules`, `logout`…: each well under a second). */

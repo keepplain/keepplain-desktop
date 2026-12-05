@@ -9,11 +9,11 @@ const read = (path) => readFileSync(new URL(`../src/renderer/${path}`, import.me
 
 test('the sidebar: Home; Workspace; Insights; Settings at the bottom with the account', () => {
     // In the order the screens register (screens/index.js), with one the groups do not name.
-    const ids = ['home', 'memory', 'sessions', 'tasks', 'search', 'stats', 'blame', 'limits', 'settings', 'other'];
+    const ids = ['home', 'memory', 'rules', 'sessions', 'tasks', 'search', 'stats', 'blame', 'limits', 'settings', 'other'];
     assert.deepEqual(menuOf(ids), {
         groups: [
             { title: null, ids: ['home'] },
-            { title: 'Workspace', ids: ['memory', 'sessions', 'tasks', 'search', 'blame'] },
+            { title: 'Workspace', ids: ['memory', 'rules', 'sessions', 'tasks', 'search', 'blame'] },
             { title: 'Insights', ids: ['stats', 'limits', 'other'] },
         ],
         bottom: ['settings'],

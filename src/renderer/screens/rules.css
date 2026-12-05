@@ -1,0 +1,64 @@
+/* Rules (screens/rules.js). Only what is the screen's own: its list, form fields and notice are Memory's (memory.css,
+   the mm- classes), its buttons, badges and messages the app's (style.css). */
+
+/* Where the rules stand with the site: one quiet line under the header. */
+.rl-sync {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: 0 0 var(--s4);
+}
+.rl-sync .i {
+    flex: none;
+    color: var(--faint);
+}
+.rl-off {
+    margin: 0 0 var(--s4);
+}
+
+/* A rule: what it says takes the line, its buttons stay whole at its end. */
+.rl-rule {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s4);
+}
+.rl-body {
+    flex: 1;
+    min-width: 0;
+}
+.rl-text {
+    margin: 0;
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.rl-then {
+    color: var(--muted);
+}
+.rl-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) 6px;
+    margin-top: 6px;
+}
+.rl-refused {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 6px 0 0;
+    color: var(--muted);
+}
+.rl-refused .i {
+    flex: none;
+    margin-top: 2px;
+    color: var(--warn);
+}
+.rl-acts {
+    display: flex;
+    flex: none;
+    gap: var(--s1);
+}
+/* The fields in a rule's place: Memory's grid starts under a card's heading, here it starts the row. */
+.rl-rule .mm-form {
+    margin-top: 0;
+}
