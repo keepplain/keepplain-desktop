@@ -110,7 +110,7 @@ export function withEdits(doc, e) {
     for (const [sha, c] of Object.entries(doc.commits)) commits[sha] = { ...c, ...(e.commits?.[sha] ?? {}) };
     const byN = new Map((e.lines ?? []).map((l) => [l.n, l]));
 
-    return { ...doc, commits, edits: e.edits ?? {}, lineEdits: doc.lines.map((l) => byN.get(l.n) ?? { n: l.n, edit: null, none: 'not_asked' }), project: e.project ?? null, keptSince: e.kept_since ?? null, sessions: e.sessions ?? [], indexing: e.indexing ?? null, index: e.index ?? null, changed: e.changed === true };
+    return { ...doc, commits, edits: e.edits ?? {}, lineEdits: doc.lines.map((l) => byN.get(l.n) ?? { n: l.n, edit: null, none: 'not_asked' }), project: e.project ?? null, keptSince: e.kept_since ?? null, sessions: e.sessions ?? [], indexing: e.indexing ?? null, index: e.index ?? null, changed: e.changed === true, team: e.team ?? null };
 }
 
 /**
@@ -291,12 +291,38 @@ export function lineOwner(doc, i) {
     if (HANDS.has(le.none) && le.hand && doc.edits[le.hand]) {
         return { kind: 'hand', key: `h:${le.hand}`, unit: `h:${le.hand}`, none: le.none, hand: le.hand, match: le.match ?? null, hunk: le.hunk ?? null, commit: line.commit };
     }
+    // A commit no session here made, whose session the site names (team blame: a teammate's, or the person's own from
+    // another computer): that session's, at its commit.
+    if (le.none === 'team_session' && teamOf(doc, line.commit)) return { kind: 'team', key: `t:${line.commit}`, unit: `t:${line.commit}`, none: 'team_session', commit: line.commit };
     const unc = line.commit === UNCOMMITTED;
     // Lines the snapshots saw nothing of and lines of sessions with none are told apart: a run each.
     const unit = `n:${le.none ?? 'none'}:${unc ? 'unc' : line.commit}${le.snapshots === true ? ':s' : le.snapshots === false ? ':x' : le.snapshots === 'cleared' ? ':c' : ''}`;
 
     return { kind: 'none', key: unit, unit, none: le.none ?? 'not_asked', last: le.last ?? null, snapshots: le.snapshots ?? null, commit: line.commit };
 }
+
+/**
+ * The site's session behind commit $sha (the program's team blame: commits[sha].team, else .closed): {closed, agent,
+ * author, title?, url, mine?}, or null. Its words come from the network: always escaped where drawn.
+ */
+export function teamOf(doc, sha) {
+    const c = doc.commits?.[sha];
+    const t = c?.team?.[0];
+    if (t) return { ...t, closed: false };
+    const closed = c?.closed?.[0];
+
+    return closed ? { ...closed, closed: true } : null;
+}
+
+/** Who the site's session is, as said: the person's own from another computer, a teammate by name. */
+const teamWho = (t) => (t.mine ? 'You, on another computer' : (t.author ?? 'A teammate'));
+const teamHost = (t) => {
+    try {
+        return new URL(t.url).host;
+    } catch {
+        return 'the site';
+    }
+};
 
 /**
  * The runs of lines the gutter labels, in order: {i, key, from, to (line numbers), first (index of from), owner}. In
@@ -349,6 +375,7 @@ const NONE_WORDS = {
     not_indexed_yet: { t: 'session not indexed yet', meta: '' },
     not_read_yet: { t: 'not read yet', meta: 'the index is still reading' },
     not_asked: { t: 'not looked up', meta: 'beyond the newest 300 commits' },
+    team_session: { t: 'a teammate’s session', meta: 'on the site' },
     uncommitted: { t: 'not committed', meta: 'no agent edit since the last commit' },
 };
 
@@ -399,6 +426,17 @@ export function labelOf(doc, g, { mode = 'sessions', now = Date.now() } = {}) {
             dot: unc && len === 1,
             meta: `<b>${esc(who)}</b> · ${esc(requestPlace(e, turn))} · ${sha}${weak ? ' · <span class="nc">likely, not checked</span>' : ''}${snap ? ` · <span class="nc">${byCommand ? 'by a command' : 'no edit call'}</span>` : ''}${script ? ' · <span class="nc">likely by its command, not checked</span>' : ''}`,
             title: `${who} · “${e.title || 'Untitled session'}”, turn ${n(turn)}${/^turn /.test(requestPlace(e, turn)) ? '' : `, ${requestPlace(e, turn)}`}${ask ? `: ${ask.slice(0, 300)}` : ''} · ${unc ? 'not committed yet' : `commit ${c.short ?? String(o.commit).slice(0, 7)}`}${weak ? ' — likely, not checked: past the part of the diff kept' : ''}${snap ? ` — changed in the working tree while this session worked (git snapshots); no edit call of its wrote it${byCommand ? ', a command of its writes the file' : ''}` : ''}${script ? ` — likely written by a command of its, not checked: no edit call holds this line, and its text is word for word in: ${String(e.command?.command ?? e.command?.text ?? '').slice(0, 300)}` : ''}`,
+        };
+    }
+    if (o.kind === 'team') {
+        const t = teamOf(doc, o.commit);
+        const what = t.closed ? 'a session you may not read' : (t.title || 'Untitled session');
+        return {
+            cls: `${agentClass(t.agent)} team${t.closed ? ' closed' : ''}`, mark: agentMark(t.agent),
+            t: `<span class="wh">${esc(teamWho(t))}</span> <span class="muted">· ${esc(what)}</span>`, word: teamWho(t),
+            when: esc(shortAgo(c.committed_at ?? c.author_time, now)), dot: false,
+            meta: `<b>${esc(agentName(t.agent))}</b> · commit ${sha} · on ${esc(teamHost(t))}`,
+            title: `${teamWho(t)} · ${agentName(t.agent)}${t.closed ? ': the team’s settings do not let you read this session' : ` · “${what}”`} · commit ${c.short ?? String(o.commit).slice(0, 7)}`,
         };
     }
     if (o.kind === 'hand') {
@@ -495,6 +533,10 @@ export function kindOf(doc, i) {
         return NAMES[e.agent] ? e.agent : 'other';
     }
     if (o.kind === 'hand') return HAND_KIND[o.none];
+    if (o.kind === 'team') {
+        const agent = teamOf(doc, o.commit)?.agent;
+        return NAMES[agent] ? agent : 'other';
+    }
     if (o.none === 'not_read_yet') return 'unread';
 
     return o.commit === UNCOMMITTED ? 'uncommitted' : 'none';
@@ -537,6 +579,10 @@ export function whoOf(doc, i) {
     if (o.kind === 'pending') return null;
     if (o.kind === 'edit') return `${doc.edits[o.edit].basis === 'command' ? 'c' : 's'}:${doc.edits[o.edit].session}`;
     if (o.kind === 'hand') return { by_hand: 'you', between_turns: 'between', during_turns: 'during' }[o.none];
+    if (o.kind === 'team') {
+        const t = teamOf(doc, o.commit);
+        return `t:${t.closed ? t.url : t.id}`;
+    }
     if (o.none === 'not_read_yet') return 'unread';
     if (o.commit === UNCOMMITTED) return 'unc';
     if (o.none === 'session_gone' || o.none === 'not_indexed_yet') return 'gone';
@@ -615,6 +661,12 @@ export function ownersHtml(doc, { on = null, now = Date.now() } = {}) {
             t = 'Not committed, no agent edit';
             cls = 'ag-person person';
             meta = 'Changed since the last commit: by hand, or by a command';
+        } else if (o.who.startsWith('t:')) {
+            const s = o.commit?.team?.[0] ? { ...o.commit.team[0], closed: false } : { ...o.commit?.closed?.[0], closed: true };
+            m = agentMark(s.agent);
+            t = esc(s.closed ? 'A session you may not read' : (s.title || 'Untitled session'));
+            cls = agentClass(s.agent);
+            meta = `${esc(teamWho(s))} · ${esc(agentName(s.agent))} · on ${esc(teamHost(s))}`;
         } else if (o.who === 'gone') {
             m = goneMark();
             t = 'Sessions not in the index';
@@ -675,6 +727,7 @@ function noneSentence(doc, o) {
         case 'withheld': return 'the file may hold secrets, so KeepPlain keeps no content of its edits: no line can be matched to one.';
         case 'session_gone': return `commit ${sha} names agent session ${trailer(c) ?? ''} in its Agent-Session line, and that session is not on this computer: it ran on another one, or is past the time sessions are kept here.`;
         case 'uncommitted': return `changed since the last commit, and no agent edited the file since then${snapshotWords(o)}`;
+        case 'team_session': return `commit ${sha} came from a session on the site, not on this computer.`;
         default: return 'not looked up: only the newest 300 commits of a file are.';
     }
 }
@@ -1055,6 +1108,7 @@ const noneTitle = (o) => ({
     not_indexed_yet: 'The session is not indexed yet.',
     not_read_yet: 'Not read yet.',
     uncommitted: 'No agent edit since the last commit.',
+    team_session: 'A session on the site.',
 })[o.none] ?? 'Not looked up.';
 
 function howNone(doc, o) {
@@ -1064,6 +1118,7 @@ function howNone(doc, o) {
     if (o.none === 'before_index') return `The index holds this project’s sessions since ${day(doc.keptSince) || 'it started'}; commit ${c.short} is older.`;
     if (o.none === 'session_gone') return `Commit ${c.short}’s Agent-Session line names a session this computer’s index does not have, and no other session edited the file in its time.`;
     if (o.none === 'not_asked') return 'Only the newest 300 commits of a file are looked up in the index.';
+    if (o.none === 'team_session') return `No session in this computer’s index made commit ${c.short}. In a team’s repository, KeepPlain then asks the site which session did: it sends the commit’s sha, its file’s path and title, its Agent-Session line and dates, never the code. The site answers by the team’s settings: a session you may read, one you may only see is there, or nothing. Off in Settings, or with keepplain blame team off.`;
 
     const seen = o.none === 'no_session' && seenInCommit(doc, o.commit);
     const last = o.last?.edit ? doc.edits[o.last.edit] : null;
@@ -1118,7 +1173,32 @@ export function whyHtml(doc, sel, { now = Date.now(), all = new Set() } = {}) {
 
     const kind = picked[0].owner.kind;
 
-    return kind === 'edit' ? whyEdit(doc, picked, sel, all) : kind === 'hand' ? whyHand(doc, picked, sel, all) : whyNone(doc, picked, sel);
+    return kind === 'edit' ? whyEdit(doc, picked, sel, all) : kind === 'hand' ? whyHand(doc, picked, sel, all) : kind === 'team' ? whyTeam(doc, picked, sel) : whyNone(doc, picked, sel);
+}
+
+/**
+ * The panel for lines of a commit whose session the site names (team blame): whose, its name where the person may read
+ * it, and its page on the site (opened by the app only when it is the site's own: main.mjs, openLink). Which edit wrote
+ * each line is not known here: the session's turns are on the site, not on this computer.
+ */
+function whyTeam(doc, picked, sel) {
+    const sha = picked[0].owner.commit;
+    const t = teamOf(doc, sha);
+    const host = teamHost(t);
+    const head = `<div class="who-line">${agentMark(t.agent, 'lg')}<div class="grow"><div class="name">${esc(teamWho(t))}</div><div class="stitle">${esc(agentName(t.agent))}${t.closed ? '' : ` · ${esc(t.title || 'Untitled session')}`}</div></div></div>`;
+    const words = t.closed
+        ? `This commit came from ${t.author ? `${t.author}’s` : 'a teammate’s'} session in the team${t.team ? ` ${t.team}` : ''}. The team’s settings let you see that it is there, not read it.`
+        : t.mine
+            ? `This commit came from a session of yours sent to ${host} from another computer: it is not in this computer’s index, so which of its edits wrote each line is not shown here.`
+            : `This commit came from ${t.author ? `${t.author}’s` : 'a teammate’s'} session, sent to the team on ${host}. Its turns are there, not on this computer, so which of its edits wrote each line is not shown here.`;
+    const open = t.url ? `<button class="btn open-turn" type="button" data-action="open" data-url="${esc(t.url)}">${t.closed ? 'Open its page' : 'Open the session'} on ${esc(host)} <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '';
+    const more = (doc.commits[sha]?.team?.length ?? 0) + (doc.commits[sha]?.closed?.length ?? 0) - 1;
+
+    return `<div class="why-range"><p class="eyebrow">${rangeWords(sel.from, sel.to)}</p></div>${head}
+        <div class="note-box">${esc(words)}${more > 0 ? ` ${esc(`${more} more ${more === 1 ? 'session' : 'sessions'} on ${host} stand behind this commit.`)}` : ''}</div>
+        ${open}
+        ${commitHtml(doc, sha)}
+        <details class="how"><summary>How KeepPlain knows</summary><p>${esc(howNone(doc, { none: 'team_session', commit: sha }))}</p></details>`;
 }
 
 /**

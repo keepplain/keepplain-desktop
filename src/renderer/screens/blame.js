@@ -11,7 +11,7 @@ import {
     UNCOMMITTED, fileDoc, groupOfEdit, groupsOf, highlight, indexOf, isOf, labelOf, ownersHtml, partAt, pickItemHtml, pickSections, summaryHtml, versionBodyHtml, versionsHtml, whyHtml, withEdits, editorNote, indexNote, partsOf, placeLabels, untrackedWords, diskNote, followLines, versionsOpen, gutterTitle,
 } from '../blame.js';
 import { setBlameOpener } from '../blame-link.js';
-import { call, friendly, render, serve, state, toast } from '../core.js';
+import { call, friendly, render, serve, siteHost, state, toast } from '../core.js';
 import { turnOn } from '../parts/local-index.js';
 import { indexState, indexStateWords, isNewer, newerIndexWords } from '../setup.js';
 import { back as stepBackTo, before, go, keepElement, registerScreen, step as stepBack } from '../shell.js';
@@ -1138,6 +1138,21 @@ function editorBarHtml() {
     return `<div class="from-bar editor-bar${note.kind === 'warn' ? ' warn' : ''}" role="status">${icon(note.kind === 'warn' ? 'alert' : 'blame', 'sm')}<span class="grow">${esc(note.text)}</span></div>`;
 }
 
+/** What is said of the site's part of the blame ({kind: bar | info | warn, text}), or null where nothing need be. */
+export function teamNote(team) {
+    if (!team) return null;
+    const host = siteHost();
+    if (team.status === 'ok') return team.asked ? { kind: 'bar', text: `Teammates’ sessions: asked ${host} about ${plural(team.asked, 'commit')} that no session here made (their sha, path, title and dates; no code).` } : null;
+    const why = {
+        signed_out: `your sign-in to ${host} was not accepted: sign in again in Settings.`,
+        rate_limited: `${host} asks to wait a minute. Blame again then.`,
+        unreachable: `${host} did not answer. The lines of this computer’s sessions are all here.`,
+        unsafe_site: `the site’s address is not https, so the sign-in is not sent to it.`,
+    }[team.status];
+
+    return why ? { kind: team.status === 'signed_out' ? 'warn' : 'info', text: `Teammates’ sessions were not looked up: ${why}` } : null;
+}
+
 /** What is above the code: why the gutter cannot say more (no index), that the edit opened at is not in the file now. */
 function notesHtml() {
     const b = state.blame;
@@ -1177,6 +1192,9 @@ function notesHtml() {
         }
         if (gone) out += `<div class="alert warn">${icon('alert', 'sm')}<div class="grow"><strong>${plural(gone, 'line')}: ${gone === 1 ? 'its commit names' : 'their commits name'} sessions not on this computer.</strong> <span class="muted">They ran elsewhere, or are past the time sessions are kept here. Sessions sent to keepplain.com are still there.</span></div><button class="btn sm" data-action="go" data-view="storage">Keeping time in Storage</button></div>`;
     }
+    // Team blame (the program's blame.edits team): what the site was asked, or why teammates' sessions are missing.
+    const team = teamNote(d?.team);
+    if (team && b.mode === 'sessions') out += `<div class="${team.kind === 'bar' ? 'from-bar' : `alert ${team.kind}`} bl-team-note" role="status">${icon(team.kind === 'bar' ? 'link' : 'alert', 'sm')}<span class="grow">${esc(team.text)}</span>${team.kind === 'bar' ? '' : '<button class="btn xs" data-action="go" data-view="settings">Settings</button>'}</div>`;
     if (b.at && b.atFound === false) out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow">${b.at.loose ? 'No edit of this session wrote a line the file has now' : 'That edit wrote no line the file has now'}: later edits changed or removed what it wrote. The gutter shows what wrote each line as it is.</div></div>`;
     else if (b.at && b.atOther) out += `<div class="alert info">${icon('alert', 'sm')}<div class="grow">The session’s last edit of this file left no line as it wrote it: shown is its latest edit that did.</div></div>`;
     if (b.part && b.lines) {

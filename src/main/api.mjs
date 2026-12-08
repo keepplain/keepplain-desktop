@@ -402,6 +402,9 @@ export function createApi({ run: runCommand, serve = null, git = null, serveMeth
         limitsShare: ({ on } = {}) => run(['limits', 'share', on ? 'on' : 'off'], { timeoutMs: 180_000 }),
         setRules: ({ on } = {}) => run(['rules', on ? 'on' : 'off']),
         setNudge: ({ on } = {}) => run(['nudge', on ? 'on' : 'off']),
+        // Team blame: whether Blame asks the site about teammates' commits in a team's repository (the program's
+        // lib/blame-team.mjs).
+        setBlameTeam: ({ on } = {}) => run(['blame', 'team', on ? 'on' : 'off']),
         setWords({ words } = {}) {
             if (!Array.isArray(words) || words.some((w) => typeof w !== 'string') || words.length > 500) return refuse('The words are a list of text.');
 

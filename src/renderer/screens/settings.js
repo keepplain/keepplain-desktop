@@ -131,6 +131,11 @@ function inSessionsHtml(st) {
             ${applies('nudge')}</div>
             <label class="switch"><input type="checkbox" aria-label="Suggest sharing" data-action="nudge" ${(pending('nudge')?.value ?? st.nudge) ? 'checked' : ''} ${held('nudge') ? 'disabled' : ''}><span></span></label></div>
         ${stateLine('nudge')}
+        <div class="setting"><div class="grow"><strong>Teammates’ sessions in Blame</strong>
+            <div class="small muted">In a team’s repository, Blame asks ${esc(siteHost())} which session made the commits no session on this computer made: it sends each commit’s sha, its file’s path and title, its Agent-Session line and dates, never the code. What comes back is up to the team’s settings. Nothing is asked for a repository of no team, or while you are not signed in.</div>
+            ${applies('blameTeam')}</div>
+            <label class="switch"><input type="checkbox" aria-label="Teammates’ sessions in Blame" data-action="blameTeam" ${(pending('blameTeam')?.value ?? st.blame_team !== false) ? 'checked' : ''} ${held('blameTeam') ? 'disabled' : ''}><span></span></label></div>
+        ${stateLine('blameTeam')}
     </div>`;
 }
 
@@ -412,6 +417,14 @@ registerScreen({
                     saved: on ? 'Rules from the site: on' : 'Rules from the site: off',
                     failed: (r) => `Rules from the site stay ${on ? 'off' : 'on'}: ${friendly(r.error, r.code)}`,
                 }).then((r) => (r.ok ? loadRules() : null));
+            },
+            blameTeam: (el) => {
+                const on = el.checked;
+                setting('blameTeam', on, () => call('setBlameTeam', { on }), {
+                    apply: () => (state.status.blame_team = on),
+                    saved: on ? 'Teammates’ sessions in Blame: on' : 'Teammates’ sessions in Blame: off',
+                    failed: (r) => `Teammates’ sessions in Blame stay ${on ? 'off' : 'on'}: ${friendly(r.error, r.code)}`,
+                });
             },
             nudge: (el) => {
                 const on = el.checked;
